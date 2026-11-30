@@ -251,7 +251,10 @@ class FicheProduitService:
             app_logger.debug(f"Fiche: paires de réf. associées de {reference} non lues : {e}")
             paires = []
         if paires:
-            remplace, *lignes = self.jumelles_a_la_suite([remplace, *lignes], paires)
+            # Sans position mémorisée de la fiche du site, l'ordre d'une paire de
+            # « Remplace » est libre : la principale passe devant sa jumelle
+            libres = {r for r in remplace if r not in rangs}
+            remplace, *lignes = self.jumelles_a_la_suite([remplace, *lignes], paires, libres)
             lignes = [l for l in lignes if l]
             dans_remplace = set(remplace)
             autres = [l for l in ([r for r in l if r not in dans_remplace] for l in autres) if l]
@@ -293,13 +296,17 @@ class FicheProduitService:
 
     @staticmethod
     def jumelles_a_la_suite(lignes: List[List[str]],
-                            paires: List[Tuple[str, str]]) -> List[List[str]]:
+                            paires: List[Tuple[str, str]],
+                            ordre_libre: Set[str] = frozenset()) -> List[List[str]]:
         """Chaque paire (principale, associée) à la suite, sur la même ligne :
         celle des deux qui vient la première (« Remplace » avant les équivalentes,
         puis à gauche) garde sa place, l'autre se range juste derrière. Une paire
         déjà côte à côte garde son ordre (celui de la fiche du site). Une référence
         absente des lignes, ou déjà rangée avec une autre jumelle, laisse la paire
-        telle quelle. Lignes vidées gardées (vides)."""
+        telle quelle. Lignes vidées gardées (vides).
+        Une paire dont les DEUX réf. sont dans `ordre_libre` (aucune position
+        mémorisée de la fiche du site) s'écrit principale d'abord, à la place de
+        la première des deux."""
         lignes = [list(l) for l in lignes]
         rangees = set()
         for principale, associee in paires:
@@ -314,9 +321,11 @@ class FicheProduitService:
                 continue
             rangees.update((principale, associee))
             n, i = min(places.values())
-            if sorted(places.values()) == [(n, i), (n, i + 1)]:
-                continue                        # déjà à la suite
             tete = lignes[n][i]
+            if principale in ordre_libre and associee in ordre_libre:
+                tete = principale               # ordre libre : la principale d'abord
+            if sorted(places.values()) == [(n, i), (n, i + 1)] and lignes[n][i] == tete:
+                continue                        # déjà à la suite, dans le bon sens
             paire = [tete, associee if tete == principale else principale]
             avant = [r for r in lignes[n][:i] if r not in paire]
             apres = [r for r in lignes[n][i:] if r not in paire]
