@@ -13,11 +13,12 @@ from typing import Dict, Optional
 
 from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import (
-    QCheckBox, QDialog, QGridLayout, QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QScrollArea,
-    QVBoxLayout, QWidget,
+    QCheckBox, QDialog, QGridLayout, QHBoxLayout, QLabel, QPlainTextEdit, QProgressBar, QPushButton,
+    QScrollArea, QVBoxLayout, QWidget,
 )
 
 from src.core.logger import app_logger
+from .indicateur_traitement import IndicateurTraitement
 from .style_manager import StyleManager
 
 A_COCHER_SOI_MEME = ('nom', 'description')
@@ -66,7 +67,15 @@ class MiseAJourFicheDialog(QDialog):
         self.bouton.clicked.connect(self.mettre_a_jour)
         pied.addWidget(fermer)
         pied.addWidget(self.bouton)
+        barre = QProgressBar()
+        politique = barre.sizePolicy()
+        politique.setRetainSizeWhenHidden(True)
+        barre.setSizePolicy(politique)
+        racine.addWidget(barre)
         racine.addLayout(pied)
+        # Lecture puis écriture : roue sur le bouton, barre animée, secondes écoulées
+        self.traitement = IndicateurTraitement(self, self.bouton, self.etat, barre)
+        self.traitement.demarrer("Lecture…", "Lecture de la fiche en ligne…")
         from .agora_fiche import lancer_tache
         lancer_tache(lambda: site.comparer_fiche(id_produit, fiche), self._compare, self)
 
@@ -78,6 +87,7 @@ class MiseAJourFicheDialog(QDialog):
         return zone
 
     def _compare(self, blocs, erreur: str):
+        self.traitement.arreter()
         if erreur:
             self.etat.setText(f"Fiche en ligne illisible : {erreur}")
             self.etat.setStyleSheet(StyleManager.TEXTE_ERREUR_SOMBRE)
@@ -127,13 +137,13 @@ class MiseAJourFicheDialog(QDialog):
 
     def _ecrire(self, blocs):
         from .agora_fiche import lancer_tache
-        self.bouton.setEnabled(False)
-        self.etat.setText("Mise à jour…")
+        self.traitement.demarrer("Mise à jour…", "Mise à jour de la fiche sur le site…")
         site, ident, fiche, cat = self.site, self.id_produit, self.fiche, self.id_categorie
         lancer_tache(lambda: site.mettre_a_jour_fiche(ident, fiche, blocs, cat), self._ecrit, self)
 
     def _ecrit(self, ecrits, erreur: str):
         env = self.site.client.environnement
+        self.traitement.arreter()
         if erreur:
             app_logger.warning(f"[Site] mise à jour du produit n° {self.id_produit} refusée : {erreur}")
             self.etat.setText(f"Mise à jour refusée : {erreur}")

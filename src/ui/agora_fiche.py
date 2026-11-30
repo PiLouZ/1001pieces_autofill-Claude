@@ -20,7 +20,7 @@ from PyQt5.QtCore import QSettings, Qt, QThread, QUrl, pyqtSignal
 from PyQt5.QtGui import QDesktopServices, QKeySequence
 from PyQt5.QtWidgets import (
     QApplication, QComboBox, QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
-    QPushButton, QScrollArea, QShortcut, QSplitter, QTextBrowser, QVBoxLayout, QWidget,
+    QProgressBar, QPushButton, QScrollArea, QShortcut, QSplitter, QTextBrowser, QVBoxLayout, QWidget,
 )
 import qtawesome as qta
 
@@ -33,6 +33,7 @@ from src.utils.calcul import est_un_calcul, evaluer
 from src.utils.text_utils import cle_tri_naturel
 from .combo_recherche import ComboFiltreColonne
 from .fiche_site_widgets import LONGUEURS_META, JaugeLongueur, TexteMeta
+from .indicateur_traitement import IndicateurTraitement
 from .style_manager import StyleManager
 
 
@@ -372,6 +373,13 @@ class FicheSiteDialog(QDialog):
         pose_pied.addWidget(self.icone_etat, 0, Qt.AlignVCenter)
         pose_pied.addWidget(self.etat, 1)
         pose_pied.addLayout(self._construire_pied())
+        # Création en cours : roue sur le bouton, barre animée, secondes écoulées
+        self.barre_traitement = QProgressBar()
+        politique = self.barre_traitement.sizePolicy()
+        politique.setRetainSizeWhenHidden(True)        # la fenêtre ne saute pas à l'apparition
+        self.barre_traitement.setSizePolicy(politique)
+        self.traitement = IndicateurTraitement(self, self.bouton_creer, self.etat, self.barre_traitement)
+        racine.addWidget(self.barre_traitement)
         racine.addWidget(pied)
 
         self.setMinimumSize(*self.TAILLE_MINIMALE)
@@ -875,14 +883,15 @@ class FicheSiteDialog(QDialog):
                                     'data', 'cover_par_defaut.jpg')
         cover = open(chemin_cover, 'rb').read() if os.path.exists(chemin_cover) else None
         site, id_fab = self.site, r.id_fabricant(f.fabricant)
-        self.bouton_creer.setEnabled(False)
         self._signaler("Création de la fiche…")
+        self.traitement.demarrer("Création…", "Création de la fiche sur le site…")
         app_logger.info(f"[Site] création de la fiche {f.code} ({self.site.client.environnement})")
         self._lancer(lambda: site.creer_fiche(f, id_cat, id_fab, caracteristiques, cover),
                      lambda resultat, err: self._cree(f, resultat, err))
 
     def _cree(self, f: FicheSite, resultat, erreur: str):
         env = self.site.client.environnement
+        self.traitement.arreter()
         if erreur:
             self.bouton_creer.setEnabled(True)
             self._signaler(f"Fiche non créée : {erreur}", StyleManager.TEXTE_ERREUR_SOMBRE)

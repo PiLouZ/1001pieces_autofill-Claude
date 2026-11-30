@@ -171,6 +171,49 @@ def test_creation_refusee_marque_le_champ(dialogue):
     assert dialogue._garde.export_manager.appels == []
 
 
+# --- Traitement en cours visible -----------------------------------------------------------
+def test_creation_montre_le_traitement_en_cours(dialogue, monkeypatch):
+    """Création lancée : roue + « Création… » sur le bouton, barre animée, curseur occupé,
+    secondes écoulées ; à la réponse (ici un refus), tout revient comme avant."""
+    from PyQt5.QtCore import Qt
+    taches = []
+    monkeypatch.setattr(dialogue, '_lancer', lambda fonction, suite: taches.append(suite))
+    dialogue.champ_categorie.setEditText('Relais - Réfrigérateur')
+    texte_avant = dialogue.bouton_creer.text()
+    assert not dialogue.barre_traitement.isVisible()
+    dialogue._creer(dialogue._relever(), 157)
+    assert len(taches) == 1 and dialogue.traitement.actif
+    assert dialogue.bouton_creer.text().strip() == "Création…" and not dialogue.bouton_creer.isEnabled()
+    assert dialogue.barre_traitement.isVisible() and dialogue.cursor().shape() == Qt.BusyCursor
+    dialogue.traitement._tic()
+    dialogue.traitement._tic()
+    assert dialogue.etat.text().endswith("2 s")
+    taches[0](None, "price : valeur invalide")
+    assert not dialogue.traitement.actif and not dialogue.barre_traitement.isVisible()
+    assert dialogue.bouton_creer.text() == texte_avant and dialogue.bouton_creer.isEnabled()
+    assert dialogue.cursor().shape() != Qt.BusyCursor
+    assert "Fiche non créée" in dialogue.etat.text()
+
+
+def test_mise_a_jour_montre_le_traitement_en_cours(qapp, monkeypatch):
+    """Lecture puis écriture de la fiche en ligne : même indicateur sur « Mettre à jour »."""
+    from PyQt5.QtWidgets import QWidget
+    from src.ui import agora_fiche, prestashop_maj
+    taches = []
+    monkeypatch.setattr(agora_fiche, 'lancer_tache', lambda fonction, suite, fenetre=None: taches.append(suite))
+    parent = QWidget()
+    fiche = FicheSite(code='SCS1', nom='N', libelle='L', reference='R', prix_ttc=10.0)
+    d = prestashop_maj.MiseAJourFicheDialog(parent, _Site(), 77, fiche, None)
+    d.show()
+    assert d.traitement.actif and d.bouton.text().strip() == "Lecture…"
+    taches[-1](None, "délai dépassé")                             # lecture en échec
+    assert not d.traitement.actif and "illisible" in d.etat.text()
+    d.traitement.demarrer("Mise à jour…", "Mise à jour de la fiche sur le site…")
+    d._ecrit(None, "refus")
+    assert not d.traitement.actif and d.bouton.text() == "Mettre à jour"
+    d.close()
+
+
 # --- Poids vers PrestaShop -----------------------------------------------------------------
 def test_poids_creation_et_mise_a_jour():
     import xml.etree.ElementTree as ET

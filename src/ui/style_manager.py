@@ -489,6 +489,13 @@ class StyleManager:
         "QPushButton:hover { background-color: #157347; border-color: #157347; }"
         "QPushButton:disabled { background-color: #f1f3f5; color: #adb5bd; border-color: #e9ecef; }"
     )
+    # Même bouton pendant un traitement (src/ui/indicateur_traitement.py) : inactif mais
+    # gardant sa couleur, pour se lire « en cours » et non « indisponible »
+    PRIMARY_ACTION_BUTTON_EN_COURS = (
+        "QPushButton, QPushButton:disabled { background-color: #157347; color: white;"
+        " border: 1px solid #157347; padding: 5px 16px; border-radius: 4px;"
+        " font-size: 12px; font-weight: bold; }"
+    )
     SECONDARY_ACTION_BUTTON = (
         "QPushButton { background: white; color: #343a40; border: 1px solid #ced4da;"
         " padding: 5px 14px; border-radius: 4px; font-size: 12px; font-weight: normal; }"
