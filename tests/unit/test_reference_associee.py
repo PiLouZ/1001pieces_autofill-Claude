@@ -249,6 +249,25 @@ def test_jumelles_a_la_suite_sur_la_meme_ligne():
     assert suite([['A1', 'I1', 'B1']], [('A1', 'I1'), ('B1', 'I1')]) == [['A1', 'I1', 'B1']]
 
 
+def test_jumelles_ordre_libre_principale_d_abord():
+    """Sans position mémorisée de la fiche du site, la principale passe devant sa
+    jumelle (cas C00869620 : jumelles Beko enregistrées avant les C…)."""
+    from src.ui.fiche_produit_service import FicheProduitService
+    suite = FicheProduitService.jumelles_a_la_suite
+    paires = [('C00869641', '5993171502'), ('C00909462', '5993171501')]
+    remplace = ['5993171502', 'C00869641', '5993171501', 'C00909462']
+    assert suite([remplace], paires, set(remplace)) == [
+        ['C00869641', '5993171502', 'C00909462', '5993171501']]
+    # Écartées : la principale prend la place de la première des deux
+    assert suite([['I1', 'X', 'A1']], [('A1', 'I1')], {'A1', 'I1', 'X'}) == [['A1', 'I1', 'X']]
+    # Une des deux a une position du site : ordre du site gardé
+    assert suite([['I1', 'A1', 'X']], [('A1', 'I1')], {'A1', 'X'}) == [['I1', 'A1', 'X']]
+    # Jumelle dans les équivalentes (hors ordre libre) : comportement inchangé
+    assert suite([['I1'], ['A1', 'X']], [('A1', 'I1')], {'I1'}) == [['I1', 'A1'], ['X']]
+    # Principale déjà devant : inchangé
+    assert suite([['A1', 'I1']], [('A1', 'I1')], {'A1', 'I1'}) == [['A1', 'I1']]
+
+
 def test_champ_juste_apres_la_reference(qapp, tmp_path, rendus):
     """Fichier seul : « Réf. associée » suit la référence, sans vide entre les deux."""
     b = Construite(tmp_path)
