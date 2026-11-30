@@ -110,6 +110,18 @@ class ExportManagerService:
         )
     
     
+    def exporter_csv_fiche(self, search_term: str, code: str,
+                           id_produit: Optional[int] = None) -> bool:
+        """« Exporter CSV » lancé par la fiche PrestaShop et Cogilog après la création
+        ou la mise à jour : sans dialogue, le code produit de la fiche en première
+        colonne ({export_ref}), le produit du site pour {ref_interne} / {id_product}.
+        Même périmètre que le bouton (bannières et filtres de colonne actifs)."""
+        if not (search_term or '').strip() or not code:
+            return False
+        produit = {'ref_interne': code, 'id_product': id_produit} if id_produit else None
+        return bool(self._execute_export_with_reference(
+            self._parse_search_term(search_term), code, ExportFormat.CSV, produit=produit))
+
     def _handle_quick_export(self, search_term: str, export_format: ExportFormat,
                              profile_name: str = None) -> bool:
         """Gérer l'export rapide sans dialogue"""

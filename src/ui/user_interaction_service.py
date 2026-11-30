@@ -414,7 +414,8 @@ class UserInteractionService:
     # ── Historique ─────────────────────────────────────────────────────────────
 
     def add_to_history(self, message: str, duration_ms: Optional[int] = None,
-                       lien: Optional[Tuple[str, str]] = None) -> None:
+                       lien: Optional[Tuple[str, str]] = None,
+                       liens: Optional[List[Tuple[str, str]]] = None) -> None:
         """
         Ajouter un message à l'historique.
         API identique à v1 — les appelants n'ont pas à changer.
@@ -425,6 +426,8 @@ class UserInteractionService:
             lien: (href, texte) — ligne d'action cliquable sous l'entrée, traitée par
                   MainWindow._handle_history_link. Non persistée : après un
                   redémarrage, l'entrée reste mais sans le lien.
+            liens: plusieurs lignes d'action (href, texte), affichées après `lien`
+                  (ex. fiche PrestaShop : back-office et boutique). Non persistées.
 
         Logique d'agrégation :
         - Si le nouveau message est un edit mono-champ avec le même (field, new_value)
@@ -437,6 +440,8 @@ class UserInteractionService:
             entry['duration_ms'] = duration_ms
         if lien is not None:
             entry['lien'] = lien
+        if liens:
+            entry['liens'] = list(liens)
 
         # Tentative d'agrégation avec la dernière entrée
         _inserer_entree(self._history_entries, entry)
@@ -648,8 +653,7 @@ class UserInteractionService:
                 )
 
             # Ligne d'action cliquable (ex. « Compléter le libellé »)
-            if entry.get('lien'):
-                href, texte = entry['lien']
+            for href, texte in ([entry['lien']] if entry.get('lien') else []) + list(entry.get('liens') or []):
                 safe_href = href.replace('&', '&amp;').replace('"', '&quot;')
                 safe_texte = texte.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
                 details_html += (

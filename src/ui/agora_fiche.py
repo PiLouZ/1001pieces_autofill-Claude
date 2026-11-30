@@ -27,16 +27,28 @@ import qtawesome as qta
 from src.core.logger import app_logger
 from src.utils.agora.conversion import code_emg_propose, prix_emg
 from src.utils.agora.fiche import (FABRICANTS_SITE, CategoriesSite, FicheSite,
-                                   ajouter_aux_fichiers_du_jour, fabricant_site)
+                                   ajouter_aux_fichiers_du_jour, erreur_ean, fabricant_site)
 from src.utils.agora.stockage import BaseAgora
+from src.utils.calcul import est_un_calcul, evaluer
+from src.utils.text_utils import cle_tri_naturel
+from .combo_recherche import ComboFiltreColonne
 from .style_manager import StyleManager
 
 
 def _prix(texte: str) -> Optional[float]:
-    try:
-        return round(float(texte.replace('€', '').replace(',', '.').strip()), 2) or None
-    except ValueError:
-        return None
+    """Prix TTC saisi, nombre ou calcul (« 10*1,2 », « 10/1,2 »), au centime."""
+    valeur = evaluer(texte)
+    return (round(valeur, 2) or None) if valeur is not None and valeur > 0 else None
+
+
+def _poids(texte: str) -> Optional[float]:
+    """Poids saisi en kg, nombre ou calcul, au gramme ; None si vide ou nul."""
+    valeur = evaluer(texte)
+    return (round(valeur, 3) or None) if valeur is not None and valeur > 0 else None
+
+
+def _euros(valeur: float) -> str:
+    return f"{valeur:.2f}".replace('.', ',')
 
 
 def _depuis_le_cache(base: BaseAgora, reference: str) -> dict:
@@ -140,7 +152,8 @@ def ouvrir_fiche_site(main_window):
     )
     dialogue = FicheSiteDialog(main_window, fiche, agora, ctx_titre, ctx_fiche,
                                type_appareil=donnees.get('type_appareil') or '',
-                               famille=_famille(main_window, reference))
+                               famille=_famille(main_window, reference), recherche=terme,
+                               marques=donnees.get('fabricants') or [])
     dialogue.show()
     dialogue.raise_()
     dialogue.activateWindow()
@@ -150,13 +163,17 @@ def ouvrir_fiche_site(main_window):
 
 class FicheSiteDialog(QDialog):
     def __init__(self, main_window, fiche: FicheSite, agora: dict, ctx_titre=None, ctx_fiche=None,
-                 type_appareil: str = '', famille: Optional[List[str]] = None, site=None):
+                 type_appareil: str = '', famille: Optional[List[str]] = None, site=None,
+                 recherche: str = '', marques: Optional[List[str]] = None):
         super().__init__(main_window)
         self.main_window, self.fiche, self.agora = main_window, fiche, agora
         self.ctx_titre, self.ctx_fiche = ctx_titre, ctx_fiche
         self.type_appareil = type_appareil
         self.famille = famille or [fiche.reference]
         self.site = site
+        self.recherche = recherche          # recherche à l'ouverture : périmètre de l'export CSV
+        self.marques = [m for m in (marques or []) if m and m != 'multi-marques']   # des appareils
+        self._valeurs = {}                  # valeurs des listes à recherche (catégorie, fabricant, type)
         self.referentiels = None
         self.doublons = []
         self.cible_maj = None               # fiche déjà en ligne à mettre à jour (doublon)
@@ -233,6 +250,9 @@ class FicheSiteDialog(QDialog):
             champ.textChanged.connect(self._maj_apercu)
         for champ in (self.champ_categorie, self.champ_fabricant, self.champ_type_piece):
             champ.currentTextChanged.connect(lambda *_: self._maj_apercu())
+            champ.currentTextChanged.connect(lambda *_, c=champ: self._demarquer(c))
+        for champ in (self.champ_code, self.champ_nom, self.champ_prix, self.champ_poids, self.champ_ean):
+            champ.textChanged.connect(lambda *_, c=champ: self._demarquer(c))
         self._maj_ht()
         self._maj_resume()
         self._maj_apercu()
@@ -288,16 +308,31 @@ class FicheSiteDialog(QDialog):
         self.gabarit_fiche = self._choix_gabarit(
             config.get_fiche_profile_names() if config else [],
             config.get_default_fiche_profile_name() if config else '', self._maj_description)
-        self.champ_categorie = self._choix_libre([''] + CategoriesSite().categories, f.categorie)
+        self.champ_categorie = self._choix_libre(CategoriesSite().categories, f.categorie)
         self.champ_categorie.currentTextChanged.connect(lambda *_: self._proposer_type_piece())
-        self.champ_fabricant = self._choix_libre([''] + sorted(set(FABRICANTS_SITE.values())), f.fabricant)
-        self.champ_type_piece = self._choix_libre([''], '')
+        self.champ_fabricant = self._choix_libre(sorted(set(FABRICANTS_SITE.values())), f.fabricant)
+        self.champ_type_piece = self._choix_libre([], '')
         self.champ_type_piece.setToolTip("Caractéristique « Type de pièce » du site (proposée d'après la catégorie)")
         self.libelle_type_appareil = QLabel(self.type_appareil or "— (type d'appareil inconnu)")
-        self.champ_prix = QLineEdit(f"{f.prix_ttc:.2f}".replace('.', ',') if f.prix_ttc else '')
-        self.champ_prix.setMaximumWidth(110)
+        self.champ_prix = QLineEdit(_euros(f.prix_ttc) if f.prix_ttc else '')
+        self.champ_prix.setMaximumWidth(150)
+        self.champ_prix.setToolTip("Prix TTC, ou un calcul : 10*1,2 · 10/1,2 · (12+3)*2 — "
+                                   "le résultat remplace le calcul avec Entrée ou en quittant le champ")
         self.champ_prix.textChanged.connect(self._maj_ht)
+        self.champ_prix.editingFinished.connect(self._calculer_prix)
         self.prix_ht = self._note()
+        self.champ_poids = QLineEdit(f"{f.poids:g}".replace('.', ',') if f.poids else '')
+        self.champ_poids.setMaximumWidth(110)
+        self.champ_poids.setToolTip("Poids en kg (0,35), ou un calcul : 350/1000 — "
+                                    "le résultat remplace le calcul avec Entrée ou en quittant le champ")
+        self.champ_poids.editingFinished.connect(self._calculer_poids)
+        self.champ_ean = QLineEdit(f.ean or '')
+        self.champ_ean.setMaximumWidth(150)
+        self.champ_ean.setMaxLength(13)
+        # 13 chiffres visibles en entier (marge du cadre comprise)
+        self.champ_ean.setMinimumWidth(self.champ_ean.fontMetrics().horizontalAdvance('0' * 13) + 24)
+        self.champ_ean.setPlaceholderText("facultatif")
+        self.champ_ean.setToolTip("Code EAN (8 ou 13 chiffres, ou UPC 12 chiffres), clé de contrôle vérifiée")
         ligne_prix = QWidget()
         pose_prix = QHBoxLayout(ligne_prix)
         pose_prix.setContentsMargins(0, 0, 0, 0)
@@ -317,8 +352,10 @@ class FicheSiteDialog(QDialog):
                                     self._champ("Fabricant", self.champ_fabricant)))
         colonne.addWidget(self._duo(self._champ("Type d'appareil", self.libelle_type_appareil),
                                     self._champ("Type de pièce", self.champ_type_piece)))
-        colonne.addWidget(self._legende("Prix"))
-        colonne.addWidget(self._champ("Prix TTC", ligne_prix))
+        colonne.addWidget(self._legende("Prix, poids et EAN"))
+        colonne.addWidget(self._duo(self._champ("Prix TTC", ligne_prix),
+                                    self._duo(self._champ("Poids (kg)", self.champ_poids),
+                                              self._champ("Code EAN", self.champ_ean))))
         colonne.addWidget(self._legende("Référencement"))
         colonne.addWidget(self._champ("Méta title", self.champ_meta_title, self.compteur_meta_title))
         colonne.addWidget(self._champ("Méta description", self.champ_meta_description,
@@ -431,20 +468,28 @@ class FicheSiteDialog(QDialog):
         self.compteur_meta_title.setText(f"{len(titre)} caractères")
         self.compteur_meta_description.setText(f"{len(desc)} caractères")
 
-    @staticmethod
-    def _choix_libre(valeurs, courant: str) -> QComboBox:
-        choix = QComboBox()
-        choix.setEditable(True)
+    def _choix_libre(self, valeurs, courant: str) -> QComboBox:
+        """Liste modifiable filtrée à la frappe, comme les filtres Type et Marque de la
+        fenêtre principale ; ses valeurs sont remplacées par celles du site une fois lu."""
+        choix = ComboFiltreColonne(lambda: self._valeurs.get(id(choix), []))
+        self._valeurs[id(choix)] = list(valeurs)
         choix.setMinimumContentsLength(14)
         choix.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
-        choix.addItems(list(valeurs))
-        choix.setCurrentText(courant or '')
+        choix.rafraichir_valeurs()
+        choix.setEditText(courant or '')
         return choix
+
+    def _remplacer_valeurs(self, choix: ComboFiltreColonne, valeurs) -> None:
+        self._valeurs[id(choix)] = list(valeurs)
+        choix.rafraichir_valeurs()          # garde le texte saisi
 
     @staticmethod
     def _choix_gabarit(noms, defaut, rappel) -> QComboBox:
+        """Gabarit par défaut en tête, puis les autres par ordre alphanumérique
+        (comme la fenêtre d'aperçu Fiche complète)."""
         choix = QComboBox()
-        choix.addItems(list(noms))
+        autres = sorted((n for n in noms if n != defaut), key=cle_tri_naturel)
+        choix.addItems(([defaut] if defaut in noms else []) + autres)
         if defaut:
             choix.setCurrentText(defaut)
         choix.currentTextChanged.connect(lambda *_: rappel())
@@ -468,8 +513,26 @@ class FicheSiteDialog(QDialog):
         self.apercu_description.setHtml(self.fiche.description)
 
     def _maj_ht(self):
-        ttc = _prix(self.champ_prix.text())
-        self.prix_ht.setText(f"soit {ttc / 1.2:.2f} € HT".replace('.', ',') if ttc else "prix à saisir")
+        texte = self.champ_prix.text()
+        ttc = _prix(texte)
+        if not ttc:
+            self.prix_ht.setText("calcul incompréhensible" if texte.strip() else "prix à saisir")
+            return
+        resultat = f"= {_euros(ttc)} € TTC, " if est_un_calcul(texte) else ''
+        self.prix_ht.setText(f"{resultat}soit {_euros(ttc / 1.2)} € HT")
+
+    def _calculer_poids(self):
+        texte = self.champ_poids.text()
+        poids = _poids(texte)
+        if poids and est_un_calcul(texte):
+            self.champ_poids.setText(f"{poids:g}".replace('.', ','))
+
+    def _calculer_prix(self):
+        """Le résultat remplace le calcul (Entrée ou sortie du champ)."""
+        texte = self.champ_prix.text()
+        ttc = _prix(texte)
+        if ttc and est_un_calcul(texte):
+            self.champ_prix.setText(_euros(ttc))
 
     def _lancer(self, fonction: Callable, suite: Callable):
         lancer_tache(fonction, suite, self)
@@ -502,15 +565,13 @@ class FicheSiteDialog(QDialog):
             return
         self.referentiels, self.doublons = resultat
         r = self.referentiels
-        for champ, valeurs in ((self.champ_categorie, sorted(r.categories)),
-                               (self.champ_fabricant, sorted(r.fabricants)),
-                               (self.champ_type_piece, sorted(r.types_piece))):
-            courant = champ.currentText()
-            champ.blockSignals(True)
-            champ.clear()
-            champ.addItems([''] + valeurs)
-            champ.setCurrentText(courant)
-            champ.blockSignals(False)
+        for champ, valeurs in ((self.champ_categorie, sorted(r.categories, key=cle_tri_naturel)),
+                               (self.champ_fabricant, sorted(r.fabricants, key=cle_tri_naturel)),
+                               (self.champ_type_piece, sorted(r.types_piece, key=cle_tri_naturel))):
+            self._remplacer_valeurs(champ, valeurs)
+        # Fabricant : la correspondance sur le site, sinon vide (à choisir soi-même)
+        self.champ_fabricant.setEditText(
+            r.fabricant_correspondant(self.champ_fabricant.currentText().strip(), self.marques))
         type_site = next((v for v, i in r.types_appareil.items()
                           if i == r.id_type_appareil(self.type_appareil)), '')
         self.libelle_type_appareil.setText(type_site or f"{self.type_appareil or '—'} (absent du site : non renseigné)")
@@ -525,6 +586,13 @@ class FicheSiteDialog(QDialog):
             self.cible_maj = next((p for p in self.doublons if cle(p.reference) == cle(self.fiche.code)),
                                   self.doublons[0] if len(self.doublons) == 1 else None)
             if self.cible_maj is not None:
+                # Fiche déjà en ligne : son code produit (référence PrestaShop = Cogilog) fait foi
+                code_site = (self.cible_maj.reference or '').strip()
+                if code_site and code_site != self.champ_code.text().strip():
+                    app_logger.info(f"[Site] code produit repris de la fiche n° {self.cible_maj.id} : "
+                                    f"{self.champ_code.text().strip() or '—'} → {code_site}")
+                    self.champ_code.setText(code_site)
+                    self.fiche.code = code_site
                 self.bouton_creer.setText(f"Mettre à jour la fiche n° {self.cible_maj.id} ({env})")
                 self.apercu_statut.setText("Fiche déjà en ligne : mise à jour bloc par bloc, "
                                            "activation, images et stock inchangés")
@@ -561,6 +629,8 @@ class FicheSiteDialog(QDialog):
         f.categorie = self.champ_categorie.currentText().strip()
         f.fabricant = self.champ_fabricant.currentText().strip()
         f.prix_ttc = _prix(self.champ_prix.text())
+        f.poids = _poids(self.champ_poids.text())
+        f.ean = self.champ_ean.text().strip()
         f.meta_title = self.champ_meta_title.text().strip()
         f.meta_description = self.champ_meta_description.text().strip()
         return f
@@ -586,23 +656,24 @@ class FicheSiteDialog(QDialog):
         f, r = self._relever(), self.referentiels
         if r is None or self.cible_maj is None:
             return
+        if not self._verifier(f, pour_maj=True):
+            return
         from .prestashop_maj import MiseAJourFicheDialog
-        historique = getattr(self.main_window, 'user_interaction_service', None)
-        MiseAJourFicheDialog(self, self.site, self.cible_maj.id, f, r.id_categorie(f.categorie),
-                             historique.add_to_history if historique is not None else None).show()
+        ident = self.cible_maj.id
+        self.dialogue_maj = MiseAJourFicheDialog(
+            self, self.site, ident, f, r.id_categorie(f.categorie),
+            apres=lambda resume: self._apres_ecriture(
+                f, ident, f"Fiche mise à jour sur PrestaShop ({self.site.client.environnement}) : "
+                          f"{f.code}, produit n° {ident}\n==> {resume}"))
+        self.dialogue_maj.show()
 
     def creer(self):
         f, r = self._relever(), self.referentiels
         if r is None:
             return
-        manques = [m for m in ("code produit", "nom", "prix") if m in f.manques()]
-        id_cat = r.id_categorie(f.categorie)
-        if not id_cat:
-            manques.append("catégorie du site")
-        if manques:
-            self._signaler(f"À compléter avant de créer la fiche : {', '.join(manques)}.",
-                           StyleManager.TEXTE_ERREUR_SOMBRE)
+        if not self._verifier(f):
             return
+        id_cat = r.id_categorie(f.categorie)
         if self.site.client.environnement == 'production':
             from src.utils.boites import demander_oui_non
             demander_oui_non(self, "Créer sur le site en production",
@@ -635,20 +706,129 @@ class FicheSiteDialog(QDialog):
         if erreur:
             self.bouton_creer.setEnabled(True)
             self._signaler(f"Fiche non créée : {erreur}", StyleManager.TEXTE_ERREUR_SOMBRE)
+            self._marquer_selon_erreur(erreur)
             return
         id_produit, erreur_cover = resultat
         self.id_cree = id_produit
         self.bouton_creer.setText(f"Créée : n° {id_produit}")
-        if erreur_cover:
-            self._signaler(f"Fiche {f.code} créée sur le site ({env}), produit n° {id_produit}, désactivée, "
-                           f"mais sans cover : {erreur_cover}. Ajoutez-la dans le back-office.",
-                           StyleManager.TEXTE_AVERTISSEMENT)
-        else:
-            self._signaler(f"Fiche {f.code} créée sur le site ({env}), produit n° {id_produit}, désactivée "
-                           "avec la cover par défaut. Pensez aux compatibilités (Exporter CSV, EveryParts).")
-        self._historique(f"Fiche créée sur PrestaShop ({env}) : {f.code} ({f.reference}), "
-                         f"produit n° {id_produit}" + (" — sans cover" if erreur_cover else "")
-                         + f"\n==> {f.nom}")
+        self._signaler(f"Fiche {f.code} créée sur le site ({env}), produit n° {id_produit}, désactivée"
+                       + (f", sans cover : {erreur_cover}." if erreur_cover else " avec la cover par défaut."))
+        # Sans cover : pas bloquant, signalé dans l'historique (à ajouter dans le back-office)
+        self._apres_ecriture(f, id_produit,
+                             f"Fiche créée sur PrestaShop ({env}) : {f.code} ({f.reference}), "
+                             f"produit n° {id_produit}\n==> {f.nom}"
+                             + (f"\n==> [!] Sans cover ({erreur_cover}) : à ajouter dans le back-office"
+                                if erreur_cover else ""))
+
+    # --- Après l'écriture sur le site : export CSV, historique, fermeture --------------------
+    def _apres_ecriture(self, f: FicheSite, id_produit: int, texte_historique: str):
+        """Historique (liens back-office et boutique), puis « Exporter CSV » avec le code
+        de la fiche en première colonne. Tout va bien : les fenêtres se ferment et
+        ramènent à la principale ; sinon la fiche reste ouverte avec la raison."""
+        from src.utils.prestashop.client import lire_dossier_admin
+        from src.utils.prestashop.site import liens_fiche
+        try:
+            admin = lire_dossier_admin()
+        except Exception as e:
+            app_logger.warning(f"[Site] dossier du back-office illisible : {e}")
+            admin = ''
+        liens = liens_fiche(self.site.client.url, id_produit, admin)
+        historique = getattr(self.main_window, 'user_interaction_service', None)
+        if historique is not None:
+            historique.add_to_history(texte_historique, liens=liens)
+        export = getattr(self.main_window, 'export_manager', None)
+        try:
+            exporte = bool(export and export.exporter_csv_fiche(self.recherche, f.code, id_produit))
+        except Exception as e:
+            app_logger.error(f"[Site] export CSV de {f.code} en échec : {e}", exc_info=True)
+            exporte = False
+        if not exporte:
+            self._signaler(f"Fiche {f.code} écrite sur le site (produit n° {id_produit}), mais « Exporter CSV » "
+                           f"n'a rien produit pour la recherche « {self.recherche} » (voir l'historique). "
+                           "Lancez-le depuis la fenêtre principale.", StyleManager.TEXTE_ERREUR_SOMBRE)
+            return
+        app_logger.info(f"[Site] fiche {f.code} (produit n° {id_produit}) écrite et exportée : fenêtres fermées")
+        maj = getattr(self, 'dialogue_maj', None)
+        if maj is not None:
+            from PyQt5 import sip
+            if not sip.isdeleted(maj):
+                maj.close()
+        self.close()
+        for fenetre in (self.main_window,):
+            if fenetre is not None and hasattr(fenetre, 'raise_'):
+                fenetre.raise_()
+                fenetre.activateWindow()
+
+    # --- Champs à corriger ---------------------------------------------------------------
+    def _verifier(self, f: FicheSite, pour_maj: bool = False) -> bool:
+        """Champs manquants ou inconnus du site : bordure rouge + infobulle, curseur sur le
+        premier ; False s'il y en a. Une valeur saisie absente du site (fabricant, type de
+        pièce) serait ignorée sans le dire : elle est donc à corriger aussi."""
+        r = self.referentiels
+        fautes = []
+        if not f.code:
+            fautes.append((self.champ_code, "code produit à saisir"))
+        if not f.nom:
+            fautes.append((self.champ_nom, "nom à saisir"))
+        if not f.prix_ttc:
+            fautes.append((self.champ_prix, "prix à saisir (nombre ou calcul)"
+                           if not self.champ_prix.text().strip() else "prix ou calcul incompréhensible"))
+        if self.champ_poids.text().strip() and not f.poids:
+            fautes.append((self.champ_poids, "poids incompréhensible (en kg, ex. 0,35)"))
+        if erreur_ean(f.ean):
+            fautes.append((self.champ_ean, f"code EAN : {erreur_ean(f.ean)}"))
+        if not f.categorie:
+            fautes.append((self.champ_categorie, "catégorie à choisir"))
+        elif r is not None and not r.id_categorie(f.categorie):
+            fautes.append((self.champ_categorie, f"catégorie « {f.categorie} » absente du site"))
+        if r is not None and f.fabricant and not r.id_fabricant(f.fabricant):
+            fautes.append((self.champ_fabricant, f"fabricant « {f.fabricant} » absent du site"))
+        type_piece = self.champ_type_piece.currentText().strip()
+        if r is not None and not pour_maj and type_piece and type_piece not in r.types_piece:
+            fautes.append((self.champ_type_piece, f"type de pièce « {type_piece} » absent du site"))
+        if pour_maj:          # la mise à jour garde la catégorie du site si elle est inconnue
+            fautes = [(c, m) for c, m in fautes if c is not self.champ_categorie]
+        self._marquer(fautes)
+        if fautes:
+            self._signaler("À corriger avant d'écrire sur le site : " + ' ; '.join(m for _, m in fautes) + '.',
+                           StyleManager.TEXTE_ERREUR_SOMBRE)
+        return not fautes
+
+    def _marquer(self, fautes):
+        for champ in self._champs_verifies():
+            self._demarquer(champ)
+        for champ, message in fautes:
+            champ.setStyleSheet(StyleManager.CHAMP_A_CORRIGER)
+            champ.setProperty('aide_avant', champ.property('aide_avant') if champ.property('a_corriger')
+                              else champ.toolTip())
+            champ.setProperty('a_corriger', True)
+            champ.setToolTip(f"À corriger : {message}")
+        if fautes:
+            fautes[0][0].setFocus()
+
+    def _demarquer(self, champ):
+        if champ.property('a_corriger'):
+            champ.setStyleSheet('')
+            champ.setToolTip(champ.property('aide_avant') or '')
+            champ.setProperty('a_corriger', False)
+
+    def _champs_verifies(self):
+        return (self.champ_code, self.champ_nom, self.champ_prix, self.champ_poids, self.champ_ean,
+                self.champ_categorie, self.champ_fabricant, self.champ_type_piece)
+
+    def _marquer_selon_erreur(self, erreur: str):
+        """Refus du site : le champ en cause est marqué quand le message le nomme."""
+        bas = (erreur or '').lower()
+        selon = (('reference', self.champ_code), ('code', self.champ_code), ('price', self.champ_prix),
+                 ('prix', self.champ_prix), ('name', self.champ_nom), ('link_rewrite', self.champ_nom),
+                 ('weight', self.champ_poids), ('poids', self.champ_poids), ('ean', self.champ_ean),
+                 ('categor', self.champ_categorie), ('manufacturer', self.champ_fabricant))
+        champs = []
+        for mot, champ in selon:
+            if mot in bas and champ not in champs:
+                champs.append(champ)
+        if champs:
+            self._marquer([(c, f"refusé par le site : {erreur}") for c in champs])
 
     # --- Fichiers d'import ------------------------------------------------------------------
     def ajouter(self):

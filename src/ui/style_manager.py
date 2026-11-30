@@ -167,6 +167,9 @@ class StyleManager:
     TEXTE_ERREUR_PETIT = 'color: #dc3545; font-size: 11px; padding: 1px 0;'
     # Message d'erreur rouge sombre, petit
     TEXTE_ERREUR_SOMBRE = 'color: #c0392b; font-size: 11px;'
+    # Champ à corriger avant d'écrire sur le site (fiche PrestaShop et Cogilog) : bordure
+    # rouge + infobulle, retirée à la première modification du champ
+    CHAMP_A_CORRIGER = 'border: 2px solid #dc3545; border-radius: 4px; padding: 2px;'
     # Petit libellé gris moyen posé sur un cadre
     LIBELLE_PETIT_GRIS_TRANSPARENT = 'font-size: 11px; color: #555; background: transparent; border: none;'
     # Texte gris moyen, petit (11 px)
