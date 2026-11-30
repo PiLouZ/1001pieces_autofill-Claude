@@ -27,6 +27,24 @@ class ConfigAbsente(ErreurPrestaShop):
     """data/prestashop.env absent ou incomplet."""
 
 
+def _valeurs_fichier(dossier_data: Optional[str] = None) -> Dict[str, str]:
+    if dossier_data is None:
+        from src.core.config import Config
+        dossier_data = os.path.dirname(os.path.abspath(Config.DB_FILE))
+    chemin = os.path.join(dossier_data, 'prestashop.env')
+    if not os.path.exists(chemin):
+        return {}
+    with open(chemin, encoding='utf-8') as f:
+        return dict(l.strip().split('=', 1) for l in f if '=' in l and not l.startswith('#'))
+
+
+def lire_dossier_admin(dossier_data: Optional[str] = None) -> str:
+    """Dossier du back-office (PS_ADMIN, ex. « admin123abc »), '' s'il n'est pas renseigné :
+    il sert seulement au lien « ouvrir dans le back-office » de l'historique."""
+    valeur = os.environ.get('PS_ADMIN', '') or _valeurs_fichier(dossier_data).get('PS_ADMIN', '')
+    return valeur.strip().strip('"\'').strip('/')
+
+
 def lire_config(dossier_data: Optional[str] = None) -> Tuple[str, str]:
     """(adresse du site, clé), d'après PS_URL / PS_KEY (environnement, sinon fichier)."""
     url, cle = os.environ.get('PS_URL', ''), os.environ.get('PS_KEY', '')
