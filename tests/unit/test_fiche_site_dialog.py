@@ -260,3 +260,93 @@ def test_code_produit_repris_de_la_fiche_en_ligne(qapp, monkeypatch):
     assert d.champ_code.text() == 'BEO866459' and d.cible_maj.id == 77
     assert 'Mettre à jour la fiche n° 77' in d.bouton_creer.text()
     d.close()
+
+
+# --- Refonte visuelle ----------------------------------------------------------------------
+def test_apostrophe_dans_l_apercu_google(dialogue):
+    from PyQt5.QtCore import Qt
+    dialogue.champ_meta_title.setText("Relais d'origine")
+    dialogue.champ_meta_description.setText("Pièce d'origine & garantie")
+    for libelle in (dialogue.apercu_meta_title, dialogue.apercu_meta_description):
+        assert libelle.textFormat() == Qt.RichText                 # entités interprétées
+    assert "&#x27;" in dialogue.apercu_meta_title.text()             # échappé, rendu « ' »
+
+
+def test_jauges_meta(dialogue):
+    dialogue.champ_meta_title.setText("x" * 55)
+    assert dialogue.compteur_meta_title.etat()[0] == 'ok'
+    dialogue.champ_meta_title.setText("x" * 20)
+    assert dialogue.compteur_meta_title.etat()[0] == 'court'
+    dialogue.champ_meta_description.setText("y" * 170)
+    assert dialogue.compteur_meta_description.etat()[0] == 'long'
+    assert dialogue.compteur_meta_description.texte().startswith("170 / 155")
+
+
+def test_meta_description_sur_plusieurs_lignes(dialogue):
+    from PyQt5.QtCore import Qt
+    from PyQt5.QtTest import QTest
+    m = dialogue.champ_meta_description
+    m.setText("ligne")
+    m.setFocus()
+    m.setCursorPosition(5)
+    QTest.keyClick(m, Qt.Key_Return)                                 # pas de retour à la ligne
+    assert m.text() == "ligne" and '\n' not in m.toPlainText()
+    m.setPlainText("a\nb")
+    assert dialogue._relever().meta_description == "a b"
+
+
+def test_erreur_sous_le_champ(dialogue):
+    dialogue.champ_code.setText('')
+    dialogue.champ_categorie.setEditText('')
+    dialogue._verifier(dialogue._relever())
+    ligne = dialogue._erreurs_en_ligne[id(dialogue.champ_code)]
+    assert not ligne.isHidden() and ligne.text() == "Code produit à saisir"
+    assert "2 champs à corriger" in dialogue.etat.text()
+    dialogue.champ_code.setText('SCS1')
+    assert ligne.isHidden()
+
+
+def test_aucun_bouton_par_defaut(dialogue):
+    from PyQt5.QtWidgets import QPushButton
+    for b in dialogue.findChildren(QPushButton):
+        assert not b.autoDefault() and not b.isDefault(), b.text()  # Entrée ne ferme ni ne crée
+
+
+def test_raccourcis(dialogue, monkeypatch):
+    from PyQt5.QtWidgets import QShortcut
+    touches = {s.key().toString() for s in dialogue.findChildren(QShortcut)}
+    assert {"Ctrl+Return", "Ctrl+I"} <= touches
+
+
+def test_pastille_environnement(dialogue):
+    assert dialogue.pastille_env.text() == "DEV" and not dialogue.pastille_env.isHidden()
+
+
+def test_taille_memorisee(dialogue):
+    from src.ui.agora_fiche import FicheSiteDialog
+    assert dialogue.minimumWidth() == FicheSiteDialog.TAILLE_MINIMALE[0]
+    dialogue.resize(1234, 777)
+    dialogue.close()
+    reglages = FicheSiteDialog._reglages()
+    assert reglages.value(FicheSiteDialog.CLE_GEOMETRIE) is not None
+    assert reglages.value(FicheSiteDialog.CLE_SEPARATEUR) is not None
+
+
+def test_ouverture_avec_le_style_global(qapp, monkeypatch):
+    from PyQt5.QtWidgets import QWidget
+    from src.ui import agora_fiche
+    from src.ui.style_manager import StyleManager
+    monkeypatch.setattr(agora_fiche.FicheSiteDialog, '_charger_site', lambda self: None)
+    ancien = qapp.styleSheet()
+    qapp.setStyleSheet(StyleManager.get_modern_style())
+    try:
+        fenetre = QWidget()
+        fenetre.export_config_service = _Config()
+        fiche = FicheSite(code='X', nom='N', libelle='L', reference='R', prix_ttc=10.0)
+        d = agora_fiche.FicheSiteDialog(fenetre, fiche, {}, site=_Site())
+        d.show()
+        qapp.processEvents()
+        d._site_lu((Referentiels(categories={'C': 1}), []), '')
+        d.close()
+    finally:
+        qapp.setStyleSheet(ancien)

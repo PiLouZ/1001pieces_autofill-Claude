@@ -16,11 +16,11 @@ import html
 import os
 from typing import Callable, List, Optional
 
-from PyQt5.QtCore import Qt, QThread, QUrl, pyqtSignal
-from PyQt5.QtGui import QDesktopServices
+from PyQt5.QtCore import QSettings, Qt, QThread, QUrl, pyqtSignal
+from PyQt5.QtGui import QDesktopServices, QKeySequence
 from PyQt5.QtWidgets import (
-    QComboBox, QDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton, QTextBrowser,
-    QVBoxLayout, QWidget,
+    QApplication, QComboBox, QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
+    QPushButton, QScrollArea, QShortcut, QSplitter, QTextBrowser, QVBoxLayout, QWidget,
 )
 import qtawesome as qta
 
@@ -32,6 +32,7 @@ from src.utils.agora.stockage import BaseAgora
 from src.utils.calcul import est_un_calcul, evaluer
 from src.utils.text_utils import cle_tri_naturel
 from .combo_recherche import ComboFiltreColonne
+from .fiche_site_widgets import LONGUEURS_META, JaugeLongueur, TexteMeta
 from .style_manager import StyleManager
 
 
@@ -181,66 +182,165 @@ class FicheSiteDialog(QDialog):
         self.dossier = ''
         self.setWindowTitle(f"Fiche PrestaShop et Cogilog — {fiche.reference}")
         self.setAttribute(Qt.WA_DeleteOnClose)
-        self.resize(1040, 700)
-        self.setMinimumSize(900, 620)
         self._construire()
         self._charger_site()
 
     # --- Interface ------------------------------------------------------------------
-    @staticmethod
-    def _legende(texte: str) -> QLabel:
-        legende = QLabel(texte.upper())
-        legende.setStyleSheet(StyleManager.LEGENDE_SECTION)
-        return legende
+    # Cartes blanches sur fond gris, formulaire à gauche (défilant à la taille minimale),
+    # aperçus à droite, séparateur redimensionnable ; taille, position et séparateur
+    # mémorisés. Les noms des champs (champ_*, apercu_*, bouton_creer, etat…) ne changent
+    # pas : la logique site et métier les lit directement.
+    TAILLE_DEFAUT = (1320, 840)
+    TAILLE_MINIMALE = (1100, 720)
+    CLE_GEOMETRIE = "fiche_site/geometrie"
+    CLE_SEPARATEUR = "fiche_site/separateur"
 
     @staticmethod
-    def _champ(libelle: str, widget, aide: Optional[QWidget] = None) -> QWidget:
-        """Libellé au-dessus du champ (colonne étroite : pas de QFormLayout)."""
+    def _reglages() -> QSettings:
+        fichier = os.environ.get('AUTOFILL_REGLAGES_INI')    # tests : fichier à part
+        if fichier:
+            return QSettings(fichier, QSettings.IniFormat)
+        return QSettings("1001pieces", "autofill")
+
+    def _restaurer_disposition(self):
+        reglages = self._reglages()
+        geometrie = reglages.value(self.CLE_GEOMETRIE)
+        if not (geometrie and self.restoreGeometry(geometrie)):
+            largeur, hauteur = self.TAILLE_DEFAUT
+            ecran = QApplication.primaryScreen()
+            if ecran is not None:
+                dispo = ecran.availableGeometry()
+                largeur, hauteur = min(largeur, dispo.width() - 40), min(hauteur, dispo.height() - 40)
+            self.resize(max(largeur, self.minimumWidth()), max(hauteur, self.minimumHeight()))
+        etat = reglages.value(self.CLE_SEPARATEUR)
+        if not (etat and self.separateur.restoreState(etat)):
+            self.separateur.setSizes([46, 54])
+
+    def closeEvent(self, event):
+        try:
+            reglages = self._reglages()
+            reglages.setValue(self.CLE_GEOMETRIE, self.saveGeometry())
+            reglages.setValue(self.CLE_SEPARATEUR, self.separateur.saveState())
+        except Exception as e:                   # jamais bloquant
+            app_logger.warning(f"[Fiche site] disposition non mémorisée : {e}")
+        super().closeEvent(event)
+
+    @staticmethod
+    def _carte(titre: str, icone: str, droite: Optional[QWidget] = None):
+        """Carte blanche à en-tête (icône + titre) ; rend (carte, disposition)."""
+        carte = QFrame()
+        carte.setObjectName("carteSection")
+        carte.setStyleSheet(StyleManager.CARTE_SECTION)
+        pose = QVBoxLayout(carte)
+        pose.setContentsMargins(14, 8, 14, 10)
+        pose.setSpacing(6)
+        entete = QHBoxLayout()
+        entete.setSpacing(8)
+        pictogramme = QLabel()
+        pictogramme.setPixmap(qta.icon(icone, color=StyleManager.COULEUR_ICONE_SECTION).pixmap(15, 15))
+        pictogramme.setStyleSheet(StyleManager.TRANSPARENT)
+        libelle = QLabel(titre)
+        libelle.setStyleSheet(StyleManager.TITRE_SECTION)
+        entete.addWidget(pictogramme)
+        entete.addWidget(libelle)
+        entete.addStretch(1)
+        if droite is not None:
+            entete.addWidget(droite)
+        pose.addLayout(entete)
+        return carte, pose
+
+    def _champ(self, libelle: str, widget, aide: Optional[QWidget] = None) -> QWidget:
+        """Libellé au-dessus du champ, aide éventuelle, puis la ligne d'erreur du champ
+        (cachée tant qu'il n'y a rien à corriger)."""
         bloc = QWidget()
         pose = QVBoxLayout(bloc)
         pose.setContentsMargins(0, 0, 0, 0)
         pose.setSpacing(2)
-        pose.addWidget(QLabel(libelle))
+        titre = QLabel(libelle)
+        titre.setStyleSheet(StyleManager.LIBELLE_CHAMP)
+        pose.addWidget(titre)
         pose.addWidget(widget)
         if aide is not None:
             pose.addWidget(aide)
+        erreur = QLabel()
+        erreur.setStyleSheet(StyleManager.ERREUR_CHAMP)
+        erreur.setWordWrap(True)
+        erreur.setVisible(False)
+        pose.addWidget(erreur)
+        self._erreurs_en_ligne[id(widget)] = erreur
         return bloc
 
     @staticmethod
-    def _duo(gauche: QWidget, droite: QWidget) -> QWidget:
-        bloc = QWidget()
-        pose = QHBoxLayout(bloc)
-        pose.setContentsMargins(0, 0, 0, 0)
-        pose.setSpacing(10)
-        pose.addWidget(gauche, 1)
-        pose.addWidget(droite, 1)
-        return bloc
+    def _grille() -> QGridLayout:
+        grille = QGridLayout()
+        grille.setHorizontalSpacing(14)
+        grille.setVerticalSpacing(6)
+        grille.setAlignment(Qt.AlignTop)
+        return grille
 
     @staticmethod
     def _note(texte: str = '') -> QLabel:
         note = QLabel(texte)
-        note.setStyleSheet(StyleManager.TEXTE_SECONDAIRE)
+        note.setStyleSheet(StyleManager.AIDE_CHAMP)
         return note
 
     def _construire(self):
         f = self.fiche
+        self._erreurs_en_ligne = {}
+        self.setObjectName("ficheSite")
+        self.setStyleSheet(StyleManager.FOND_FICHE_SITE)
         racine = QVBoxLayout(self)
-        racine.setContentsMargins(14, 12, 14, 12)
-        racine.setSpacing(8)
+        racine.setContentsMargins(0, 0, 0, 0)
+        racine.setSpacing(0)
 
-        titre = QLabel(f"<span style='font-size:16px;font-weight:600'>Fiche PrestaShop et Cogilog</span>"
-                       f"  <span style='color:#6c757d'>pour la pièce {html.escape(f.reference)}</span>")
-        racine.addWidget(titre)
+        haut = QVBoxLayout()
+        haut.setContentsMargins(20, 14, 20, 8)
+        haut.setSpacing(8)
+        ligne = QHBoxLayout()
+        ligne.setSpacing(10)
+        titre = QLabel("Fiche PrestaShop et Cogilog")
+        titre.setStyleSheet(StyleManager.TITRE_FICHE_SITE)
+        reference = QLabel(f.reference)
+        reference.setStyleSheet(StyleManager.PASTILLE_REFERENCE)
+        reference.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.pastille_env = QLabel()
+        self.pastille_env.setToolTip("Site sur lequel la fiche sera créée ou mise à jour")
+        self.pastille_env.setVisible(False)
+        for w in (titre, reference, self.pastille_env):
+            ligne.addWidget(w)
+        ligne.addStretch(1)
         if not self.agora:
-            info = QLabel("Pièce non importée depuis Agora : code et prix à saisir.")
-            info.setStyleSheet(StyleManager.TEXTE_AVERTISSEMENT)
-            racine.addWidget(info)
-        racine.addWidget(self._construire_bandeau())
+            info = QLabel("Non importée d'Agora : code et prix à saisir")
+            info.setStyleSheet(StyleManager.PASTILLE_AVERTISSEMENT)
+            ligne.addWidget(info)
+        haut.addLayout(ligne)
+        haut.addWidget(self._construire_bandeau())
+        racine.addLayout(haut)
 
+        self.separateur = QSplitter(Qt.Horizontal)
+        self.separateur.setHandleWidth(10)
+        self.separateur.setChildrenCollapsible(False)
+        defilement = QScrollArea()
+        defilement.setObjectName("defilementFiche")
+        defilement.setWidgetResizable(True)
+        defilement.setFrameShape(QFrame.NoFrame)
+        defilement.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        defilement.setStyleSheet(StyleManager.DEFILEMENT_TRANSPARENT)
+        gauche = QWidget()
+        gauche.setLayout(self._construire_formulaire())
+        defilement.setWidget(gauche)
+        # Le formulaire ne se tasse jamais sous sa largeur utile (EAN, listes) : la zone
+        # défile verticalement seulement
+        defilement.setMinimumWidth(gauche.minimumSizeHint().width() + 12)
+        droite = QWidget()
+        droite.setLayout(self._construire_apercu())
+        self.separateur.addWidget(defilement)
+        self.separateur.addWidget(droite)
+        self.separateur.setStretchFactor(0, 46)
+        self.separateur.setStretchFactor(1, 54)
         corps = QHBoxLayout()
-        corps.setSpacing(18)
-        corps.addLayout(self._construire_formulaire(), 5)
-        corps.addLayout(self._construire_apercu(), 5)
+        corps.setContentsMargins(20, 4, 20, 12)
+        corps.addWidget(self.separateur)
         racine.addLayout(corps, 1)
 
         for champ in (self.champ_nom, self.champ_meta_title, self.champ_meta_description):
@@ -257,11 +357,26 @@ class FicheSiteDialog(QDialog):
         self._maj_resume()
         self._maj_apercu()
 
+        pied = QFrame()
+        pied.setObjectName("piedFiche")
+        pied.setStyleSheet(StyleManager.PIED_FICHE_SITE)
+        pose_pied = QHBoxLayout(pied)
+        pose_pied.setContentsMargins(20, 10, 20, 10)
+        pose_pied.setSpacing(10)
+        self.icone_etat = QLabel()
+        self.icone_etat.setStyleSheet(StyleManager.TRANSPARENT)
         self.etat = QLabel("La fiche est créée désactivée, avec la cover par défaut, en attendant les photos.")
         self.etat.setWordWrap(True)
-        self.etat.setStyleSheet(StyleManager.TEXTE_SECONDAIRE)
-        racine.addWidget(self.etat)
-        racine.addLayout(self._construire_pied())
+        self.etat.setStyleSheet(StyleManager.TEXTE_SECONDAIRE + StyleManager.TRANSPARENT)
+        self._icone_etat(False)
+        pose_pied.addWidget(self.icone_etat, 0, Qt.AlignVCenter)
+        pose_pied.addWidget(self.etat, 1)
+        pose_pied.addLayout(self._construire_pied())
+        racine.addWidget(pied)
+
+        self.setMinimumSize(*self.TAILLE_MINIMALE)
+        self._restaurer_disposition()
+        self._raccourcis()
 
     def _construire_bandeau(self) -> QFrame:
         """État du site (connexion, doublon, erreur) : icône + phrase, jamais la couleur seule."""
@@ -276,6 +391,7 @@ class FicheSiteDialog(QDialog):
         pose.addWidget(self.etat_site, 1)
         self.bouton_reessayer = QPushButton("Réessayer")
         self.bouton_reessayer.setStyleSheet(StyleManager.SECONDARY_ACTION_BUTTON)
+        self.bouton_reessayer.setAutoDefault(False)
         self.bouton_reessayer.setVisible(False)
         self.bouton_reessayer.clicked.connect(self._reessayer)
         pose.addWidget(self.bouton_reessayer)
@@ -289,6 +405,20 @@ class FicheSiteDialog(QDialog):
         self.etat_site.setStyleSheet(f"color: {couleur}; font-size: 12px; background: transparent;")
         self.etat_site.setText(texte)
         self.bouton_reessayer.setVisible(reessayer)
+        self._maj_pastille_env()
+
+    def _maj_pastille_env(self):
+        """DEV / PRODUCTION en permanence dans l'en-tête dès que le site est configuré."""
+        client = getattr(getattr(self, 'site', None), 'client', None)
+        env = getattr(client, 'environnement', '') if client is not None else ''
+        pastille = getattr(self, 'pastille_env', None)
+        if pastille is None:
+            return
+        pastille.setVisible(bool(env))
+        if env:
+            pastille.setText(env.upper())
+            pastille.setStyleSheet(StyleManager.PASTILLES_ENVIRONNEMENT.get(
+                env, StyleManager.PASTILLES_ENVIRONNEMENT['dev']))
 
     def _reessayer(self):
         self._afficher_etat_site('attente', "Site : connexion…")
@@ -297,8 +427,10 @@ class FicheSiteDialog(QDialog):
     def _construire_formulaire(self) -> QVBoxLayout:
         f = self.fiche
         colonne = QVBoxLayout()
-        colonne.setSpacing(6)
+        colonne.setContentsMargins(0, 0, 6, 0)
+        colonne.setSpacing(8)
         self.champ_code = QLineEdit(f.code)
+        self.champ_code.setPlaceholderText("ex. SCS866459")
         self.champ_code.setToolTip("Référence PrestaShop = code Cogilog (Données → Règles des codes produit)")
         self.champ_nom = QLineEdit(f.nom)
         config = getattr(self.main_window, 'export_config_service', None)
@@ -308,165 +440,212 @@ class FicheSiteDialog(QDialog):
         self.gabarit_fiche = self._choix_gabarit(
             config.get_fiche_profile_names() if config else [],
             config.get_default_fiche_profile_name() if config else '', self._maj_description)
+        self.gabarit_fiche.setMinimumWidth(160)
         self.champ_categorie = self._choix_libre(CategoriesSite().categories, f.categorie)
         self.champ_categorie.currentTextChanged.connect(lambda *_: self._proposer_type_piece())
         self.champ_fabricant = self._choix_libre(sorted(set(FABRICANTS_SITE.values())), f.fabricant)
         self.champ_type_piece = self._choix_libre([], '')
         self.champ_type_piece.setToolTip("Caractéristique « Type de pièce » du site (proposée d'après la catégorie)")
         self.libelle_type_appareil = QLabel(self.type_appareil or "— (type d'appareil inconnu)")
+        self.libelle_type_appareil.setStyleSheet(StyleManager.VALEUR_LECTURE_SEULE)
         self.champ_prix = QLineEdit(_euros(f.prix_ttc) if f.prix_ttc else '')
-        self.champ_prix.setMaximumWidth(150)
+        self.champ_prix.setPlaceholderText("ou un calcul : 10*1,2")
         self.champ_prix.setToolTip("Prix TTC, ou un calcul : 10*1,2 · 10/1,2 · (12+3)*2 — "
                                    "le résultat remplace le calcul avec Entrée ou en quittant le champ")
         self.champ_prix.textChanged.connect(self._maj_ht)
         self.champ_prix.editingFinished.connect(self._calculer_prix)
         self.prix_ht = self._note()
         self.champ_poids = QLineEdit(f"{f.poids:g}".replace('.', ',') if f.poids else '')
-        self.champ_poids.setMaximumWidth(110)
+        self.champ_poids.setPlaceholderText("0,35 ou 350/1000")
         self.champ_poids.setToolTip("Poids en kg (0,35), ou un calcul : 350/1000 — "
                                     "le résultat remplace le calcul avec Entrée ou en quittant le champ")
         self.champ_poids.editingFinished.connect(self._calculer_poids)
         self.champ_ean = QLineEdit(f.ean or '')
-        self.champ_ean.setMaximumWidth(150)
         self.champ_ean.setMaxLength(13)
         # 13 chiffres visibles en entier (marge du cadre comprise)
         self.champ_ean.setMinimumWidth(self.champ_ean.fontMetrics().horizontalAdvance('0' * 13) + 24)
         self.champ_ean.setPlaceholderText("facultatif")
         self.champ_ean.setToolTip("Code EAN (8 ou 13 chiffres, ou UPC 12 chiffres), clé de contrôle vérifiée")
-        ligne_prix = QWidget()
-        pose_prix = QHBoxLayout(ligne_prix)
-        pose_prix.setContentsMargins(0, 0, 0, 0)
-        pose_prix.addWidget(self.champ_prix)
-        pose_prix.addWidget(self.prix_ht, 1)
         self.champ_meta_title = QLineEdit(f.meta_title)
-        self.champ_meta_description = QLineEdit(f.meta_description)
-        self.compteur_meta_title = self._note()
-        self.compteur_meta_description = self._note()
+        self.champ_meta_description = TexteMeta(f.meta_description)
+        self.compteur_meta_title = JaugeLongueur(LONGUEURS_META['title'])
+        self.compteur_meta_description = JaugeLongueur(LONGUEURS_META['description'])
 
-        colonne.addWidget(self._legende("Identité"))
-        colonne.addWidget(self._duo(self._champ("Code produit (PrestaShop = Cogilog)", self.champ_code),
-                                    self._champ("Gabarit du nom", self.gabarit_titre)))
-        colonne.addWidget(self._champ("Nom de la fiche", self.champ_nom))
-        colonne.addWidget(self._legende("Classement sur le site"))
-        colonne.addWidget(self._duo(self._champ("Catégorie", self.champ_categorie),
-                                    self._champ("Fabricant", self.champ_fabricant)))
-        colonne.addWidget(self._duo(self._champ("Type d'appareil", self.libelle_type_appareil),
-                                    self._champ("Type de pièce", self.champ_type_piece)))
-        colonne.addWidget(self._legende("Prix, poids et EAN"))
-        colonne.addWidget(self._duo(self._champ("Prix TTC", ligne_prix),
-                                    self._duo(self._champ("Poids (kg)", self.champ_poids),
-                                              self._champ("Code EAN", self.champ_ean))))
-        colonne.addWidget(self._legende("Référencement"))
-        colonne.addWidget(self._champ("Méta title", self.champ_meta_title, self.compteur_meta_title))
-        colonne.addWidget(self._champ("Méta description", self.champ_meta_description,
-                                      self.compteur_meta_description))
+        carte, pose = self._carte("Identité", 'fa5s.id-card')
+        g = self._grille()
+        g.addWidget(self._champ("Code produit  (PrestaShop = Cogilog)", self.champ_code), 0, 0, Qt.AlignTop)
+        g.addWidget(self._champ("Gabarit du nom", self.gabarit_titre), 0, 1, Qt.AlignTop)
+        g.addWidget(self._champ("Nom de la fiche", self.champ_nom), 1, 0, 1, 2)
+        g.setColumnStretch(0, 3)
+        g.setColumnStretch(1, 2)
+        pose.addLayout(g)
+        colonne.addWidget(carte)
+
+        carte, pose = self._carte("Classement sur le site", 'fa5s.sitemap')
+        g = self._grille()
+        g.addWidget(self._champ("Catégorie", self.champ_categorie), 0, 0, Qt.AlignTop)
+        g.addWidget(self._champ("Fabricant", self.champ_fabricant), 0, 1, Qt.AlignTop)
+        g.addWidget(self._champ("Type de pièce", self.champ_type_piece), 1, 0, Qt.AlignTop)
+        g.addWidget(self._champ("Type d'appareil  (d'après la recherche)", self.libelle_type_appareil),
+                    1, 1, Qt.AlignTop)
+        g.setColumnStretch(0, 1)
+        g.setColumnStretch(1, 1)
+        pose.addLayout(g)
+        colonne.addWidget(carte)
+
+        carte, pose = self._carte("Prix, poids et EAN", 'fa5s.euro-sign')
+        g = self._grille()
+        g.addWidget(self._champ("Prix TTC (€)", self.champ_prix, self.prix_ht), 0, 0, Qt.AlignTop)
+        g.addWidget(self._champ("Poids (kg)", self.champ_poids), 0, 1, Qt.AlignTop)
+        g.addWidget(self._champ("Code EAN", self.champ_ean), 0, 2, Qt.AlignTop)
+        for c in range(3):
+            g.setColumnStretch(c, 1)
+        pose.addLayout(g)
+        colonne.addWidget(carte)
+
+        carte, pose = self._carte("Référencement", 'fa5s.search')
+        pose.addWidget(self._champ("Méta title", self.champ_meta_title, self.compteur_meta_title))
+        pose.addWidget(self._champ("Méta description", self.champ_meta_description,
+                                   self.compteur_meta_description))
+        colonne.addWidget(carte)
         colonne.addStretch(1)
         return colonne
 
     def _construire_apercu(self) -> QVBoxLayout:
         """Ce que donnera la fiche : carte produit, extrait Google, description rendue."""
         colonne = QVBoxLayout()
-        colonne.setSpacing(6)
-        colonne.addWidget(self._legende("Aperçu sur le site"))
-        carte = QFrame()
-        carte.setObjectName("carteApercu")
-        carte.setStyleSheet(StyleManager.CARTE_APERCU)
-        pose = QHBoxLayout(carte)
-        pose.setContentsMargins(12, 12, 12, 12)
-        cover = QLabel("Cover par\ndéfaut")
+        colonne.setContentsMargins(6, 0, 0, 0)
+        colonne.setSpacing(12)
+
+        carte, pose = self._carte("Aperçu sur le site", 'fa5s.store')
+        ligne = QHBoxLayout()
+        ligne.setSpacing(14)
+        cover = QLabel()
         cover.setAlignment(Qt.AlignCenter)
-        cover.setFixedSize(84, 84)
+        cover.setFixedSize(104, 104)
+        cover.setPixmap(qta.icon('fa5s.image', color="#ced4da").pixmap(34, 34))
         cover.setStyleSheet(StyleManager.COVER_APERCU)
-        pose.addWidget(cover)
+        cover.setToolTip("Cover par défaut, en attendant les photos")
+        ligne.addWidget(cover, 0, Qt.AlignTop)
         texte = QVBoxLayout()
-        texte.setSpacing(2)
+        texte.setSpacing(4)
         self.apercu_nom = QLabel()
         self.apercu_nom.setWordWrap(True)
         self.apercu_nom.setTextFormat(Qt.RichText)
+        self.apercu_nom.setStyleSheet(StyleManager.APERCU_NOM)
         self.apercu_classement = self._note()
+        self.apercu_classement.setTextFormat(Qt.RichText)
         self.apercu_prix = QLabel()
+        self.apercu_prix.setTextFormat(Qt.RichText)
+        self.apercu_prix.setStyleSheet(StyleManager.TRANSPARENT)
         self.apercu_statut = QLabel("Sera créée désactivée, avec la cover par défaut")
-        self.apercu_statut.setStyleSheet(StyleManager.TEXTE_AVERTISSEMENT)
+        self.apercu_statut.setStyleSheet(StyleManager.TEXTE_AVERTISSEMENT + StyleManager.TRANSPARENT)
+        self.apercu_statut.setWordWrap(True)
         for w in (self.apercu_nom, self.apercu_classement, self.apercu_prix, self.apercu_statut):
             texte.addWidget(w)
-        pose.addLayout(texte, 1)
+        texte.addStretch(1)
+        ligne.addLayout(texte, 1)
+        pose.addLayout(ligne)
         colonne.addWidget(carte)
 
-        colonne.addWidget(self._legende("Aperçu Google"))
-        google = QFrame()
-        google.setObjectName("carteApercu")
-        google.setStyleSheet(StyleManager.CARTE_APERCU)
-        pose_g = QVBoxLayout(google)
-        pose_g.setContentsMargins(12, 10, 12, 10)
-        pose_g.setSpacing(1)
+        carte, pose = self._carte("Aperçu Google", 'fa5b.google')
+        pose.setSpacing(2)
         self.apercu_url = QLabel("www.1001pieces.com")
-        self.apercu_url.setStyleSheet("color: #188038; font-size: 11px;")
+        self.apercu_url.setStyleSheet(StyleManager.GOOGLE_URL)
+        # Texte échappé : affiché en texte riche, sinon « d&#x27; » au lieu de « d' »
         self.apercu_meta_title = QLabel()
-        self.apercu_meta_title.setStyleSheet("color: #1a0dab; font-size: 15px;")
+        self.apercu_meta_title.setTextFormat(Qt.RichText)
+        self.apercu_meta_title.setWordWrap(True)
+        self.apercu_meta_title.setStyleSheet(StyleManager.GOOGLE_TITRE)
         self.apercu_meta_description = QLabel()
+        self.apercu_meta_description.setTextFormat(Qt.RichText)
         self.apercu_meta_description.setWordWrap(True)
-        self.apercu_meta_description.setStyleSheet("color: #4d5156; font-size: 12px;")
+        self.apercu_meta_description.setStyleSheet(StyleManager.GOOGLE_DESCRIPTION)
         for w in (self.apercu_url, self.apercu_meta_title, self.apercu_meta_description):
-            pose_g.addWidget(w)
-        colonne.addWidget(google)
+            pose.addWidget(w)
+        colonne.addWidget(carte)
 
-        entete = QHBoxLayout()
-        entete.addWidget(self._legende("Description"))
-        entete.addStretch(1)
-        entete.addWidget(QLabel("Gabarit"))
-        entete.addWidget(self.gabarit_fiche)
-        colonne.addLayout(entete)
+        choix = QWidget()
+        pose_choix = QHBoxLayout(choix)
+        pose_choix.setContentsMargins(0, 0, 0, 0)
+        pose_choix.setSpacing(6)
+        libelle = QLabel("Gabarit")
+        libelle.setStyleSheet(StyleManager.LIBELLE_CHAMP)
+        pose_choix.addWidget(libelle)
+        pose_choix.addWidget(self.gabarit_fiche)
+        carte, pose = self._carte("Description", 'fa5s.align-left', choix)
         self.apercu_description = QTextBrowser()
         self.apercu_description.setOpenLinks(False)
-        self.apercu_description.setStyleSheet(StyleManager.TEXTE_APERCU_HTML)
+        self.apercu_description.setFrameShape(QFrame.NoFrame)
+        self.apercu_description.setStyleSheet(StyleManager.DESCRIPTION_SANS_CADRE)
         self.resume_description = self._note()
-        colonne.addWidget(self.apercu_description, 1)
-        colonne.addWidget(self.resume_description)
+        pose.addWidget(self.apercu_description, 1)
+        pose.addWidget(self.resume_description)
+        colonne.addWidget(carte, 1)
         return colonne
 
     def _construire_pied(self) -> QHBoxLayout:
+        """Boutons du pied. Aucun bouton par défaut : Entrée dans un champ (calcul du prix)
+        ne doit jamais déclencher Fermer ni Créer (raccourci ⌘ Entrée pour Créer)."""
         pied = QHBoxLayout()
+        pied.setSpacing(10)
         fermer = QPushButton("Fermer")
         fermer.setStyleSheet(StyleManager.SECONDARY_ACTION_BUTTON)
+        fermer.setToolTip("Échap")
         fermer.clicked.connect(self.close)
-        pied.addWidget(fermer)
-        pied.addStretch(1)
         self.bouton_dossier = QPushButton("Ouvrir le dossier")
         self.bouton_dossier.setStyleSheet(StyleManager.SECONDARY_ACTION_BUTTON)
         self.bouton_dossier.setVisible(False)
         self.bouton_dossier.clicked.connect(
             lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(self.dossier)))
-        fichiers = QPushButton("Ajouter aux fichiers d'import du jour")
-        fichiers.setToolTip("Ajoute la fiche aux fichiers d'import Cogilog et PrestaShop du jour")
+        fichiers = QPushButton(qta.icon('fa5s.file-csv', color="#343a40"), " Ajouter aux fichiers d'import du jour")
+        fichiers.setToolTip("Ajoute la fiche aux fichiers d'import Cogilog et PrestaShop du jour (⌘ I)")
         fichiers.setStyleSheet(StyleManager.SECONDARY_ACTION_BUTTON)
         fichiers.clicked.connect(self.ajouter)
-        self.bouton_creer = QPushButton("Créer sur PrestaShop")
+        self.bouton_creer = QPushButton(qta.icon('fa5s.cloud-upload-alt', color="white"), " Créer sur PrestaShop")
         self.bouton_creer.setStyleSheet(StyleManager.PRIMARY_ACTION_BUTTON)
+        self.bouton_creer.setToolTip("⌘ Entrée")
         self.bouton_creer.setEnabled(False)
         self.bouton_creer.clicked.connect(self._action_site)
-        for b in (self.bouton_dossier, fichiers, self.bouton_creer):
-            pied.addWidget(b)
+        for b in (fermer, self.bouton_dossier, fichiers, self.bouton_creer):
+            b.setAutoDefault(False)
+            b.setDefault(False)
+            pied.addWidget(b, 0, Qt.AlignVCenter)
         return pied
 
+    def _raccourcis(self):
+        """⌘ Entrée : Créer / Mettre à jour (si le bouton est actif) ; ⌘ I : fichiers
+        d'import du jour. Échap ferme déjà (QDialog)."""
+        def creer():
+            if self.bouton_creer.isEnabled():
+                self.bouton_creer.click()
+        for touche in ("Ctrl+Return", "Ctrl+Enter"):
+            QShortcut(QKeySequence(touche), self, activated=creer, context=Qt.WindowShortcut)
+        QShortcut(QKeySequence("Ctrl+I"), self, activated=self.ajouter, context=Qt.WindowShortcut)
+
+    def _icone_etat(self, erreur: bool):
+        self.icone_etat.setPixmap(qta.icon('fa5s.exclamation-circle' if erreur else 'fa5s.info-circle',
+                                           color="#c0392b" if erreur else "#6c757d").pixmap(14, 14))
+
     def _maj_apercu(self):
-        """Aperçus recalculés à chaque frappe : carte produit et extrait Google."""
+        """Aperçus recalculés à chaque frappe : carte produit, extrait Google, jauges."""
         nom = self.champ_nom.text().strip()
-        self.apercu_nom.setText(f"<b>{nom}</b>" if nom else "<i>nom à saisir</i>")
-        classement = [t for t in (self.champ_categorie.currentText().strip(),
-                                  self.champ_fabricant.currentText().strip(),
-                                  self.champ_type_piece.currentText().strip()) if t]
+        self.apercu_nom.setText(f"<b>{html.escape(nom)}</b>" if nom else "<i>nom à saisir</i>")
+        classement = [html.escape(t) for t in (self.champ_categorie.currentText().strip(),
+                                               self.champ_fabricant.currentText().strip(),
+                                               self.champ_type_piece.currentText().strip()) if t]
         code = self.champ_code.text().strip()
         self.apercu_classement.setText("  ·  ".join(classement + [f"Code {html.escape(code)}" if code else "code à saisir"]))
         ttc = _prix(self.champ_prix.text())
         self.apercu_prix.setText(
-            f"<span style='font-size:18px;font-weight:600'>{ttc:.2f} € TTC</span>".replace('.', ',') +
-            f"  <span style='color:#6c757d'>{ttc / 1.2:.2f} € HT</span>".replace('.', ',')
+            f"<span style='{StyleManager.APERCU_PRIX_TTC}'>{_euros(ttc)} € TTC</span>"
+            f"&nbsp;&nbsp;<span style='color:#6c757d'>{_euros(ttc / 1.2)} € HT</span>"
             if ttc else "<span style='color:#b45309'>prix à saisir</span>")
         titre, desc = self.champ_meta_title.text().strip(), self.champ_meta_description.text().strip()
         self.apercu_meta_title.setText(html.escape(titre) or "méta title à saisir")
         self.apercu_meta_description.setText(html.escape(desc) or "méta description à saisir")
-        self.compteur_meta_title.setText(f"{len(titre)} caractères")
-        self.compteur_meta_description.setText(f"{len(desc)} caractères")
+        self.compteur_meta_title.regler(len(titre))
+        self.compteur_meta_description.regler(len(desc))
 
     def _choix_libre(self, valeurs, courant: str) -> QComboBox:
         """Liste modifiable filtrée à la frappe, comme les filtres Type et Marque de la
@@ -637,7 +816,8 @@ class FicheSiteDialog(QDialog):
 
     def _signaler(self, texte: str, style=None):
         self.etat.setText(texte)
-        self.etat.setStyleSheet(style or StyleManager.TEXTE_SECONDAIRE)
+        self.etat.setStyleSheet((style or StyleManager.TEXTE_SECONDAIRE) + StyleManager.TRANSPARENT)
+        self._icone_etat(style == StyleManager.TEXTE_ERREUR_SOMBRE)
 
     def _historique(self, texte: str):
         historique = getattr(self.main_window, 'user_interaction_service', None)
@@ -790,7 +970,9 @@ class FicheSiteDialog(QDialog):
             fautes = [(c, m) for c, m in fautes if c is not self.champ_categorie]
         self._marquer(fautes)
         if fautes:
-            self._signaler("À corriger avant d'écrire sur le site : " + ' ; '.join(m for _, m in fautes) + '.',
+            n = len(fautes)
+            self._signaler(f"<b>{n} champ{'s' if n > 1 else ''} à corriger</b> avant d'écrire sur le site "
+                           "(encadré{} en rouge, raison sous le champ).".format('s' if n > 1 else ''),
                            StyleManager.TEXTE_ERREUR_SOMBRE)
         return not fautes
 
@@ -803,6 +985,10 @@ class FicheSiteDialog(QDialog):
                               else champ.toolTip())
             champ.setProperty('a_corriger', True)
             champ.setToolTip(f"À corriger : {message}")
+            ligne = getattr(self, '_erreurs_en_ligne', {}).get(id(champ))
+            if ligne is not None:
+                ligne.setText(message[:1].upper() + message[1:])
+                ligne.setVisible(True)
         if fautes:
             fautes[0][0].setFocus()
 
@@ -811,6 +997,9 @@ class FicheSiteDialog(QDialog):
             champ.setStyleSheet('')
             champ.setToolTip(champ.property('aide_avant') or '')
             champ.setProperty('a_corriger', False)
+            ligne = getattr(self, '_erreurs_en_ligne', {}).get(id(champ))
+            if ligne is not None:
+                ligne.setVisible(False)
 
     def _champs_verifies(self):
         return (self.champ_code, self.champ_nom, self.champ_prix, self.champ_poids, self.champ_ean,

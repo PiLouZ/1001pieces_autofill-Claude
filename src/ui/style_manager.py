@@ -169,7 +169,7 @@ class StyleManager:
     TEXTE_ERREUR_SOMBRE = 'color: #c0392b; font-size: 11px;'
     # Champ à corriger avant d'écrire sur le site (fiche PrestaShop et Cogilog) : bordure
     # rouge + infobulle, retirée à la première modification du champ
-    CHAMP_A_CORRIGER = 'border: 2px solid #dc3545; border-radius: 4px; padding: 2px;'
+    CHAMP_A_CORRIGER = 'border: 2px solid #dc3545; border-radius: 4px; padding: 2px; background: #fff5f5;'
     # Petit libellé gris moyen posé sur un cadre
     LIBELLE_PETIT_GRIS_TRANSPARENT = 'font-size: 11px; color: #555; background: transparent; border: none;'
     # Texte gris moyen, petit (11 px)
@@ -322,6 +322,43 @@ class StyleManager:
     COVER_APERCU = "background: #f1f3f5; color: #868e96; font-size: 11px; border-radius: 6px;"
     TEXTE_APERCU_HTML = ("QTextBrowser { background: white; border: 1px solid #dee2e6;"
                          " border-radius: 6px; padding: 4px; }")
+
+    # Refonte (cartes, pastilles, pied) : sélecteurs #objectName partout, sinon le style
+    # d'un conteneur se propage aux listes et champs qu'il contient
+    FOND_FICHE_SITE = "QDialog#ficheSite { background: #f4f5f7; }"
+    CARTE_SECTION = ("QFrame#carteSection { background: white; border: 1px solid #e3e6ea;"
+                     " border-radius: 10px; }")
+    COULEUR_ICONE_SECTION = "#1f3a93"
+    TITRE_FICHE_SITE = "font-size: 18px; font-weight: 600; color: #212529; background: transparent;"
+    TITRE_SECTION = "color: #212529; font-size: 13px; font-weight: 600; background: transparent;"
+    LIBELLE_CHAMP = "color: #495057; font-size: 12px; background: transparent;"
+    AIDE_CHAMP = "color: #6c757d; font-size: 11px; background: transparent;"
+    ERREUR_CHAMP = "color: #c0392b; font-size: 11px; background: transparent;"
+    VALEUR_LECTURE_SEULE = ("color: #343a40; background: #f1f3f5; border-radius: 4px; padding: 4px 8px;"
+                            " font-size: 12px;")
+    PASTILLE_REFERENCE = ("color: #1f3a93; background: #e8ecf8; border-radius: 9px; padding: 1px 9px;"
+                          " font-size: 12px; font-weight: 600;")
+    PASTILLES_ENVIRONNEMENT = {
+        'dev': ("color: #8a5300; background: #fff1d6; border-radius: 9px; padding: 1px 9px;"
+                " font-size: 11px; font-weight: 700;"),
+        'production': ("color: white; background: #c0392b; border-radius: 9px; padding: 1px 9px;"
+                       " font-size: 11px; font-weight: 700;"),
+    }
+    PASTILLE_AVERTISSEMENT = ("color: #8a5300; background: #fff7e6; border: 1px solid #f5d9a8;"
+                              " border-radius: 9px; padding: 1px 9px; font-size: 11px;")
+    PIED_FICHE_SITE = "QFrame#piedFiche { background: white; border-top: 1px solid #e3e6ea; }"
+    TRANSPARENT = "background: transparent;"
+    DEFILEMENT_TRANSPARENT = ("QScrollArea#defilementFiche, QScrollArea#defilementFiche > QWidget > QWidget"
+                              " { background: transparent; }")
+    DESCRIPTION_SANS_CADRE = "QTextBrowser { background: white; border: none; }"
+    APERCU_NOM = "font-size: 15px; color: #212529; background: transparent;"
+    APERCU_PRIX_TTC = "font-size:20px;font-weight:700;color:#1f3a93"      # dans un <span style=…>
+    GOOGLE_URL = "color: #188038; font-size: 12px; background: transparent;"
+    GOOGLE_TITRE = "color: #1a0dab; font-size: 17px; background: transparent;"
+    GOOGLE_DESCRIPTION = "color: #4d5156; font-size: 13px; background: transparent;"
+    # Jauges de longueur des métas : couleurs (état → couleur) et repères (mini, maxi idéal, échelle)
+    COULEURS_JAUGE = {'ok': "#2f9e44", 'court': "#f08c00", 'long': "#e03131", 'vide': "#adb5bd",
+                      'piste': "#eef0f2", 'zone': "#d3f9d8", 'texte_vide': "#6c757d"}
 
     @staticmethod
     def bandeau_etat(niveau: str) -> str:
