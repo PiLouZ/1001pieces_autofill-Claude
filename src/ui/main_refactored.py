@@ -1868,6 +1868,12 @@ class MainWindow(QMainWindow):
         if url_str.startswith(UIConfig.LIEN_HISTORIQUE_AUTOCOMPLETES):
             self._open_autocompletion_review_dialog()
             return
+        if url_str.startswith(('https://', 'http://')):
+            # Fiche créée ou mise à jour sur PrestaShop : back-office et boutique
+            from ..utils.qt_imports import QUrl
+            from PyQt5.QtGui import QDesktopServices
+            QDesktopServices.openUrl(QUrl(url_str, QUrl.TolerantMode))
+            return
         self.user_interaction_service.show_error(f"Lien non reconnu: {url_str}")
 
     def _handle_history_link(self, url):

@@ -98,6 +98,29 @@ class CategoriesSite:
         return divers if divers in self.categories else ''
 
 
+def erreur_ean(ean: str) -> str:
+    """'' si le code EAN est vide ou valable (EAN-8, UPC-A 12 chiffres, EAN-13, clé de
+    contrôle comprise), sinon la raison. PrestaShop refuse plus de 13 chiffres."""
+    ean = (ean or '').strip()
+    if not ean:
+        return ''
+    if not ean.isdigit():
+        return "chiffres seulement"
+    if len(ean) not in (8, 12, 13):
+        return f"8, 12 ou 13 chiffres ({len(ean)} saisis)"
+    chiffres = [int(c) for c in ean[:-1]]
+    # Poids 3 puis 1 en partant du chiffre voisin de la clé
+    somme = sum(c * (3 if i % 2 == 0 else 1) for i, c in enumerate(reversed(chiffres)))
+    if (10 - somme % 10) % 10 != int(ean[-1]):
+        return "clé de contrôle fausse (dernier chiffre)"
+    return ''
+
+
+def poids_texte(poids: Optional[float]) -> str:
+    """Poids en kg pour le site et les fichiers d'import (« 0.35 »), '' sans poids."""
+    return f"{poids:.6f}".rstrip('0').rstrip('.') if poids else ''
+
+
 @dataclass
 class FicheSite:
     code: str
@@ -113,6 +136,7 @@ class FicheSite:
     meta_title: str = ''
     meta_description: str = ''
     ean: str = ''
+    poids: Optional[float] = None         # en kg (champ « weight » de PrestaShop)
 
     @property
     def prix_ht(self) -> Optional[float]:
@@ -126,7 +150,7 @@ class FicheSite:
     def ligne_prestashop(self) -> List[str]:
         return ['0', self.nom, self.categorie, f"{self.prix_ht:.6f}" if self.prix_ht else '', '1',
                 self.code, self.ref_fournisseur or self.reference, self.fournisseur, self.fabricant,
-                self.ean, '', '0', '', self.description, self.meta_title, self.meta_description,
+                self.ean, poids_texte(self.poids), '0', '', self.description, self.meta_title, self.meta_description,
                 '', 'new']
 
     def ligne_cogilog(self) -> List[str]:

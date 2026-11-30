@@ -59,6 +59,26 @@ class Referentiels:
         return self.fabricants.get(nom) or next(
             (i for n, i in self.fabricants.items() if cle(n) == cle(nom)), None)
 
+    def fabricant_correspondant(self, proposition: str, marques: Optional[List[str]] = None) -> str:
+        """Fabricant du site pour la fiche : la proposition (constructeur Agora, préfixe du
+        code) s'il existe sur le site, sinon le premier groupe du site qui contient une
+        marque des appareils (« Indesit » → « Indesit Ariston Scholtès Hotpoint »),
+        sinon '' (à choisir soi-même)."""
+        if proposition and self.id_fabricant(proposition):
+            return next((n for n in self.fabricants if cle(n) == cle(proposition)), proposition)
+        for marque in marques or []:
+            c = cle(marque)
+            if not c:
+                continue
+            exact = next((n for n in self.fabricants if cle(n) == c), None)
+            if exact:
+                return exact
+            groupe = next((n for n in sorted(self.fabricants)
+                           if c in (cle(mot) for mot in re.split(r'[\s/,-]+', n))), None)
+            if groupe:
+                return groupe
+        return ''
+
     def id_type_appareil(self, type_appareil: str) -> Optional[int]:
         """« Plaque » → « Plaque de cuisson » : égalité, sinon une valeur qui commence pareil."""
         c = cle(type_appareil)
@@ -186,7 +206,7 @@ class SitePrestaShop:
 # Blocs modifiables : nom, description, métas, prix, catégorie. Jamais l'URL (le nom
 # réécrit garde l'ancienne adresse, référencée), ni l'activation, ni le stock (Cogilog).
 BLOCS = (('nom', "Nom"), ('description', "Description"), ('metas', "Méta title et description"),
-         ('prix', "Prix"), ('categorie', "Catégorie"))
+         ('prix', "Prix"), ('poids', "Poids"), ('ean', "Code EAN"), ('categorie', "Catégorie"))
 
 
 @dataclass
@@ -212,6 +232,14 @@ def _euros(ht) -> str:
     return f"{ht * 1.2:.2f} € TTC ({ht:.2f} € HT)".replace('.', ',')
 
 
+def _kg(poids) -> str:
+    try:
+        poids = float(poids or 0)
+    except (TypeError, ValueError):
+        return ''
+    return f"{poids:.3f}".rstrip('0').rstrip('.').replace('.', ',') + ' kg' if poids else ''
+
+
 def comparer(produit: dict, fiche, categorie_actuelle: str) -> List[BlocMaj]:
     """Avant (fiche en ligne, lue en JSON) / après (fiche préparée par l'outil), bloc par bloc."""
     metas_avant = f"{_texte(produit.get('meta_title'))}\n{_texte(produit.get('meta_description'))}"
@@ -221,6 +249,12 @@ def comparer(produit: dict, fiche, categorie_actuelle: str) -> List[BlocMaj]:
         BlocMaj('metas', "Méta title et description", metas_avant,
                 f"{fiche.meta_title}\n{fiche.meta_description}"),
         BlocMaj('prix', "Prix", _euros(produit.get('price')), _euros(fiche.prix_ht)),
+        # Sans poids saisi dans l'outil, le poids du site reste (bloc identique)
+        BlocMaj('poids', "Poids", _kg(produit.get('weight')),
+                _kg(fiche.poids) if getattr(fiche, 'poids', None) else _kg(produit.get('weight'))),
+        # Sans EAN saisi dans l'outil, celui du site reste (bloc identique)
+        BlocMaj('ean', "Code EAN", _texte(produit.get('ean13')),
+                getattr(fiche, 'ean', '') or _texte(produit.get('ean13'))),
         BlocMaj('categorie', "Catégorie", categorie_actuelle, fiche.categorie),
     ]
 
@@ -246,6 +280,10 @@ def appliquer_blocs(racine, fiche, blocs, id_categorie: Optional[int]) -> None:
         _langue_xml(produit, 'meta_description', fiche.meta_description[:512])
     if 'prix' in blocs and fiche.prix_ht:
         produit.find('price').text = f"{fiche.prix_ht:.6f}"
+    if 'ean' in blocs and getattr(fiche, 'ean', '') and produit.find('ean13') is not None:
+        produit.find('ean13').text = fiche.ean
+    if 'poids' in blocs and getattr(fiche, 'poids', None) and produit.find('weight') is not None:
+        produit.find('weight').text = f"{fiche.poids:.6f}"
     if 'categorie' in blocs and id_categorie:
         # La fiche change de catégorie : l'ancienne catégorie par défaut est retirée de
         # ses catégories, les autres (ajoutées à la main) restent
@@ -284,6 +322,7 @@ def xml_produit(fiche, id_categorie: int, id_fabricant: Optional[int],
         'id_tax_rules_group': modele.get('id_tax_rules_group', '1'),
         'reference': fiche.code, 'supplier_reference': fiche.ref_fournisseur or fiche.reference,
         'ean13': fiche.ean or '', 'price': f"{fiche.prix_ht:.6f}" if fiche.prix_ht else '0',
+        'weight': f"{fiche.poids:.6f}" if getattr(fiche, 'poids', None) else '0',
         'active': 0, 'state': 1, 'visibility': 'both', 'condition': 'new', 'show_price': 1,
         'available_for_order': 1, 'indexed': 1, 'minimal_quantity': 1, 'product_type': 'standard',
         'additional_delivery_times': modele.get('additional_delivery_times', '1'),
@@ -305,4 +344,19 @@ def xml_produit(fiche, id_categorie: int, id_fabricant: Optional[int],
             '<product>' + ''.join(lignes) + f'<associations>{assoc}</associations></product></prestashop>')
 
 
-__all__ = ['SitePrestaShop', 'Referentiels', 'ProduitSite', 'xml_produit', 'lien_reecrit', 'escape']
+def liens_fiche(url_site: str, id_produit: int, dossier_admin: str = '') -> List[Tuple[str, str]]:
+    """Liens (adresse, texte) pour contrôler la fiche : back-office (si PS_ADMIN est
+    renseigné ; adresse « legacy », redirigée par toutes les versions de PrestaShop)
+    puis boutique (redirigée vers l'adresse réécrite ; fiche désactivée = visible
+    seulement connecté au back-office)."""
+    base = url_site.rstrip('/')
+    liens = []
+    if dossier_admin:
+        liens.append((f"{base}/{dossier_admin}/index.php?controller=AdminProducts"
+                      f"&id_product={int(id_produit)}&updateproduct", "Ouvrir la fiche dans le back-office"))
+    liens.append((f"{base}/index.php?controller=product&id_product={int(id_produit)}",
+                  "Ouvrir la fiche sur le site"))
+    return liens
+
+
+__all__ = ['SitePrestaShop', 'liens_fiche', 'Referentiels', 'ProduitSite', 'xml_produit', 'lien_reecrit', 'escape']

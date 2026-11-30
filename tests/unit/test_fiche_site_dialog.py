@@ -1,0 +1,352 @@
+"""Fenêtre « Fiche PrestaShop et Cogilog » : listes à recherche, gabarits triés,
+prix et poids calculés, champs à corriger, export CSV + historique + fermeture
+après l'écriture sur le site (faux site, aucun appel réseau)."""
+
+import pytest
+
+from src.utils.agora.fiche import FicheSite
+from src.utils.calcul import est_un_calcul, evaluer
+from src.utils.prestashop.site import Referentiels, liens_fiche
+
+
+# --- Calcul -----------------------------------------------------------------------------
+@pytest.mark.parametrize("texte, attendu", [
+    ("10*1,2", 12.0), ("10/1,2", 10 / 1.2), ("12,50 €", 12.5), ("(12+3)*2", 30.0),
+    ("-5+10", 5.0), ("  7 ", 7.0),
+])
+def test_evaluer(texte, attendu):
+    assert evaluer(texte) == pytest.approx(attendu)
+
+
+@pytest.mark.parametrize("texte", ["", "abc", "10/0", "2**8", "__import__('os')", "10*", "1e9"])
+def test_evaluer_refuse(texte):
+    assert evaluer(texte) is None
+
+
+def test_est_un_calcul():
+    assert est_un_calcul("10*1,2") and est_un_calcul("(3)")
+    assert not est_un_calcul("12,50") and not est_un_calcul("-3")
+
+
+def test_liens_fiche():
+    bo, fo = liens_fiche("https://dev.exemple.fr/", 123, "admin42")
+    assert bo[0] == ("https://dev.exemple.fr/admin42/index.php?controller=AdminProducts"
+                     "&id_product=123&updateproduct")
+    assert fo[0] == "https://dev.exemple.fr/index.php?controller=product&id_product=123"
+    assert len(liens_fiche("https://dev.exemple.fr", 5, "")) == 1       # sans PS_ADMIN : boutique seule
+
+
+# --- Fenêtre ----------------------------------------------------------------------------
+class _Client:
+    environnement = 'dev'
+    url = 'https://dev.exemple.fr'
+
+
+class _Site:
+    client = _Client()
+
+
+class _Historique:
+    def __init__(self):
+        self.entrees = []
+
+    def add_to_history(self, texte, lien=None, liens=None):
+        self.entrees.append((texte, liens))
+
+
+class _Export:
+    def __init__(self, resultat=True):
+        self.appels, self.resultat = [], resultat
+
+    def exporter_csv_fiche(self, recherche, code, id_produit=None):
+        self.appels.append((recherche, code, id_produit))
+        return self.resultat
+
+
+class _Config:
+    def get_titre_profile_names(self):
+        return ['Zèbre', 'défaut titre', 'abc 10', 'abc 2']
+
+    def get_default_titre_profile_name(self):
+        return 'défaut titre'
+
+    def get_fiche_profile_names(self):
+        return ['b', 'A']
+
+    def get_default_fiche_profile_name(self):
+        return 'b'
+
+
+@pytest.fixture
+def dialogue(qapp, monkeypatch):
+    from PyQt5.QtWidgets import QWidget
+    from src.ui import agora_fiche
+    monkeypatch.setattr(agora_fiche.FicheSiteDialog, '_charger_site', lambda self: None)
+    monkeypatch.setattr('src.utils.prestashop.client.lire_dossier_admin', lambda *a: 'admin42')
+    fenetre = QWidget()
+    fenetre.user_interaction_service = _Historique()
+    fenetre.export_manager = _Export()
+    fenetre.export_config_service = _Config()
+    fiche = FicheSite(code='SCS866459', nom='Relais', libelle='Relais', reference='C00866459',
+                      prix_ttc=29.6, categorie='', fabricant='', description='<p>x</p>')
+    d = agora_fiche.FicheSiteDialog(fenetre, fiche, {}, recherche='C00866459', site=_Site())
+    d._garde = fenetre
+    d.show()
+    referentiels = Referentiels(categories={'Relais - Réfrigérateur': 157, 'Divers - Four': 9},
+                                fabricants={'Beko': 6, 'Arcelik': 7},
+                                types_piece={'Relais': 366, 'Moteur': 12})
+    d._site_lu((referentiels, []), '')
+    yield d
+    if d.isVisible():
+        d.close()
+
+
+def test_listes_a_recherche(dialogue):
+    from src.ui.combo_recherche import ComboFiltreColonne
+    for champ in (dialogue.champ_categorie, dialogue.champ_fabricant, dialogue.champ_type_piece):
+        assert isinstance(champ, ComboFiltreColonne)
+        assert champ.completer().filterMode() is not None
+    fab = dialogue.champ_fabricant
+    assert [fab.itemText(i) for i in range(fab.count())] == ['Arcelik', 'Beko']   # valeurs du site
+
+
+def test_gabarits_tries(dialogue):
+    g = dialogue.gabarit_titre
+    assert [g.itemText(i) for i in range(g.count())] == ['défaut titre', 'abc 2', 'abc 10', 'Zèbre']
+    assert g.currentText() == 'défaut titre'
+
+
+def test_prix_calcule(dialogue):
+    dialogue.champ_prix.setText("10*1,2")
+    assert "= 12,00 € TTC" in dialogue.prix_ht.text() and "10,00 € HT" in dialogue.prix_ht.text()
+    dialogue.champ_prix.editingFinished.emit()
+    assert dialogue.champ_prix.text() == "12,00"
+    dialogue.champ_prix.setText("10/")
+    assert dialogue.prix_ht.text() == "calcul incompréhensible"
+
+
+def test_poids(dialogue):
+    dialogue.champ_poids.setText("350/1000")
+    dialogue.champ_poids.editingFinished.emit()
+    assert dialogue.champ_poids.text() == "0,35"
+    assert dialogue._relever().poids == pytest.approx(0.35)
+
+
+def test_champs_a_corriger(dialogue):
+    dialogue.champ_code.setText('')
+    dialogue.champ_fabricant.setEditText('Inconnu')
+    dialogue.champ_categorie.setEditText('')
+    assert not dialogue._verifier(dialogue._relever())
+    for champ in (dialogue.champ_code, dialogue.champ_categorie, dialogue.champ_fabricant):
+        assert champ.property('a_corriger') and champ.toolTip().startswith("À corriger")
+    assert not dialogue.champ_nom.property('a_corriger')
+    dialogue.champ_code.setText('SCS1')                        # corrigé : marque retirée
+    assert not dialogue.champ_code.property('a_corriger')
+    assert dialogue.champ_code.toolTip().startswith("Référence PrestaShop")
+
+
+def test_apres_creation_export_historique_fermeture(dialogue):
+    dialogue.champ_categorie.setEditText('Relais - Réfrigérateur')
+    f = dialogue._relever()
+    assert dialogue._verifier(f)
+    dialogue._cree(f, (123, 'refusée'), '')
+    fenetre = dialogue._garde
+    assert fenetre.export_manager.appels == [('C00866459', 'SCS866459', 123)]
+    texte, liens = fenetre.user_interaction_service.entrees[-1]
+    assert 'produit n° 123' in texte and 'Sans cover' in texte
+    assert [t for _, t in liens] == ["Ouvrir la fiche dans le back-office", "Ouvrir la fiche sur le site"]
+    assert not dialogue.isVisible()
+
+
+def test_export_en_echec_fenetre_reste_ouverte(dialogue):
+    dialogue._garde.export_manager.resultat = False
+    dialogue.champ_categorie.setEditText('Relais - Réfrigérateur')
+    dialogue._cree(dialogue._relever(), (124, ''), '')
+    assert dialogue.isVisible() and "Exporter CSV" in dialogue.etat.text()
+
+
+def test_creation_refusee_marque_le_champ(dialogue):
+    dialogue._cree(dialogue._relever(), None, "price : valeur invalide")
+    assert dialogue.isVisible() and dialogue.champ_prix.property('a_corriger')
+    assert dialogue._garde.export_manager.appels == []
+
+
+# --- Poids vers PrestaShop -----------------------------------------------------------------
+def test_poids_creation_et_mise_a_jour():
+    import xml.etree.ElementTree as ET
+    from src.utils.prestashop.site import appliquer_blocs, comparer, xml_produit
+    f = FicheSite(code='X1', nom='N', libelle='L', reference='R', prix_ttc=12.0, poids=0.35)
+    assert '<weight><![CDATA[0.350000]]></weight>' in xml_produit(f, 1, None, [], {})
+    assert f.ligne_prestashop()[10] == '0.35'
+    sans = FicheSite(code='X1', nom='N', libelle='L', reference='R', prix_ttc=12.0)
+    assert '<weight><![CDATA[0]]></weight>' in xml_produit(sans, 1, None, [], {})
+    assert sans.ligne_prestashop()[10] == ''
+    blocs = {b.cle: b for b in comparer({'weight': '1.200000'}, f, '')}
+    assert blocs['poids'].different and blocs['poids'].avant == '1,2 kg' and blocs['poids'].apres == '0,35 kg'
+    assert not {b.cle: b for b in comparer({'weight': '1.2'}, sans, '')}['poids'].different
+    racine = ET.fromstring('<prestashop><product><price>1</price><weight>1.2</weight></product></prestashop>')
+    appliquer_blocs(racine, f, ['poids'], None)
+    assert racine.findtext('product/weight') == '0.350000'
+
+
+# --- Code EAN ------------------------------------------------------------------------------
+def test_erreur_ean():
+    from src.utils.agora.fiche import erreur_ean
+    assert erreur_ean('') == '' and erreur_ean('4006381333931') == ''       # EAN-13
+    assert erreur_ean('96385074') == '' and erreur_ean('036000291452') == ''  # EAN-8, UPC-A
+    assert 'clé' in erreur_ean('4006381333932')
+    assert 'chiffres seulement' in erreur_ean('40063813339A1')
+    assert '8, 12 ou 13' in erreur_ean('12345')
+
+
+def test_ean_creation_et_mise_a_jour():
+    import xml.etree.ElementTree as ET
+    from src.utils.prestashop.site import appliquer_blocs, comparer, xml_produit
+    f = FicheSite(code='X1', nom='N', libelle='L', reference='R', prix_ttc=12.0, ean='4006381333931')
+    assert '<ean13><![CDATA[4006381333931]]></ean13>' in xml_produit(f, 1, None, [], {})
+    assert f.ligne_cogilog()[-1] == '4006381333931'
+    assert comparer({'ean13': ''}, f, '')[5].cle == 'ean'
+    assert {b.cle: b for b in comparer({'ean13': ''}, f, '')}['ean'].different
+    sans = FicheSite(code='X1', nom='N', libelle='L', reference='R', prix_ttc=12.0)
+    assert not {b.cle: b for b in comparer({'ean13': '123'}, sans, '')}['ean'].different
+    racine = ET.fromstring('<prestashop><product><price>1</price><ean13></ean13></product></prestashop>')
+    appliquer_blocs(racine, f, ['ean'], None)
+    assert racine.findtext('product/ean13') == '4006381333931'
+
+
+def test_ean_a_corriger(dialogue):
+    dialogue.champ_categorie.setEditText('Relais - Réfrigérateur')
+    dialogue.champ_ean.setText('4006381333932')
+    assert not dialogue._verifier(dialogue._relever())
+    assert dialogue.champ_ean.property('a_corriger') and 'clé' in dialogue.champ_ean.toolTip()
+    dialogue.champ_ean.setText('4006381333931')
+    assert dialogue._verifier(dialogue._relever())
+
+
+# --- Fabricant par défaut ------------------------------------------------------------------
+def test_fabricant_correspondant():
+    r = Referentiels(fabricants={'Beko': 1, 'Indesit Ariston Scholtès Hotpoint': 2, 'Whirlpool': 3})
+    assert r.fabricant_correspondant('beko') == 'Beko'                                # graphie du site
+    assert r.fabricant_correspondant('Electrolux Zanussi', ['Ariston']) == 'Indesit Ariston Scholtès Hotpoint'
+    assert r.fabricant_correspondant('Electrolux Zanussi', ['Inconnue']) == ''          # rien : vide
+    assert r.fabricant_correspondant('', []) == ''
+
+
+def test_fabricant_par_defaut_dans_la_fenetre(qapp, monkeypatch):
+    from PyQt5.QtWidgets import QWidget
+    from src.ui import agora_fiche
+    monkeypatch.setattr(agora_fiche.FicheSiteDialog, '_charger_site', lambda self: None)
+    fenetre = QWidget()
+    fenetre.export_config_service = _Config()
+    for proposition, marques, attendu in (('beko', [], 'Beko'), ('Absent', ['Arcelik'], 'Arcelik'),
+                                          ('Absent', ['Inconnue'], '')):
+        fiche = FicheSite(code='X', nom='N', libelle='L', reference='R', prix_ttc=10.0, fabricant=proposition)
+        d = agora_fiche.FicheSiteDialog(fenetre, fiche, {}, site=_Site(), marques=marques)
+        d._site_lu((Referentiels(fabricants={'Beko': 6, 'Arcelik': 7}), []), '')
+        assert d.champ_fabricant.currentText() == attendu
+        d.close()
+
+
+def test_code_produit_repris_de_la_fiche_en_ligne(qapp, monkeypatch):
+    from PyQt5.QtWidgets import QWidget
+    from src.ui import agora_fiche
+    from src.utils.prestashop.site import ProduitSite
+    monkeypatch.setattr(agora_fiche.FicheSiteDialog, '_charger_site', lambda self: None)
+    fenetre = QWidget()
+    fenetre.export_config_service = _Config()
+    fiche = FicheSite(code='', nom='N', libelle='L', reference='C00866459', prix_ttc=10.0)
+    d = agora_fiche.FicheSiteDialog(fenetre, fiche, {}, site=_Site())
+    d._site_lu((Referentiels(), [ProduitSite(id=77, reference='BEO866459', actif=True)]), '')
+    assert d.champ_code.text() == 'BEO866459' and d.cible_maj.id == 77
+    assert 'Mettre à jour la fiche n° 77' in d.bouton_creer.text()
+    d.close()
+
+
+# --- Refonte visuelle ----------------------------------------------------------------------
+def test_apostrophe_dans_l_apercu_google(dialogue):
+    from PyQt5.QtCore import Qt
+    dialogue.champ_meta_title.setText("Relais d'origine")
+    dialogue.champ_meta_description.setText("Pièce d'origine & garantie")
+    for libelle in (dialogue.apercu_meta_title, dialogue.apercu_meta_description):
+        assert libelle.textFormat() == Qt.RichText                 # entités interprétées
+    assert "&#x27;" in dialogue.apercu_meta_title.text()             # échappé, rendu « ' »
+
+
+def test_jauges_meta(dialogue):
+    dialogue.champ_meta_title.setText("x" * 55)
+    assert dialogue.compteur_meta_title.etat()[0] == 'ok'
+    dialogue.champ_meta_title.setText("x" * 20)
+    assert dialogue.compteur_meta_title.etat()[0] == 'court'
+    dialogue.champ_meta_description.setText("y" * 170)
+    assert dialogue.compteur_meta_description.etat()[0] == 'long'
+    assert dialogue.compteur_meta_description.texte().startswith("170 / 155")
+
+
+def test_meta_description_sur_plusieurs_lignes(dialogue):
+    from PyQt5.QtCore import Qt
+    from PyQt5.QtTest import QTest
+    m = dialogue.champ_meta_description
+    m.setText("ligne")
+    m.setFocus()
+    m.setCursorPosition(5)
+    QTest.keyClick(m, Qt.Key_Return)                                 # pas de retour à la ligne
+    assert m.text() == "ligne" and '\n' not in m.toPlainText()
+    m.setPlainText("a\nb")
+    assert dialogue._relever().meta_description == "a b"
+
+
+def test_erreur_sous_le_champ(dialogue):
+    dialogue.champ_code.setText('')
+    dialogue.champ_categorie.setEditText('')
+    dialogue._verifier(dialogue._relever())
+    ligne = dialogue._erreurs_en_ligne[id(dialogue.champ_code)]
+    assert not ligne.isHidden() and ligne.text() == "Code produit à saisir"
+    assert "2 champs à corriger" in dialogue.etat.text()
+    dialogue.champ_code.setText('SCS1')
+    assert ligne.isHidden()
+
+
+def test_aucun_bouton_par_defaut(dialogue):
+    from PyQt5.QtWidgets import QPushButton
+    for b in dialogue.findChildren(QPushButton):
+        assert not b.autoDefault() and not b.isDefault(), b.text()  # Entrée ne ferme ni ne crée
+
+
+def test_raccourcis(dialogue, monkeypatch):
+    from PyQt5.QtWidgets import QShortcut
+    touches = {s.key().toString() for s in dialogue.findChildren(QShortcut)}
+    assert {"Ctrl+Return", "Ctrl+I"} <= touches
+
+
+def test_pastille_environnement(dialogue):
+    assert dialogue.pastille_env.text() == "DEV" and not dialogue.pastille_env.isHidden()
+
+
+def test_taille_memorisee(dialogue):
+    from src.ui.agora_fiche import FicheSiteDialog
+    assert dialogue.minimumWidth() == FicheSiteDialog.TAILLE_MINIMALE[0]
+    dialogue.resize(1234, 777)
+    dialogue.close()
+    reglages = FicheSiteDialog._reglages()
+    assert reglages.value(FicheSiteDialog.CLE_GEOMETRIE) is not None
+    assert reglages.value(FicheSiteDialog.CLE_SEPARATEUR) is not None
+
+
+def test_ouverture_avec_le_style_global(qapp, monkeypatch):
+    from PyQt5.QtWidgets import QWidget
+    from src.ui import agora_fiche
+    from src.ui.style_manager import StyleManager
+    monkeypatch.setattr(agora_fiche.FicheSiteDialog, '_charger_site', lambda self: None)
+    ancien = qapp.styleSheet()
+    qapp.setStyleSheet(StyleManager.get_modern_style())
+    try:
+        fenetre = QWidget()
+        fenetre.export_config_service = _Config()
+        fiche = FicheSite(code='X', nom='N', libelle='L', reference='R', prix_ttc=10.0)
+        d = agora_fiche.FicheSiteDialog(fenetre, fiche, {}, site=_Site())
+        d.show()
+        qapp.processEvents()
+        d._site_lu((Referentiels(categories={'C': 1}), []), '')
+        d.close()
+    finally:
+        qapp.setStyleSheet(ancien)

@@ -25,10 +25,13 @@ A_COCHER_SOI_MEME = ('nom', 'description')
 
 class MiseAJourFicheDialog(QDialog):
     def __init__(self, parent, site, id_produit: int, fiche, id_categorie: Optional[int],
-                 historique=None):
+                 historique=None, apres=None):
+        """`apres(resume)` : appelée une fois la mise à jour faite (export CSV,
+        historique et fermeture, src/ui/agora_fiche.py) ; sinon `historique(texte)`."""
         super().__init__(parent)
         self.site, self.id_produit, self.fiche, self.id_categorie = site, id_produit, fiche, id_categorie
         self.historique = historique
+        self.apres = apres
         self.cases: Dict[str, QCheckBox] = {}
         env = site.client.environnement
         self.setWindowTitle(f"Mettre à jour la fiche n° {id_produit} ({env}) — {fiche.code}")
@@ -142,6 +145,8 @@ class MiseAJourFicheDialog(QDialog):
         self.etat.setText(f"Fiche n° {self.id_produit} ({env}) mise à jour : {resume}.")
         self.etat.setStyleSheet(StyleManager.TEXTE_SECONDAIRE)
         self.bouton.setText("Mise à jour faite")
-        if self.historique is not None:
+        if self.apres is not None:
+            self.apres(resume)
+        elif self.historique is not None:
             self.historique(f"Fiche mise à jour sur PrestaShop ({env}) : {self.fiche.code}, "
                             f"produit n° {self.id_produit}\n==> {resume}")
