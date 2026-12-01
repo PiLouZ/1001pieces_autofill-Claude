@@ -360,6 +360,66 @@ class StyleManager:
     COULEURS_JAUGE = {'ok': "#2f9e44", 'court': "#f08c00", 'long': "#e03131", 'vide': "#adb5bd",
                       'piste': "#eef0f2", 'zone': "#d3f9d8", 'texte_vide': "#6c757d"}
 
+    # Fenêtre « Envoyer sur PrestaShop » (src/ui/prestashop_envoi.py) : une carte par champ,
+    # bordure verte = sera envoyé, grisée = reste tel quel sur le site
+    FOND_ENVOI = "QDialog#envoiFiche { background: #f4f5f7; }"
+    ENTETE_ENVOI = "QFrame#enteteEnvoi { background: white; border-bottom: 1px solid #e3e6ea; }"
+    RESUME_ENVOI = "QFrame#resumeEnvoi { background: #f8f9fa; border-bottom: 1px solid #e3e6ea; }"
+    PIED_ENVOI = "QFrame#piedEnvoi { background: white; border-top: 1px solid #e3e6ea; }"
+    CARTES_ENVOI = {
+        'on': ("QFrame#carteEnvoi { background: white; border: 1px solid #75b798;"
+               " border-left: 4px solid #198754; border-radius: 8px; }"),
+        'off': ("QFrame#carteEnvoi { background: #f8f9fa; border: 1px solid #e3e6ea;"
+                " border-left: 4px solid #dee2e6; border-radius: 8px; }"),
+        'fixe': ("QFrame#carteEnvoi { background: white; border: 1px solid #e3e6ea;"
+                 " border-left: 4px solid #0d6efd; border-radius: 8px; }"),
+        'envoye': ("QFrame#carteEnvoi { background: #f3faf6; border: 1px solid #75b798;"
+                   " border-left: 4px solid #198754; border-radius: 8px; }"),
+    }
+    GROUPE_IDENTIQUES = ("QFrame#groupeIdentiques { background: transparent; border: 1px dashed #ced4da;"
+                         " border-radius: 8px; }")
+    _PASTILLE = "border-radius: 9px; padding: 1px 9px; font-size: 11px; font-weight: 600;"
+    PASTILLES_BLOC = {
+        'modifie': "color: #146c43; background: #e6f3ec; " + _PASTILLE,
+        'identique': "color: #6c757d; background: #f1f3f5; " + _PASTILLE,
+        'nouveau': "color: #0a58ca; background: #e7f1ff; " + _PASTILLE,
+        'conserve': "color: #495057; background: #e9ecef; " + _PASTILLE,
+        'sans_prix': "color: #8a5300; background: #fff7e6; border: 1px solid #f5d9a8; " + _PASTILLE,
+        'envoye': "color: white; background: #198754; " + _PASTILLE,
+        'mode': "color: #0a58ca; background: #e7f1ff; " + _PASTILLE,
+        'compte': "color: #343a40; background: white; border: 1px solid #dee2e6; " + _PASTILLE,
+        'compte_modifie': "color: #146c43; background: #e6f3ec; border: 1px solid #a3cfbb; " + _PASTILLE,
+        'compte_alerte': "color: #8a5300; background: #fff7e6; border: 1px solid #f5d9a8; " + _PASTILLE,
+    }
+    TITRE_CARTE_ENVOI = "color: #212529; font-size: 13px; font-weight: 600; background: transparent;"
+    SORT_BLOC = "color: #6c757d; font-size: 11px; background: transparent;"
+    SORT_BLOC_ENVOYE = "color: #198754; font-size: 11px; font-weight: 600; background: transparent;"
+    VALEUR_ENVOI = "color: #212529; font-size: 13px; background: transparent;"
+    LEGENDE_PANNEAU = ("color: #6c757d; font-size: 10px; font-weight: 600; letter-spacing: 1px;"
+                       " background: transparent;")
+    PANNEAU_AVANT = ("QTextBrowser { background: #fcfcfd; border: 1px solid #dee2e6;"
+                     " border-radius: 6px; padding: 2px; }")
+    PANNEAU_APRES = ("QTextBrowser { background: #f6fbf8; border: 1px solid #cde6d6;"
+                     " border-radius: 6px; padding: 2px; }")
+    AVIS_ENVOI = ("color: #8a5300; background: #fff7e6; border: 1px solid #f5d9a8; border-radius: 6px;"
+                  " padding: 6px 10px; font-size: 12px;")
+    AVIS_NEUTRE = ("color: #495057; background: #f1f3f5; border: 1px solid #e3e6ea; border-radius: 6px;"
+                   " padding: 6px 10px; font-size: 12px;")
+    LIEN_ACTION = ("QPushButton { border: none; background: transparent; color: #0a58ca; font-size: 12px;"
+                   " padding: 2px 4px; } QPushButton:hover { text-decoration: underline; }"
+                   " QPushButton:disabled { color: #adb5bd; }")
+    # Écrire en production : même bouton que PRIMARY_ACTION_BUTTON, en rouge plein
+    PRODUCTION_ACTION_BUTTON = (
+        "QPushButton { background-color: #b02a37; color: white; border: 1px solid #b02a37;"
+        " padding: 5px 16px; border-radius: 4px; font-size: 12px; font-weight: bold; }"
+        "QPushButton:hover { background-color: #962330; border-color: #962330; }"
+        "QPushButton:disabled { background-color: #f1f3f5; color: #adb5bd; border-color: #e9ecef; }"
+    )
+    # Différences mot à mot (src/utils/diff_mots.py), dans un <span style=…>
+    DIFF_AJOUT = "background-color:#d3f9d8; color:#1b5e20;"
+    DIFF_RETRAIT = "background-color:#ffe3e3; color:#a61e1e; text-decoration:line-through;"
+    CODE_HTML_ENVOI = "white-space:pre-wrap; font-family:Menlo,monospace; font-size:11px;"
+
     @staticmethod
     def bandeau_etat(niveau: str) -> str:
         fond = StyleManager.BANDEAUX_ETAT[niveau][0]

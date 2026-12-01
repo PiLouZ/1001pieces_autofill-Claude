@@ -695,7 +695,9 @@ class FicheSiteDialog(QDialog):
         texte = self.champ_prix.text()
         ttc = _prix(texte)
         if not ttc:
-            self.prix_ht.setText("calcul incompréhensible" if texte.strip() else "prix à saisir")
+            valeur = evaluer(texte) if texte.strip() else None
+            self.prix_ht.setText("sans prix : possible à la création seulement" if valeur == 0 or not texte.strip()
+                                 else "calcul incompréhensible")
             return
         resultat = f"= {_euros(ttc)} € TTC, " if est_un_calcul(texte) else ''
         self.prix_ht.setText(f"{resultat}soit {_euros(ttc / 1.2)} € HT")
@@ -832,35 +834,57 @@ class FicheSiteDialog(QDialog):
             self.creer()
 
     def mettre_a_jour(self):
-        """Fiche déjà en ligne : avant / après bloc par bloc (src/ui/prestashop_maj.py)."""
+        """Fiche déjà en ligne : avant / après champ par champ (src/ui/prestashop_envoi.py)."""
         f, r = self._relever(), self.referentiels
         if r is None or self.cible_maj is None:
             return
         if not self._verifier(f, pour_maj=True):
             return
-        from .prestashop_maj import MiseAJourFicheDialog
+        from .prestashop_envoi import MiseAJourFicheDialog
         ident = self.cible_maj.id
-        self.dialogue_maj = MiseAJourFicheDialog(
+        self.dialogue_envoi = MiseAJourFicheDialog(
             self, self.site, ident, f, r.id_categorie(f.categorie),
             apres=lambda resume: self._apres_ecriture(
                 f, ident, f"Fiche mise à jour sur PrestaShop ({self.site.client.environnement}) : "
                           f"{f.code}, produit n° {ident}\n==> {resume}"))
-        self.dialogue_maj.show()
+        self.dialogue_envoi.show()
 
     def creer(self):
+        """Nouvelle fiche : récapitulatif de ce qui part (src/ui/prestashop_envoi.py), dont
+        le bouton « Créer en … » lance la création ; il remplace toute autre confirmation."""
         f, r = self._relever(), self.referentiels
         if r is None:
             return
         if not self._verifier(f):
             return
         id_cat = r.id_categorie(f.categorie)
-        if self.site.client.environnement == 'production':
-            from src.utils.boites import demander_oui_non
-            demander_oui_non(self, "Créer sur le site en production",
-                             f"Créer la fiche {f.code} sur www.1001pieces.com (désactivée) ?",
-                             lambda: self._creer(f, id_cat))
-        else:
-            self._creer(f, id_cat)
+        from src.utils.agora.fiche import poids_texte
+        from .prestashop_envoi import CreationFicheDialog
+        id_type = r.id_type_appareil(self.type_appareil)
+        type_piece = self.champ_type_piece.currentText().strip()
+        classement = {
+            "Catégorie": f.categorie,
+            "Fabricant": f.fabricant if r.id_fabricant(f.fabricant) else '',
+            "Type d'appareil": next((v for v, i in r.types_appareil.items() if id_type and i == id_type), ''),
+            "Type de pièce": type_piece if type_piece in r.types_piece else '',
+            "Poids": f"{poids_texte(f.poids).replace('.', ',')} kg" if f.poids else '',
+            "Code EAN": f.ean,
+        }
+        self.dialogue_envoi = CreationFicheDialog(self, self.site, f, classement,
+                                                  avec_cover=os.path.exists(self._chemin_cover()),
+                                                  creer=lambda: self._creer(f, id_cat))
+        self.dialogue_envoi.show()
+
+    @staticmethod
+    def _chemin_cover() -> str:
+        return os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+                            'data', 'cover_par_defaut.jpg')
+
+    def _dialogue_envoi(self):
+        """Fenêtre « Envoyer sur PrestaShop » encore ouverte, sinon None."""
+        from PyQt5 import sip
+        d = getattr(self, 'dialogue_envoi', None)
+        return d if d is not None and not sip.isdeleted(d) else None
 
     def _creer(self, f: FicheSite, id_cat: int):
         from src.utils.prestashop.site import CARACTERISTIQUE_TYPE_APPAREIL, CARACTERISTIQUE_TYPE_PIECE
@@ -871,8 +895,7 @@ class FicheSiteDialog(QDialog):
         type_piece = self.champ_type_piece.currentText().strip()
         if type_piece in r.types_piece:
             caracteristiques.append((CARACTERISTIQUE_TYPE_PIECE, r.types_piece[type_piece]))
-        chemin_cover = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
-                                    'data', 'cover_par_defaut.jpg')
+        chemin_cover = self._chemin_cover()
         cover = open(chemin_cover, 'rb').read() if os.path.exists(chemin_cover) else None
         site, id_fab = self.site, r.id_fabricant(f.fabricant)
         self.bouton_creer.setEnabled(False)
@@ -883,12 +906,17 @@ class FicheSiteDialog(QDialog):
 
     def _cree(self, f: FicheSite, resultat, erreur: str):
         env = self.site.client.environnement
+        envoi = self._dialogue_envoi()
         if erreur:
             self.bouton_creer.setEnabled(True)
             self._signaler(f"Fiche non créée : {erreur}", StyleManager.TEXTE_ERREUR_SOMBRE)
             self._marquer_selon_erreur(erreur)
+            if envoi is not None and hasattr(envoi, 'refusee'):
+                envoi.refusee(erreur)
             return
         id_produit, erreur_cover = resultat
+        if envoi is not None and hasattr(envoi, 'creee'):
+            envoi.creee(id_produit, erreur_cover)
         self.id_cree = id_produit
         self.bouton_creer.setText(f"Créée : n° {id_produit}")
         self._signaler(f"Fiche {f.code} créée sur le site ({env}), produit n° {id_produit}, désactivée"
@@ -928,11 +956,9 @@ class FicheSiteDialog(QDialog):
                            "Lancez-le depuis la fenêtre principale.", StyleManager.TEXTE_ERREUR_SOMBRE)
             return
         app_logger.info(f"[Site] fiche {f.code} (produit n° {id_produit}) écrite et exportée : fenêtres fermées")
-        maj = getattr(self, 'dialogue_maj', None)
-        if maj is not None:
-            from PyQt5 import sip
-            if not sip.isdeleted(maj):
-                maj.close()
+        envoi = self._dialogue_envoi()
+        if envoi is not None:
+            envoi.close()
         self.close()
         for fenetre in (self.main_window,):
             if fenetre is not None and hasattr(fenetre, 'raise_'):
@@ -950,9 +976,14 @@ class FicheSiteDialog(QDialog):
             fautes.append((self.champ_code, "code produit à saisir"))
         if not f.nom:
             fautes.append((self.champ_nom, "nom à saisir"))
-        if not f.prix_ttc:
-            fautes.append((self.champ_prix, "prix à saisir (nombre ou calcul)"
-                           if not self.champ_prix.text().strip() else "prix ou calcul incompréhensible"))
+        # Prix facultatif à la création (fiche créée désactivée, à 0 €) ; une fiche en
+        # ligne garde toujours un prix : jamais remis à zéro par une mise à jour
+        texte_prix = self.champ_prix.text().strip()
+        valeur_prix = evaluer(texte_prix) if texte_prix else None
+        if texte_prix and (valeur_prix is None or valeur_prix < 0):
+            fautes.append((self.champ_prix, "prix ou calcul incompréhensible"))
+        elif pour_maj and not f.prix_ttc:
+            fautes.append((self.champ_prix, "prix à saisir : une fiche en ligne garde toujours un prix"))
         if self.champ_poids.text().strip() and not f.poids:
             fautes.append((self.champ_poids, "poids incompréhensible (en kg, ex. 0,35)"))
         if erreur_ean(f.ean):
