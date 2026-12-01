@@ -259,7 +259,9 @@ from src.utils.agora.fiche import (CategoriesSite, FicheSite, ajouter_aux_fichie
 
 def test_fabricant_site():
     assert fabricant_site('SCS866459') == 'Indesit Ariston Scholtès Hotpoint'
-    assert fabricant_site('481011015524') == 'Whirlpool Laden Ignis Bauknecht'
+    assert fabricant_site('481011015524') == ''           # sans préfixe : plus de Whirlpool d'office
+    assert fabricant_site('C00866459') == ''
+    assert fabricant_site('C00866459', 2) == 'Whirlpool Laden Ignis Bauknecht'
     assert fabricant_site('EL140005565027').startswith('Electrolux')
     assert fabricant_site('SCS866459', 17) == 'Beko'
 
