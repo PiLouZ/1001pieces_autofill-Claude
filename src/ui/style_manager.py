@@ -415,6 +415,11 @@ class StyleManager:
         "QPushButton:hover { background-color: #962330; border-color: #962330; }"
         "QPushButton:disabled { background-color: #f1f3f5; color: #adb5bd; border-color: #e9ecef; }"
     )
+    PRODUCTION_ACTION_BUTTON_EN_COURS = (
+        "QPushButton, QPushButton:disabled { background-color: #962330; color: white;"
+        " border: 1px solid #962330; padding: 5px 16px; border-radius: 4px;"
+        " font-size: 12px; font-weight: bold; }"
+    )
     # Différences mot à mot (src/utils/diff_mots.py), dans un <span style=…>
     DIFF_AJOUT = "background-color:#d3f9d8; color:#1b5e20;"
     DIFF_RETRAIT = "background-color:#ffe3e3; color:#a61e1e; text-decoration:line-through;"
@@ -548,6 +553,13 @@ class StyleManager:
         " padding: 5px 16px; border-radius: 4px; font-size: 12px; font-weight: bold; }"
         "QPushButton:hover { background-color: #157347; border-color: #157347; }"
         "QPushButton:disabled { background-color: #f1f3f5; color: #adb5bd; border-color: #e9ecef; }"
+    )
+    # Même bouton pendant un traitement (src/ui/indicateur_traitement.py) : inactif mais
+    # gardant sa couleur, pour se lire « en cours » et non « indisponible »
+    PRIMARY_ACTION_BUTTON_EN_COURS = (
+        "QPushButton, QPushButton:disabled { background-color: #157347; color: white;"
+        " border: 1px solid #157347; padding: 5px 16px; border-radius: 4px;"
+        " font-size: 12px; font-weight: bold; }"
     )
     SECONDARY_ACTION_BUTTON = (
         "QPushButton { background: white; color: #343a40; border: 1px solid #ced4da;"

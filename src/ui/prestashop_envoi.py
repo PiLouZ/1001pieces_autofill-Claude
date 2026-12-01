@@ -14,6 +14,9 @@ Une carte par champ, en création comme en mise à jour :
     ni de stock ;
   - création : récapitulatif de tout ce qui part ; sans prix, la fiche est créée à 0 €
     (elle l'est toujours désactivée) et la carte Prix le signale en orange.
+Pendant chaque échange avec le site (lecture de la fiche en ligne, création, mise à
+jour) : roue sur le bouton, barre animée, curseur d'attente et secondes écoulées
+(src/ui/indicateur_traitement.py), et les cases ne se cochent plus.
 Non bloquant : show() + callbacks, threads pour le réseau (conventions du projet).
 """
 
@@ -24,12 +27,13 @@ from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QKeySequence
 from PyQt5.QtWidgets import (
     QButtonGroup, QCheckBox, QDialog, QFrame, QGraphicsOpacityEffect, QGridLayout, QHBoxLayout, QLabel,
-    QPushButton, QScrollArea, QShortcut, QTextBrowser, QVBoxLayout, QWidget,
+    QProgressBar, QPushButton, QScrollArea, QShortcut, QTextBrowser, QVBoxLayout, QWidget,
 )
 
 from src.core.logger import app_logger
 from src.utils.diff_mots import cote_a_cote, en_ligne
 from .fiche_site_widgets import LONGUEURS_META, JaugeLongueur
+from .indicateur_traitement import IndicateurTraitement
 from .style_manager import StyleManager
 
 LIBELLES_PASTILLE = {'modifie': "Modifié", 'identique': "Identique", 'nouveau': "Nouveau",
@@ -212,7 +216,17 @@ class EnvoiFicheDialog(QDialog):
         self.liste.addStretch(1)
         self.zone.setWidget(contenu)
         racine.addWidget(self.zone, 1)
+        # Échange avec le site : barre animée au-dessus du pied (place gardée : rien ne saute)
+        self.barre_traitement = QProgressBar()
+        politique = self.barre_traitement.sizePolicy()
+        politique.setRetainSizeWhenHidden(True)
+        self.barre_traitement.setSizePolicy(politique)
+        racine.addWidget(self.barre_traitement)
         racine.addWidget(self._pied())
+        self.traitement = IndicateurTraitement(
+            self, self.bouton, self.etat, self.barre_traitement,
+            StyleManager.PRODUCTION_ACTION_BUTTON_EN_COURS if self.env == 'production'
+            else StyleManager.PRIMARY_ACTION_BUTTON_EN_COURS)
         for touche in ("Ctrl+Return", "Ctrl+Enter"):
             QShortcut(QKeySequence(touche), self, activated=self._valider_clavier, context=Qt.WindowShortcut)
 
@@ -295,6 +309,21 @@ class EnvoiFicheDialog(QDialog):
         avis.setTextFormat(Qt.RichText)
         avis.setStyleSheet(StyleManager.AVIS_NEUTRE if neutre else StyleManager.AVIS_ENVOI)
         return avis
+
+    def _demarrer(self, texte_bouton: str, message: str):
+        """Échange avec le site : indicateur en marche, choix figés."""
+        self._signaler('')
+        self._figer(True)
+        self.traitement.demarrer(texte_bouton, message)
+
+    def _arreter(self):
+        self.traitement.arreter()
+        self._figer(False)
+
+    def _figer(self, fige: bool):
+        for carte in self.cartes:
+            if carte.case is not None and not carte.raison and not carte.envoye:
+                carte.case.setEnabled(not fige)
 
     def _valider_clavier(self):
         if self.bouton.isEnabled():
@@ -402,7 +431,7 @@ class MiseAJourFicheDialog(EnvoiFicheDialog):
             b.setEnabled(False)
             b.clicked.connect(lambda _=False, v=valeur: self._cocher_tout(v))
         self.bouton.setText("Mettre à jour")
-        self._signaler("Lecture de la fiche en ligne…")
+        self._demarrer("Lecture…", "Lecture de la fiche en ligne…")
         from .agora_fiche import lancer_tache
         lancer_tache(lambda: site.comparer_fiche(id_produit, fiche), self._compare, self)
 
@@ -426,6 +455,7 @@ class MiseAJourFicheDialog(EnvoiFicheDialog):
             carte.corps.addWidget(_ligne(texte or "<i>vide</i>"))
 
     def _compare(self, blocs, erreur: str):
+        self._arreter()
         if erreur:
             self.sous_titre.setText(f"{self.fiche.code} · produit n° {self.id_produit}")
             self._signaler(f"Fiche en ligne illisible : {html.escape(erreur)}", erreur=True)
@@ -521,14 +551,14 @@ class MiseAJourFicheDialog(EnvoiFicheDialog):
         if not blocs:
             return
         from .agora_fiche import lancer_tache
-        self.bouton.setEnabled(False)
         self.tout.setEnabled(False)
         self.rien.setEnabled(False)
-        self._signaler("Mise à jour…")
+        self._demarrer("Mise à jour…", "Mise à jour de la fiche sur le site…")
         site, ident, fiche, cat = self.site, self.id_produit, self.fiche, self.id_categorie
         lancer_tache(lambda: site.mettre_a_jour_fiche(ident, fiche, blocs, cat), self._ecrit, self)
 
     def _ecrit(self, ecrits, erreur: str):
+        self._arreter()
         if erreur:
             app_logger.warning(f"[Site] mise à jour du produit n° {self.id_produit} refusée : {erreur}")
             self._maj_bouton()
@@ -619,15 +649,16 @@ class CreationFicheDialog(EnvoiFicheDialog):
         return carte
 
     def _valider(self):
-        self.bouton.setEnabled(False)
-        self._signaler("Création de la fiche…")
+        self._demarrer("Création…", "Création de la fiche sur le site…")
         self.creer()
 
     def refusee(self, erreur: str):
+        self._arreter()
         self.bouton.setEnabled(True)
         self._signaler(f"Fiche non créée : {html.escape(erreur)}", erreur=True)
 
     def creee(self, id_produit: int, erreur_cover: str = ''):
+        self._arreter()
         for carte in self.cartes:
             carte.marquer_envoyee()
         self.sous_titre.setText(f"{self.fiche.code} · produit n° {id_produit} · créé désactivé")

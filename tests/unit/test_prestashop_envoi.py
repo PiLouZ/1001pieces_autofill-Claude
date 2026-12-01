@@ -254,3 +254,79 @@ def test_creer_ouvre_le_recapitulatif_sans_oui_non(fiche_site, monkeypatch):
     d._cree(d._relever(), (88, ''), '')                          # créée : tout se ferme
     assert not d.isVisible()
     assert d._dialogue_envoi() is None or not d._dialogue_envoi().isVisible()
+
+
+# --- Traitement visible : lecture, mise à jour, création ------------------------------------
+@pytest.fixture
+def differe(monkeypatch):
+    """Les tâches de fond attendent : on voit la fenêtre pendant l'échange avec le site."""
+    from src.ui import agora_fiche
+    attente = []
+    monkeypatch.setattr(agora_fiche, 'lancer_tache',
+                        lambda fonction, suite, fenetre=None: attente.append((fonction, suite)))
+
+    def terminer():
+        fonction, suite = attente.pop(0)
+        suite(fonction(), '')
+    return terminer
+
+
+def _en_cours(d, texte):
+    from src.ui.style_manager import StyleManager
+    assert d.traitement.actif and not d.bouton.isEnabled()
+    assert d.bouton.text().strip() == texte
+    assert not d.barre_traitement.isHidden()
+    style = (StyleManager.PRODUCTION_ACTION_BUTTON_EN_COURS if d.env == 'production'
+             else StyleManager.PRIMARY_ACTION_BUTTON_EN_COURS)
+    assert d.bouton.styleSheet() == style
+
+
+def _fini(d):
+    assert not d.traitement.actif and d.barre_traitement.isHidden()
+
+
+def test_lecture_puis_mise_a_jour_visibles(qapp, differe):
+    from src.ui.style_manager import StyleManager
+    d = _maj(qapp, _Site(blocs=_blocs()))
+    _en_cours(d, "Lecture…")
+    assert "Lecture de la fiche en ligne" in d.etat.text()
+    differe()                                                   # fiche en ligne lue
+    _fini(d)
+    assert d.bouton.isEnabled() and d.bouton.styleSheet() == StyleManager.PRODUCTION_ACTION_BUTTON
+    d.bouton.click()
+    _en_cours(d, "Mise à jour…")
+    assert all(not c.case.isEnabled() for c in d.par_cle.values())     # choix figés
+    differe()                                                   # écrit
+    _fini(d)
+    assert d.bouton.text() == "Mise à jour faite" and d.par_cle['nom'].etat() == 'envoye'
+    d.close()
+
+
+def test_mise_a_jour_refusee_rend_la_main(qapp, monkeypatch):
+    from src.ui import agora_fiche
+    attente = []
+    monkeypatch.setattr(agora_fiche, 'lancer_tache', lambda f, suite, fen=None: attente.append((f, suite)))
+    d = _maj(qapp, _Site(env='dev', blocs=_blocs()))
+    f, suite = attente.pop(0)
+    suite(f(), '')
+    d.bouton.click()
+    _en_cours(d, "Mise à jour…")
+    attente.pop(0)[1](None, "HTTP 401")
+    _fini(d)
+    assert d.bouton.isEnabled() and "refusée" in d.etat.text()
+    assert d.par_cle['nom'].case.isEnabled() and not d.par_cle['categorie'].raison
+    d.close()
+
+
+def test_creation_visible(qapp):
+    d = _creation(qapp, _fiche(), env='dev')
+    d.bouton.click()
+    _en_cours(d, "Création…")
+    d.refusee("price : invalide")
+    _fini(d)
+    assert d.bouton.isEnabled() and d.bouton.text() == "Créer en dev (désactivée)"
+    d.bouton.click()
+    d.creee(12)
+    _fini(d)
+    assert d.bouton.text() == "Créée : n° 12"
+    d.close()
