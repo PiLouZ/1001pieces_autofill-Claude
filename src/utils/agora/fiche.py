@@ -62,9 +62,13 @@ FABRICANTS_PAR_CONSTRUCTEUR = {
 
 
 def fabricant_site(code: str, constructeur: Optional[int] = None) -> str:
+    """Constructeur Agora connu, sinon préfixe du code reconnu, sinon '' : un code sans
+    préfixe ne vaut pas Whirlpool (une pièce Beko numérotée C00… le recevait sans alerte).
+    Le champ vide est ensuite complété par les marques des appareils, une fois le site lu."""
     if constructeur in FABRICANTS_PAR_CONSTRUCTEUR:
         return FABRICANTS_PAR_CONSTRUCTEUR[constructeur]
-    return FABRICANTS_SITE.get(prefixe_du_code(code), '')
+    prefixe = prefixe_du_code(code)
+    return FABRICANTS_SITE[prefixe] if prefixe else ''
 
 
 class CategoriesSite:
