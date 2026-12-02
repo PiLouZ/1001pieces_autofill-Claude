@@ -259,7 +259,77 @@ def test_code_produit_repris_de_la_fiche_en_ligne(qapp, monkeypatch):
     d._site_lu((Referentiels(), [ProduitSite(id=77, reference='BEO866459', actif=True)]), '')
     assert d.champ_code.text() == 'BEO866459' and d.cible_maj.id == 77
     assert 'Mettre à jour la fiche n° 77' in d.bouton_creer.text()
+    assert not d.choix_cible.isHidden() and d.choix_cible.currentData() == 77
     d.close()
+
+
+def _dialogue_deux_fiches(monkeypatch, code='S13FAA2768EZ'):
+    from PyQt5.QtWidgets import QWidget
+    from src.ui import agora_fiche
+    from src.utils.prestashop.site import ProduitSite
+    monkeypatch.setattr(agora_fiche.FicheSiteDialog, '_charger_site', lambda self: None)
+    fenetre = QWidget()
+    fenetre.export_config_service = _Config()
+    fiche = FicheSite(code=code, nom='N', libelle='L', reference='AA2768EZ', prix_ttc=10.0)
+    d = agora_fiche.FicheSiteDialog(fenetre, fiche, {}, site=_Site())
+    d._garde = fenetre
+    d._site_lu((Referentiels(), [ProduitSite(13022, 'NOTS136AA2768EZ', True, 'Joint A'),
+                                 ProduitSite(13013, 'NOTS136AA1871EZ', False, 'Joint B')]), '')
+    return d
+
+
+def test_plusieurs_fiches_a_choisir(qapp, monkeypatch):
+    """Deux fiches sans code identique : rien d'office, le bouton attend le choix."""
+    d = _dialogue_deux_fiches(monkeypatch)
+    assert d.cible_maj is None and not d.bouton_creer.isEnabled()
+    assert d.bouton_creer.text() == "Choisissez la fiche à mettre à jour"
+    assert [d.choix_cible.itemData(i) for i in range(d.choix_cible.count())] == [-1, 13022, 13013, 0]
+    assert d.choix_cible.itemData(2, 3) == 'Joint B'       # Qt.ToolTipRole : nom de la fiche
+    assert d.champ_code.text() == 'S13FAA2768EZ'
+    d.close()
+
+
+def test_choisir_la_fiche_puis_revenir(qapp, monkeypatch):
+    d = _dialogue_deux_fiches(monkeypatch)
+    appels = []
+    d.mettre_a_jour = lambda: appels.append('maj')
+    d.creer = lambda: appels.append('creer')
+    d.choix_cible.setCurrentIndex(d.choix_cible.findData(13013))
+    assert d.cible_maj.id == 13013 and d.bouton_creer.isEnabled()
+    assert d.champ_code.text() == 'NOTS136AA1871EZ' and d.fiche.code == 'NOTS136AA1871EZ'
+    assert 'Mettre à jour la fiche n° 13013' in d.bouton_creer.text()
+    d._action_site()
+    d.choix_cible.setCurrentIndex(d.choix_cible.findData(13022))      # d'une fiche à l'autre
+    assert d.champ_code.text() == 'NOTS136AA2768EZ'
+    d.choix_cible.setCurrentIndex(d.choix_cible.findData(0))          # nouvelle fiche
+    assert d.cible_maj is None and d.champ_code.text() == 'S13FAA2768EZ'
+    assert d.bouton_creer.text() == 'Créer sur PrestaShop (dev)' and d.bouton_creer.isEnabled()
+    d._action_site()
+    assert appels == ['maj', 'creer']
+    d.choix_cible.setCurrentIndex(0)                                  # retour à « Choisir… »
+    assert not d.bouton_creer.isEnabled()
+    d.close()
+
+
+def test_code_modifie_a_la_main_garde(qapp, monkeypatch):
+    d = _dialogue_deux_fiches(monkeypatch)
+    d.choix_cible.setCurrentIndex(d.choix_cible.findData(13022))
+    d.champ_code.setText('MANUEL1')
+    d.choix_cible.setCurrentIndex(d.choix_cible.findData(0))
+    assert d.champ_code.text() == 'MANUEL1'
+    d.close()
+
+
+def test_fiche_du_meme_code_proposee_parmi_plusieurs(qapp, monkeypatch):
+    d = _dialogue_deux_fiches(monkeypatch, code='NOTS136AA1871EZ')
+    assert d.cible_maj.id == 13013 and d.bouton_creer.isEnabled()
+    assert d.choix_cible.findData(-1) == -1                 # pas d'entrée « Choisir… »
+    d.close()
+
+
+def test_aucune_fiche_liste_cachee(dialogue):
+    assert dialogue.choix_cible.isHidden() and dialogue.cible_maj is None
+    assert dialogue.bouton_creer.isEnabled() and dialogue.bouton_creer.text() == 'Créer sur PrestaShop (dev)'
 
 
 # --- Refonte visuelle ----------------------------------------------------------------------
