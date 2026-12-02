@@ -4,6 +4,32 @@ Toutes les modifications notables de ce projet seront documentées dans ce fichi
 
 ---
 
+## [3.110.0] - 2026-12-02 (PR #188, #189, #190, #191)
+
+Fiche PrestaShop et Cogilog : saisie plus rapide, fenêtre d'envoi refaite, choix de la fiche à mettre à jour.
+
+### Fiche PrestaShop et Cogilog (PR #188)
+- Listes Catégorie, Fabricant et Type de pièce filtrées à la frappe ; gabarits triés ;
+  calcul dans le prix ; champs Poids (kg) et Code EAN (clé contrôlée) envoyés au site.
+- Code produit repris d'une fiche déjà en ligne ; champs à corriger encadrés de rouge.
+- Fenêtre plus grande (taille mémorisée), cartes, pastille DEV / PRODUCTION, jauges des métas,
+  raccourcis ⌘ Entrée et ⌘ I.
+- Après création ou mise à jour : Exporter CSV automatique, historique avec liens, fermeture.
+
+### Fiche complète (PR #189)
+- Dans « Remplace », la référence principale avant sa jumelle (Whirlpool / Indesit / Beko).
+
+### Fenêtre « Envoyer sur PrestaShop » (PR #190)
+- Création et mise à jour dans la même fenêtre, une carte par champ ; mots ajoutés et retirés
+  surlignés ; tout champ différent précoché ; traitement visible.
+- Plus de fabricant Whirlpool d'office pour un code produit sans préfixe.
+
+### Choisir la fiche à mettre à jour (PR #191)
+- Plusieurs fiches déjà sur le site : liste dans le bandeau « Déjà sur le site » (mise à jour
+  de l'une, ou nouvelle fiche) ; sans fiche au même code, rien d'office, bouton grisé.
+
+---
+
 ## [3.109.0] - 2026-11-27 (PR #182, #183, #184, #185, #186)
 
 Créer l'appareil cherché, import Beko, Agora et PrestaShop, refonte de l'interface.
