@@ -389,6 +389,13 @@ class FicheSiteDialog(QDialog):
         self.etat_site = QLabel()
         self.etat_site.setWordWrap(True)
         pose.addWidget(self.etat_site, 1)
+        # Fiches déjà en ligne : celle à mettre à jour, ou une nouvelle (visible s'il y en a)
+        self.choix_cible = QComboBox()
+        self.choix_cible.setSizeAdjustPolicy(QComboBox.AdjustToContents)
+        self.choix_cible.setToolTip("Fiche du site à mettre à jour, ou création d'une nouvelle fiche")
+        self.choix_cible.setVisible(False)
+        self.choix_cible.currentIndexChanged.connect(self._cible_choisie)
+        pose.addWidget(self.choix_cible, 0, Qt.AlignVCenter)
         self.bouton_reessayer = QPushButton("Réessayer")
         self.bouton_reessayer.setStyleSheet(StyleManager.SECONDARY_ACTION_BUTTON)
         self.bouton_reessayer.setAutoDefault(False)
@@ -754,34 +761,93 @@ class FicheSiteDialog(QDialog):
         type_site = next((v for v, i in r.types_appareil.items()
                           if i == r.id_type_appareil(self.type_appareil)), '')
         self.libelle_type_appareil.setText(type_site or f"{self.type_appareil or '—'} (absent du site : non renseigné)")
-        self.bouton_creer.setText(f"Créer sur PrestaShop ({env})")
         if self.doublons:
             liste = ', '.join(f"{html.escape(p.reference)} (n° {p.id}, {'active' if p.actif else 'désactivée'})"
                               for p in self.doublons)
-            self._afficher_etat_site('doublon', f"<b>Déjà sur le site ({env})</b> : {liste}. "
-                                                "Vérifiez avant de créer ou de mettre à jour une fiche.")
-            # Une fiche du même code, sinon le seul doublon : on propose de la mettre à jour
+            # Une fiche du même code, sinon le seul doublon : proposée d'office ; plusieurs
+            # fiches sans code identique : rien d'office, la fiche est à choisir
             from src.utils.prestashop.site import cle
-            self.cible_maj = next((p for p in self.doublons if cle(p.reference) == cle(self.fiche.code)),
-                                  self.doublons[0] if len(self.doublons) == 1 else None)
-            if self.cible_maj is not None:
-                # Fiche déjà en ligne : son code produit (référence PrestaShop = Cogilog) fait foi
-                code_site = (self.cible_maj.reference or '').strip()
-                if code_site and code_site != self.champ_code.text().strip():
-                    app_logger.info(f"[Site] code produit repris de la fiche n° {self.cible_maj.id} : "
-                                    f"{self.champ_code.text().strip() or '—'} → {code_site}")
-                    self.champ_code.setText(code_site)
-                    self.fiche.code = code_site
-                self.bouton_creer.setText(f"Mettre à jour la fiche n° {self.cible_maj.id} ({env})")
-                self.apercu_statut.setText("Fiche déjà en ligne : mise à jour bloc par bloc, "
-                                           "activation, images et stock inchangés")
+            proposee = next((p for p in self.doublons if cle(p.reference) == cle(self.fiche.code)),
+                            self.doublons[0] if len(self.doublons) == 1 else None)
+            consigne = ("Choisissez à droite la fiche à mettre à jour, ou d'en créer une nouvelle."
+                        if proposee is None else "Vérifiez avant de créer ou de mettre à jour une fiche.")
+            self._afficher_etat_site('doublon', f"<b>Déjà sur le site ({env})</b> : {liste}. {consigne}")
         else:
+            proposee = None
             self._afficher_etat_site('ok', f"Site ({env}) : aucune fiche pour "
                                            f"{html.escape(', '.join(self.famille[:6]))}"
                                            f"{'…' if len(self.famille) > 6 else ''}.")
-        self.bouton_creer.setEnabled(True)
+        self._remplir_choix_cible(proposee)
         self._maj_apercu()
         self._proposer_type_piece()
+
+    # Valeurs du choix de la fiche (données des entrées de choix_cible, sinon l'id du produit)
+    CIBLE_A_CHOISIR, CIBLE_NOUVELLE = -1, 0
+
+    def _remplir_choix_cible(self, proposee):
+        """Liste des fiches déjà en ligne (mise à jour) + « Créer une nouvelle fiche ».
+        Sans proposition parmi plusieurs fiches, l'entrée « Choisir la fiche… » reste
+        sélectionnée et le bouton grisé : jamais de doublon créé par mégarde."""
+        choix = self.choix_cible
+        choix.blockSignals(True)
+        choix.clear()
+        if self.doublons:
+            if proposee is None:
+                choix.addItem("Choisir la fiche…", self.CIBLE_A_CHOISIR)
+            for p in self.doublons:
+                choix.addItem(f"Mettre à jour n° {p.id} — {p.reference} "
+                              f"({'active' if p.actif else 'désactivée'})", p.id)
+                if p.nom:
+                    choix.setItemData(choix.count() - 1, p.nom, Qt.ToolTipRole)
+            choix.addItem("Créer une nouvelle fiche", self.CIBLE_NOUVELLE)
+            choix.setCurrentIndex(choix.findData(proposee.id if proposee is not None else self.CIBLE_A_CHOISIR))
+        choix.blockSignals(False)
+        choix.setVisible(bool(self.doublons))
+        self._cible_choisie()
+
+    def _cible_choisie(self, *_):
+        """Applique le choix de la liste : cible de la mise à jour, code produit, bouton."""
+        env = self.site.client.environnement if self.site else ''
+        valeur = self.choix_cible.currentData() if self.doublons else self.CIBLE_NOUVELLE
+        self.cible_maj = next((p for p in self.doublons if p.id == valeur), None)
+        if self.cible_maj is not None:
+            self._reprendre_code_du_site(self.cible_maj)
+            self.bouton_creer.setText(f"Mettre à jour la fiche n° {self.cible_maj.id} ({env})")
+            self.apercu_statut.setText("Fiche déjà en ligne : mise à jour bloc par bloc, "
+                                       "activation, images et stock inchangés")
+        else:
+            self._rendre_code_d_origine()
+            if valeur == self.CIBLE_A_CHOISIR:
+                self.bouton_creer.setText("Choisissez la fiche à mettre à jour")
+                self.apercu_statut.setText("Plusieurs fiches déjà en ligne : choisissez celle à mettre "
+                                           "à jour, ou d'en créer une nouvelle (bandeau du haut)")
+            else:
+                self.bouton_creer.setText(f"Créer sur PrestaShop ({env})")
+                self.apercu_statut.setText("Sera créée désactivée, avec la cover par défaut")
+        self.bouton_creer.setEnabled(valeur != self.CIBLE_A_CHOISIR)
+
+    def _reprendre_code_du_site(self, produit):
+        """Fiche déjà en ligne : son code produit (référence PrestaShop = Cogilog) fait foi.
+        Le code d'avant est gardé, pour revenir dessus si l'on choisit une autre fiche."""
+        code_site = (produit.reference or '').strip()
+        code = self.champ_code.text().strip()
+        if not code_site or code_site == code:
+            return
+        if getattr(self, '_code_repris', None) != code:      # code saisi ou proposé, pas repris
+            self._code_d_origine = code
+        app_logger.info(f"[Site] code produit repris de la fiche n° {produit.id} : {code or '—'} → {code_site}")
+        self.champ_code.setText(code_site)
+        self.fiche.code = self._code_repris = code_site
+
+    def _rendre_code_d_origine(self):
+        """Retour à « nouvelle fiche » : le code d'avant la reprise revient, sauf s'il a été
+        modifié à la main depuis."""
+        repris = getattr(self, '_code_repris', None)
+        if repris is None or self.champ_code.text().strip() != repris:
+            return
+        self.champ_code.setText(self._code_d_origine)
+        self.fiche.code = self._code_d_origine
+        self._code_repris = None
 
     def _proposer_type_piece(self):
         if self.referentiels is None or self.champ_type_piece.currentText():
@@ -876,6 +942,7 @@ class FicheSiteDialog(QDialog):
         cover = open(chemin_cover, 'rb').read() if os.path.exists(chemin_cover) else None
         site, id_fab = self.site, r.id_fabricant(f.fabricant)
         self.bouton_creer.setEnabled(False)
+        self.choix_cible.setEnabled(False)        # la cible ne change plus pendant l'écriture
         self._signaler("Création de la fiche…")
         app_logger.info(f"[Site] création de la fiche {f.code} ({self.site.client.environnement})")
         self._lancer(lambda: site.creer_fiche(f, id_cat, id_fab, caracteristiques, cover),
@@ -885,6 +952,7 @@ class FicheSiteDialog(QDialog):
         env = self.site.client.environnement
         if erreur:
             self.bouton_creer.setEnabled(True)
+            self.choix_cible.setEnabled(True)
             self._signaler(f"Fiche non créée : {erreur}", StyleManager.TEXTE_ERREUR_SOMBRE)
             self._marquer_selon_erreur(erreur)
             return
