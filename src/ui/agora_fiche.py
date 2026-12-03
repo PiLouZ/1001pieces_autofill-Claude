@@ -386,7 +386,7 @@ class FicheSiteDialog(QDialog):
         pose = QHBoxLayout(self.bandeau)
         pose.setContentsMargins(10, 6, 10, 6)
         self.icone_etat_site = QLabel()
-        pose.addWidget(self.icone_etat_site)
+        pose.addWidget(self.icone_etat_site, 0, Qt.AlignTop)     # en face de la 1re ligne
         self.etat_site = QLabel()
         self.etat_site.setWordWrap(True)
         self.etat_site.setTextFormat(Qt.RichText)
@@ -782,7 +782,6 @@ class FicheSiteDialog(QDialog):
                           if i == r.id_type_appareil(self.type_appareil)), '')
         self.libelle_type_appareil.setText(type_site or f"{self.type_appareil or '—'} (absent du site : non renseigné)")
         if self.doublons:
-            liste = ' ; '.join(self._doublon_avec_liens(p) for p in self.doublons)
             # Une fiche du même code, sinon le seul doublon : proposée d'office ; plusieurs
             # fiches sans code identique : rien d'office, la fiche est à choisir
             from src.utils.prestashop.site import cle
@@ -790,7 +789,13 @@ class FicheSiteDialog(QDialog):
                             self.doublons[0] if len(self.doublons) == 1 else None)
             consigne = ("Choisissez à droite la fiche à mettre à jour, ou d'en créer une nouvelle."
                         if proposee is None else "Vérifiez avant de créer ou de mettre à jour une fiche.")
-            self._afficher_etat_site('doublon', f"<b>Déjà sur le site ({env})</b> : {liste}. {consigne}")
+            fiches = [self._doublon_avec_liens(p) for p in self.doublons]
+            if len(fiches) == 1:
+                texte = f"<b>Déjà sur le site ({env})</b> : {fiches[0]}. {consigne}"
+            else:                                       # plusieurs fiches : une par ligne
+                texte = (f"<b>Déjà sur le site ({env})</b> : {len(fiches)} fiches. {consigne}"
+                         + ''.join(f"<br>• {f}" for f in fiches))
+            self._afficher_etat_site('doublon', texte)
             if any(not p.actif for p in self.doublons):
                 self.etat_site.setToolTip("Fiche désactivée : sa page n'est visible sur le site "
                                           "qu'une fois connecté au back-office.")

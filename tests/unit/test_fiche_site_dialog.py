@@ -353,6 +353,7 @@ def test_liens_vers_les_fiches_en_ligne(qapp, monkeypatch):
             '&amp;id_product=13013&amp;updateproduct"') in texte
     assert texte.index('voir sur le site') < texte.index('back-office')
     assert 'back-office' in d.etat_site.toolTip()          # fiche désactivée : prévenir
+    assert texte.count('<br>• ') == 2 and '2 fiches' in texte   # une ligne par fiche
     d.close()
 
 
@@ -360,6 +361,7 @@ def test_liens_sans_ps_admin(qapp, monkeypatch):
     from src.utils.prestashop.site import ProduitSite
     d = _dialogue_prix(monkeypatch, [ProduitSite(77, 'S13FAA2768EZ', True, 'A')], admin='')
     assert 'voir sur le site' in d.etat_site.text() and 'back-office' not in d.etat_site.text()
+    assert '<br>' not in d.etat_site.text()                # une seule fiche : sur la ligne du bandeau
     assert d.etat_site.toolTip() == ''
     d.close()
 
