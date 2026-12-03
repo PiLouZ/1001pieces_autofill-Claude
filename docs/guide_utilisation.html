@@ -216,7 +216,7 @@ l'application exportée, contient quelques PDF et un CSV d'exemple.</div>
   <li><b>Le bouton +</b> d'une carte ouvre la fenêtre de sélection, pour chercher par libellé ou parcourir : en haut, les <b>références choisies</b> (une croix retire, on peut aussi y taper ou coller) ; en dessous, <b>Rechercher</b> filtre le tableau par référence ou libellé sans jamais vider le choix. <b>Double-clic</b> ou <b>Entrée</b> sur une ligne l'ajoute (elle reste affichée, « Ajoutée ») ; une référence inconnue est signalée (« sera créée en fantôme »). <b>Ajouter N références</b> (ou <b>⌘Entrée</b>) valide. Le texte déjà tapé dans le champ de la carte sert de recherche.</li>
   <li><b>Réf. associée</b> : pour une pièce Whirlpool, Indesit ou Beko, la ligne <b>Réf. associées</b> en tête de la carte « Équivalences » montre la paire dans l'ordre du code produit : <b>Principale</b> puis <b>Associée</b>, chaque référence avec son rôle ; la pièce affichée est grisée « (cette pièce) ». La jumelle n'est pas répétée dans la liste des équivalences en dessous.
     <ul>
-      <li><b>+</b> choisit la référence associée ; <b>Aucune</b> retient que la pièce n'a pas de jumelle (l'import ne la demandera plus, la croix efface cette réponse).</li>
+      <li><b>+</b> choisit la référence associée ; une référence absente des pièces peut y être tapée : elle est <b>créée</b> (pièce réelle, avec le libellé de la principale) au moment du lien. <b>Aucune</b> retient que la pièce n'a pas de jumelle (l'import ne la demandera plus, la croix efface cette réponse).</li>
       <li><b>⇄</b> inverse les rôles : l'associée devient la principale et vient en premier dans le code produit.</li>
       <li>La <b>croix</b> retire la référence associée ; les deux pièces <b>restent équivalentes</b>.</li>
       <li>Une référence en <i>italique</i> est <b>proposée</b> par la fiche du site (2ᵉ référence du code produit) : la coche verte la confirme, la croix la refuse (elle reste équivalente).</li>
@@ -326,7 +326,7 @@ l'application exportée, contient quelques PDF et un CSV d'exemple.</div>
 <h2>Nouveautés depuis la version 3.78</h2>
 <h3>En préparation</h3>
 <ul>
-  <li>Rien pour l'instant.</li>
+  <li><b>Réf. associée créée à la volée</b> : dans le gestionnaire de pièces, la fenêtre de choix de la réf. associée (<b>+</b>) accepte une référence absente des pièces : au lieu du message « Créez-la d'abord », elle est créée (pièce réelle, avec le libellé de la principale) puis liée. Une référence déjà présente sous une autre casse est signalée, pour éviter un doublon.</li>
 </ul>
 <h3>Versions livrées</h3>
 <ul>

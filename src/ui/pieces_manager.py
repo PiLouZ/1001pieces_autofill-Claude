@@ -2491,19 +2491,25 @@ class PiecesManagerWindow(QDialog):
         from datetime import datetime
         return datetime.now().isoformat(timespec='seconds')
 
-    def _apres_associee(self, message: str):
-        """Historique puis rafraîchissement, comme les autres actions du panneau."""
+    def _apres_associee(self, message: str, creee: bool = False):
+        """Historique puis rafraîchissement, comme les autres actions du panneau.
+        `creee` : une pièce vient d'être créée → auto-complétion rechargée."""
         self._notify_history("Réf. associée :\n" + message)
+        if creee:
+            self._recharger_completion()
         self._refresh_equivalence_panel(self._current_ref_piece)
         self._load_pieces_data()
 
     def _lier_associee(self, principale: str, associee: str):
+        # Absente des pièces : le lien la crée (pièce réelle)
+        creee = not self.db_manager.lire_piece_exacte(associee)
         ok, motif = self.db_manager.lier_reference_associee(principale, associee,
                                                             self._maintenant())
         if not ok:
             QMessageBox.warning(self, "Réf. associée", motif)
             return
-        self._apres_associee(f"==> '{principale}' ⇄ '{associee}'")
+        self._apres_associee(f"==> '{principale}' ⇄ '{associee}'"
+                             + (" (créée)" if creee else ""), creee=creee)
 
     def _on_ajouter_associee(self):
         ref_piece = self._current_ref_piece
@@ -2519,6 +2525,7 @@ class PiecesManagerWindow(QDialog):
             title=f"Réf. associée de {ref_piece} ({autres_origines(origine)})",
             filtre=lambda ref: origine_associable(ref) not in ('', origine),
             a_chercher=lambda ref: not origine_associable(ref),
+            inconnues_en_fantome=False,
             valider=lambda refs: self.db_manager.motif_refus_associee(
                 ref_piece, refs[0], origine_associee=(
                     '' if origine_associable(refs[0]) else autres[0])))

@@ -299,10 +299,14 @@ class PiecePickerDialog(QDialog):
                  filtre: Optional[Callable[[str], bool]] = None,
                  valider: Optional[Callable[[List[str]], str]] = None,
                  recherche_initiale: str = '',
-                 a_chercher: Optional[Callable[[str], bool]] = None):
+                 a_chercher: Optional[Callable[[str], bool]] = None,
+                 inconnues_en_fantome: bool = True):
         # a_chercher : réfs écartées par `filtre` mais montrées quand la recherche
         # les trouve (réf. associée de forme non reconnue, § 10.17 bis)
+        # inconnues_en_fantome : False quand l'appelant crée les réfs inconnues en
+        # pièces réelles (réf. associée) — seul le texte sous le panier change
         super().__init__(parent)
+        self._inconnues_en_fantome = inconnues_en_fantome
         self._a_chercher = a_chercher
         self.db_manager = db_manager
         self.exclude_ref = exclude_ref
@@ -529,7 +533,8 @@ class PiecePickerDialog(QDialog):
             if inconnues:
                 texte += (f" · {len(inconnues)} inconnue{'s' if len(inconnues) > 1 else ''}"
                           f" (sera{'ont' if len(inconnues) > 1 else ''} créée"
-                          f"{'s' if len(inconnues) > 1 else ''} en fantôme) : "
+                          f"{'s' if len(inconnues) > 1 else ''}"
+                          f"{' en fantôme' if self._inconnues_en_fantome else ''}) : "
                           + ", ".join(inconnues))
             self._etat.setText(texte)
         n = len(refs)
