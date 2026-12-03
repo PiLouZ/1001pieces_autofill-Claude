@@ -4,6 +4,18 @@ Toutes les modifications notables de ce projet seront documentées dans ce fichi
 
 ---
 
+## [3.111.1] - 2026-12-03 (PR #196)
+
+Réf. associée du code produit à sa place ; plus de remplacement entre jumelles.
+
+### Réf. associées et remplacements (PR #196)
+- Fiche complète : la réf. associée de la pièce va toujours dans le code produit, même
+  inscrite par un import comme ancienne référence de la pièce ; elle quitte « Remplace
+  les références » (C00308019 481241738026 / Remplace : C00138697 481240448123).
+- Base : un remplacement entre deux réf. associées est retiré à l'ouverture et dès la
+  déclaration de la paire (la jumelle n'est plus obsolète, une ancienne référence qui la
+  visait passe à sa principale) ; un nouveau remplacement entre jumelles est refusé.
+
 ## [3.111.0] - 2026-12-03 (PR #193, #194)
 
 Fiches déjà en ligne consultables avec leur prix ; réf. associée créée à la volée.
