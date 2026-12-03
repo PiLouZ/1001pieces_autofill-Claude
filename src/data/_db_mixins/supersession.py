@@ -763,6 +763,9 @@ class DatabaseSupersessionMixin:
                 return False, "ref_new ne peut pas être None — utiliser mark_obsolete() à la place."
             if ref_old == ref_new:
                 return False, "Une référence ne peut pas se remplacer elle-même."
+            if self._sont_jumelles(ref_old, ref_new):
+                return False, (f"{ref_old} et {ref_new} sont des réf. associées (la même pièce) : "
+                               f"l'une ne remplace pas l'autre.")
             if self._has_supersession_cycle(ref_old, ref_new):
                 return False, f"Cette opération créerait un cycle de succession ({ref_old} → ... → {ref_old})."
             with self._query_lock:
@@ -853,6 +856,17 @@ class DatabaseSupersessionMixin:
         except Exception as e:
             app_logger.error(f"Erreur propagate_description({ref_a} ↔ {ref_b}): {e}")
             return False
+
+    def _sont_jumelles(self, ref_a: str, ref_b: str) -> bool:
+        """Vrai si `ref_a` et `ref_b` forment une paire de réf. associées."""
+        try:
+            with self._query_lock:
+                return self.cursor.execute(
+                    "SELECT 1 FROM references_associees WHERE (ref_piece = ? AND associee = ?) "
+                    "OR (ref_piece = ? AND associee = ?) LIMIT 1",
+                    [ref_a, ref_b, ref_b, ref_a]).fetchone() is not None
+        except Exception:
+            return False                # base sans la table des réf. associées
 
     def remove_supersession(self, ref_old: str) -> bool:
         """Supprimer la relation de supersession pour ref_old."""
