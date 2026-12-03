@@ -4,6 +4,21 @@ Toutes les modifications notables de ce projet seront documentées dans ce fichi
 
 ---
 
+## [3.111.0] - 2026-12-03 (PR #193, #194)
+
+Fiches déjà en ligne consultables avec leur prix ; réf. associée créée à la volée.
+
+### Fiches déjà sur le site (PR #193)
+- Bandeau « Déjà sur le site » : liens « voir sur le site » et « back-office » pour chaque fiche
+  trouvée (une par ligne) ; consigne du bandeau qui suit le choix de la liste.
+- Choisir une fiche à mettre à jour reprend son prix en ligne (HT converti en TTC), le prix
+  d'Agora rappelé dessous ; « Créer une nouvelle fiche » rend le prix d'avant.
+
+### Réf. associée créée à la volée (PR #194)
+- Gestionnaire de pièces, fenêtre de choix de la réf. associée : une référence absente des
+  pièces est créée (pièce réelle, libellé de la principale) puis liée, au lieu du refus
+  « Créez-la d'abord ». Une référence présente sous une autre casse est refusée.
+
 ## [3.110.0] - 2026-12-02 (PR #188, #189, #190, #191)
 
 Fiche PrestaShop et Cogilog : saisie plus rapide, fenêtre d'envoi refaite, choix de la fiche à mettre à jour.
