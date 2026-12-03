@@ -770,6 +770,7 @@ class FicheSiteDialog(QDialog):
                                                "Seuls les fichiers d'import sont possibles.", reessayer=True)
             return
         self.referentiels, self.doublons = resultat
+        self.__dict__.pop('_fiches_en_ligne', None)     # nouvelle lecture : liens à recalculer
         r = self.referentiels
         for champ, valeurs in ((self.champ_categorie, sorted(r.categories, key=cle_tri_naturel)),
                                (self.champ_fabricant, sorted(r.fabricants, key=cle_tri_naturel)),
@@ -787,18 +788,7 @@ class FicheSiteDialog(QDialog):
             from src.utils.prestashop.site import cle
             proposee = next((p for p in self.doublons if cle(p.reference) == cle(self.fiche.code)),
                             self.doublons[0] if len(self.doublons) == 1 else None)
-            consigne = ("Choisissez à droite la fiche à mettre à jour, ou d'en créer une nouvelle."
-                        if proposee is None else "Vérifiez avant de créer ou de mettre à jour une fiche.")
-            fiches = [self._doublon_avec_liens(p) for p in self.doublons]
-            if len(fiches) == 1:
-                texte = f"<b>Déjà sur le site ({env})</b> : {fiches[0]}. {consigne}"
-            else:                                       # plusieurs fiches : une par ligne
-                texte = (f"<b>Déjà sur le site ({env})</b> : {len(fiches)} fiches. {consigne}"
-                         + ''.join(f"<br>• {f}" for f in fiches))
-            self._afficher_etat_site('doublon', texte)
-            if any(not p.actif for p in self.doublons):
-                self.etat_site.setToolTip("Fiche désactivée : sa page n'est visible sur le site "
-                                          "qu'une fois connecté au back-office.")
+            # Bandeau affiché par _cible_choisie : sa consigne suit le choix de la liste
         else:
             proposee = None
             self._afficher_etat_site('ok', f"Site ({env}) : aucune fiche pour "
@@ -807,6 +797,29 @@ class FicheSiteDialog(QDialog):
         self._remplir_choix_cible(proposee)
         self._maj_apercu()
         self._proposer_type_piece()
+
+    def _afficher_doublons(self, valeur):
+        """Bandeau « Déjà sur le site » : les fiches (une par ligne s'il y en a plusieurs),
+        avec une consigne qui suit le choix de la liste."""
+        env = self.site.client.environnement if self.site else ''
+        if valeur == self.CIBLE_A_CHOISIR:
+            consigne = "Choisissez à droite la fiche à mettre à jour, ou d'en créer une nouvelle."
+        elif self.cible_maj is not None:
+            consigne = f"La fiche n° {self.cible_maj.id} sera mise à jour : vérifiez avant d'envoyer."
+        else:
+            consigne = "Une nouvelle fiche sera créée : vérifiez qu'elle ne fait pas doublon."
+        if not hasattr(self, '_fiches_en_ligne'):        # liens calculés une fois par lecture du site
+            self._fiches_en_ligne = [self._doublon_avec_liens(p) for p in self.doublons]
+        fiches = self._fiches_en_ligne
+        if len(fiches) == 1:
+            texte = f"<b>Déjà sur le site ({env})</b> : {fiches[0]}. {consigne}"
+        else:                                           # plusieurs fiches : une par ligne
+            texte = (f"<b>Déjà sur le site ({env})</b> : {len(fiches)} fiches. {consigne}"
+                     + ''.join(f"<br>• {f}" for f in fiches))
+        self._afficher_etat_site('doublon', texte)
+        if any(not p.actif for p in self.doublons):
+            self.etat_site.setToolTip("Fiche désactivée : sa page n'est visible sur le site "
+                                      "qu'une fois connecté au back-office.")
 
     def _doublon_avec_liens(self, produit) -> str:
         """« Code (n° id, active) — site · back-office » : liens pour consulter la fiche
@@ -876,6 +889,8 @@ class FicheSiteDialog(QDialog):
                 self.bouton_creer.setText(f"Créer sur PrestaShop ({env})")
                 self.apercu_statut.setText("Sera créée désactivée, avec la cover par défaut")
         self.bouton_creer.setEnabled(valeur != self.CIBLE_A_CHOISIR)
+        if self.doublons:
+            self._afficher_doublons(valeur)
         self._maj_ht()                                # note sous le prix : l'autre prix à comparer
 
     def _reprendre_code_du_site(self, produit):

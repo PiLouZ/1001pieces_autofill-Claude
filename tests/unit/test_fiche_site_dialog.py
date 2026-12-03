@@ -311,6 +311,21 @@ def test_choisir_la_fiche_puis_revenir(qapp, monkeypatch):
     d.close()
 
 
+def test_consigne_suit_le_choix(qapp, monkeypatch):
+    """La consigne du bandeau change avec la liste, les liens restent."""
+    d = _dialogue_deux_fiches(monkeypatch)
+    assert 'Choisissez à droite' in d.etat_site.text()
+    d.choix_cible.setCurrentIndex(d.choix_cible.findData(13013))
+    assert 'La fiche n° 13013 sera mise à jour' in d.etat_site.text()
+    assert 'Choisissez' not in d.etat_site.text() and d.etat_site.text().count('<br>• ') == 2
+    d.choix_cible.setCurrentIndex(d.choix_cible.findData(0))
+    assert 'Une nouvelle fiche sera créée' in d.etat_site.text()
+    assert 'back-office' in d.etat_site.toolTip()          # infobulle gardée (fiche désactivée)
+    d.choix_cible.setCurrentIndex(0)
+    assert 'Choisissez à droite' in d.etat_site.text()
+    d.close()
+
+
 def test_code_modifie_a_la_main_garde(qapp, monkeypatch):
     d = _dialogue_deux_fiches(monkeypatch)
     d.choix_cible.setCurrentIndex(d.choix_cible.findData(13022))
