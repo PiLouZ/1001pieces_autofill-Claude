@@ -181,6 +181,24 @@ def test_jumelle_d_une_ancienne_reference_a_la_suite_dans_remplace(tmp_path):
     assert refs['lignes_equivalentes'] == [] and refs['equivalentes'] == []
 
 
+def test_jumelle_du_code_remplacee_par_sa_principale_reste_au_code(tmp_path):
+    """Cas C00308019 : l'import « Remplacée par » a fait de sa jumelle 481241738026
+    une ancienne référence de C00308019. La jumelle revient dans le code produit,
+    à la suite de sa principale, et quitte « Remplace » ; la paire de l'ancienne
+    référence (C00138697 / 481240448123) reste à la suite dans « Remplace »."""
+    from tests.unit.test_fiche_export_site import _fiche_service
+    b = Construite(tmp_path)
+    for ancienne in ('481240448123', '481241738026', 'C00138697'):
+        b.db.add_supersession(ancienne, 'C00308019')
+    b.db.definir_references_associees(
+        [('C00308019', '481241738026'), ('C00138697', '481240448123')], '2026-12-03T11:41:36',
+        {'481241738026': 'Whirlpool', '481240448123': 'Whirlpool'})
+    refs = _fiche_service(b.db).references_fiche('C00308019')
+    assert refs['code_produit'] == ['C00308019', '481241738026']
+    assert refs['remplace'] == ['C00138697', '481240448123']
+    assert refs['lignes_equivalentes'] == [] and refs['equivalentes'] == []
+
+
 def test_jumelles_des_equivalentes_suivent_leur_principale(tmp_path):
     """Cas Beko : appareils sur les réf. de fichier (4298…), jumelles C00… . Chaque
     paire se suit, principale d'abord, dans l'ordre des lignées (successeur avant
