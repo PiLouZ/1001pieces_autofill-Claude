@@ -193,10 +193,75 @@ def test_jumelle_du_code_remplacee_par_sa_principale_reste_au_code(tmp_path):
     b.db.definir_references_associees(
         [('C00308019', '481241738026'), ('C00138697', '481240448123')], '2026-12-03T11:41:36',
         {'481241738026': 'Whirlpool', '481240448123': 'Whirlpool'})
+    # Base pas encore réparée (remplacement entre jumelles remis à la main) :
+    # la Fiche complète range quand même la jumelle dans le code produit
+    b.db.conn.execute("INSERT INTO piece_supersessions (ref_old, ref_new) "
+                      "VALUES ('481241738026', 'C00308019')")
+    b.db.conn.commit()
     refs = _fiche_service(b.db).references_fiche('C00308019')
     assert refs['code_produit'] == ['C00308019', '481241738026']
     assert refs['remplace'] == ['C00138697', '481240448123']
     assert refs['lignes_equivalentes'] == [] and refs['equivalentes'] == []
+
+
+def _remplacements(db):
+    return sorted(db.conn.execute("SELECT ref_old, ref_new FROM piece_supersessions").fetchall())
+
+
+def _obsolete(db, ref):
+    return db.conn.execute("SELECT is_obsolete FROM pieces WHERE ref_piece = ?", [ref]).fetchone()[0]
+
+
+def test_declarer_la_paire_retire_le_remplacement_entre_jumelles(tmp_path):
+    """Déclarer 481241738026 jumelle de C00308019 retire « 481241738026 remplacée
+    par C00308019 » (même pièce) et lui rend l'obsolescence de sa jumelle ;
+    l'ancienne référence qui la remplaçait passe à C00308019 (la chaîne continue).
+    Les vrais remplacements restent."""
+    b = Construite(tmp_path)
+    db = b.db
+    db.add_supersession('481240448123', 'C00308019')
+    db.add_supersession('481241738026', 'C00308019')
+    db.add_supersession('481200000001', '481241738026')
+    db.mark_obsolete('481241738026')
+    db.definir_references_associees([('C00308019', '481241738026')], '2026-12-03T11:41:36')
+    assert _remplacements(db) == [('481200000001', 'C00308019'), ('481240448123', 'C00308019')]
+    assert _obsolete(db, '481241738026') == 0
+    # Dans l'autre sens (la principale « remplacée par » sa jumelle), paire de fiche
+    db.add_supersession('C00138697', '481240448123')
+    db.lier_paires_fiche([('C00138697', '481240448123')], '2026-12-03T12:00:00')
+    assert ('C00138697', '481240448123') not in _remplacements(db)
+
+
+def test_jumelles_ne_se_remplacent_pas(tmp_path):
+    """Une fois la paire déclarée, « remplacée par » sa jumelle est refusé (import
+    « Remplacée par », gestionnaire), dans les deux sens."""
+    b = Construite(tmp_path)
+    db = b.db
+    db.definir_references_associees([('C00308019', '481241738026')], '2026-12-03T11:41:36')
+    for ancienne, nouvelle in (('481241738026', 'C00308019'), ('C00308019', '481241738026')):
+        ok, message = db.add_supersession(ancienne, nouvelle)
+        assert not ok and 'réf. associées' in message
+    assert db.add_supersession('481240448123', 'C00308019')[0]
+    assert _remplacements(db) == [('481240448123', 'C00308019')]
+
+
+def test_base_existante_reparee_a_l_ouverture(tmp_path):
+    """Base où la paire et le remplacement entre jumelles coexistent déjà (cas de
+    la prod) : réparée à l'ouverture suivante."""
+    from src.data.database_manager import DatabaseManager
+    b = Construite(tmp_path)
+    db = b.db
+    db.add_supersession('C00138697', 'C00308019')
+    db.definir_references_associees([('C00308019', '481241738026')], '2026-12-03T11:41:36')
+    db.conn.execute("INSERT INTO piece_supersessions (ref_old, ref_new) "
+                    "VALUES ('481241738026', 'C00308019')")
+    db.conn.execute("UPDATE pieces SET is_obsolete = 1 WHERE ref_piece = '481241738026'")
+    db.conn.commit()
+    chemin = db.db_path if hasattr(db, 'db_path') else str(tmp_path / 'construite.db')
+    db.conn.close()
+    rouverte = DatabaseManager(chemin)
+    assert _remplacements(rouverte) == [('C00138697', 'C00308019')]
+    assert _obsolete(rouverte, '481241738026') == 0
 
 
 def test_jumelles_des_equivalentes_suivent_leur_principale(tmp_path):

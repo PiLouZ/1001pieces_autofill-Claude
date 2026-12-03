@@ -150,6 +150,7 @@ class DatabaseFichesSiteMixin:
         except Exception as e:
             app_logger.error(f"Erreur création des tables des fiches du site : {e}")
         self._reparer_jumelles_d_equivalentes()
+        self._retirer_remplacements_entre_jumelles()
         self.charger_origines_declarees()
 
     def _reparer_jumelles_d_equivalentes(self) -> int:
@@ -180,6 +181,51 @@ class DatabaseFichesSiteMixin:
             return len(fausses)
         except Exception as e:
             app_logger.error(f"Réparation des réf. associées d'équivalentes impossible : {e}")
+            return 0
+
+    def _retirer_remplacements_entre_jumelles(self, refs: Optional[Iterable[str]] = None) -> int:
+        """Deux réf. associées sont la même pièce sous deux numérotations : l'une ne
+        remplace pas l'autre. L'import « Remplacée par » ignore les réf. associées et
+        a pu inscrire une jumelle comme ancienne référence de sa jumelle (481241738026
+        « remplacée par » C00308019). Le remplacement est retiré ; l'ancienne
+        référence qui la remplaçait éventuellement passe à sa jumelle (la chaîne
+        continue), et elle reprend l'obsolescence de sa jumelle.
+        `refs` : seulement les paires qui touchent ces références (None = toutes,
+        à l'ouverture). Retourne le nombre de remplacements retirés."""
+        filtre, params = "", []
+        if refs is not None:
+            refs = [r for r in dict.fromkeys(refs) if r]
+            if not refs:
+                return 0
+            q = ','.join('?' * len(refs))
+            filtre, params = f" AND (ra.ref_piece IN ({q}) OR ra.associee IN ({q}))", refs + refs
+        try:
+            with self._query_lock:
+                fausses = self.cursor.execute(f"""
+                    SELECT s.ref_old, s.ref_new FROM piece_supersessions s
+                    JOIN references_associees ra
+                      ON (s.ref_old = ra.ref_piece AND s.ref_new = ra.associee)
+                      OR (s.ref_old = ra.associee AND s.ref_new = ra.ref_piece)
+                    WHERE ra.associee IS NOT NULL{filtre}""", params).fetchall()
+                if not fausses:
+                    return 0
+                for ancienne, jumelle in fausses:
+                    self.cursor.execute("DELETE FROM piece_supersessions WHERE ref_old = ?",
+                                        [ancienne])
+                    self.cursor.execute(
+                        "UPDATE piece_supersessions SET ref_new = ? WHERE ref_new = ?",
+                        [jumelle, ancienne])
+                    self.cursor.execute(
+                        "UPDATE pieces SET is_obsolete = COALESCE((SELECT is_obsolete FROM "
+                        "pieces WHERE ref_piece = ?), 0) WHERE ref_piece = ?",
+                        [jumelle, ancienne])
+                self.conn.commit()
+            app_logger.info(
+                f"Réparation : {len(fausses)} remplacement(s) entre réf. associées retiré(s) "
+                f"({', '.join(f'{a} → {b}' for a, b in fausses[:10])})")
+            return len(fausses)
+        except Exception as e:
+            app_logger.error(f"Retrait des remplacements entre réf. associées impossible : {e}")
             return 0
 
     # --- Export EveryParts des fiches reprises (§ 10.19) ---------------------------
@@ -302,6 +348,9 @@ class DatabaseFichesSiteMixin:
                     "INSERT OR REPLACE INTO references_associees (ref_piece, associee, decide_le) "
                     "VALUES (?, ?, ?)", [ref, associee, le])
                 if associee:
+                    # Avant la ligne de la jumelle : `ref` n'est plus l'ancienne
+                    # référence de sa propre jumelle
+                    self._retirer_remplacements_entre_jumelles([ref])
                     ligne = self._ligne_de_la_jumelle(ref)
                     self.cursor.execute(
                         "UPDATE piece_equivalence_groups SET "
@@ -358,6 +407,7 @@ class DatabaseFichesSiteMixin:
                     "INSERT OR IGNORE INTO references_associees (ref_piece, associee, decide_le) "
                     "VALUES (?, ?, ?)", [principale, associee, le])
                 self.conn.commit()
+            self._retirer_remplacements_entre_jumelles([principale])
             n += 1
         return n
 
