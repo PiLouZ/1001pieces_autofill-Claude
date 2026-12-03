@@ -178,6 +178,7 @@ class FicheSiteDialog(QDialog):
         self.referentiels = None
         self.doublons = []
         self.cible_maj = None               # fiche déjà en ligne à mettre à jour (doublon)
+        self._prix_propose = fiche.prix_ttc  # prix d'Agora (ou saisi) à l'ouverture, pour comparer
         self.id_cree: Optional[int] = None
         self.dossier = ''
         self.setWindowTitle(f"Fiche PrestaShop et Cogilog — {fiche.reference}")
@@ -388,6 +389,8 @@ class FicheSiteDialog(QDialog):
         pose.addWidget(self.icone_etat_site)
         self.etat_site = QLabel()
         self.etat_site.setWordWrap(True)
+        self.etat_site.setTextFormat(Qt.RichText)
+        self.etat_site.setOpenExternalLinks(True)          # liens vers les fiches déjà en ligne
         pose.addWidget(self.etat_site, 1)
         # Fiches déjà en ligne : celle à mettre à jour, ou une nouvelle (visible s'il y en a)
         self.choix_cible = QComboBox()
@@ -411,6 +414,7 @@ class FicheSiteDialog(QDialog):
         self.icone_etat_site.setPixmap(qta.icon(icone, color=couleur).pixmap(16, 16))
         self.etat_site.setStyleSheet(f"color: {couleur}; font-size: 12px; background: transparent;")
         self.etat_site.setText(texte)
+        self.etat_site.setToolTip('')
         self.bouton_reessayer.setVisible(reessayer)
         self._maj_pastille_env()
 
@@ -707,7 +711,21 @@ class FicheSiteDialog(QDialog):
                                  else "calcul incompréhensible")
             return
         resultat = f"= {_euros(ttc)} € TTC, " if est_un_calcul(texte) else ''
-        self.prix_ht.setText(f"{resultat}soit {_euros(ttc / 1.2)} € HT")
+        self.prix_ht.setText(f"{resultat}soit {_euros(ttc / 1.2)} € HT{self._autre_prix(ttc)}")
+
+    def _autre_prix(self, ttc: float) -> str:
+        """Fiche en ligne choisie : l'autre prix, pour comparer (celui du site si le champ
+        en diffère, sinon celui d'Agora s'il n'est pas le même)."""
+        cible = getattr(self, 'cible_maj', None)
+        site = cible.prix_ttc if cible is not None else None
+        if not site:
+            return ''
+        if round(ttc, 2) != site:
+            return f" · prix du site : {_euros(site)} €"
+        propose = self._prix_propose
+        if propose and round(propose, 2) != site:
+            return f" · {'prix Agora' if self.agora else 'prix d’avant'} : {_euros(propose)} €"
+        return ''
 
     def _calculer_poids(self):
         texte = self.champ_poids.text()
@@ -764,8 +782,7 @@ class FicheSiteDialog(QDialog):
                           if i == r.id_type_appareil(self.type_appareil)), '')
         self.libelle_type_appareil.setText(type_site or f"{self.type_appareil or '—'} (absent du site : non renseigné)")
         if self.doublons:
-            liste = ', '.join(f"{html.escape(p.reference)} (n° {p.id}, {'active' if p.actif else 'désactivée'})"
-                              for p in self.doublons)
+            liste = ' ; '.join(self._doublon_avec_liens(p) for p in self.doublons)
             # Une fiche du même code, sinon le seul doublon : proposée d'office ; plusieurs
             # fiches sans code identique : rien d'office, la fiche est à choisir
             from src.utils.prestashop.site import cle
@@ -774,6 +791,9 @@ class FicheSiteDialog(QDialog):
             consigne = ("Choisissez à droite la fiche à mettre à jour, ou d'en créer une nouvelle."
                         if proposee is None else "Vérifiez avant de créer ou de mettre à jour une fiche.")
             self._afficher_etat_site('doublon', f"<b>Déjà sur le site ({env})</b> : {liste}. {consigne}")
+            if any(not p.actif for p in self.doublons):
+                self.etat_site.setToolTip("Fiche désactivée : sa page n'est visible sur le site "
+                                          "qu'une fois connecté au back-office.")
         else:
             proposee = None
             self._afficher_etat_site('ok', f"Site ({env}) : aucune fiche pour "
@@ -782,6 +802,28 @@ class FicheSiteDialog(QDialog):
         self._remplir_choix_cible(proposee)
         self._maj_apercu()
         self._proposer_type_piece()
+
+    def _doublon_avec_liens(self, produit) -> str:
+        """« Code (n° id, active) — site · back-office » : liens pour consulter la fiche
+        en ligne (back-office seulement si PS_ADMIN est renseigné)."""
+        from src.utils.prestashop.client import lire_dossier_admin
+        from src.utils.prestashop.site import liens_fiche
+        if not hasattr(self, '_dossier_admin'):
+            try:
+                self._dossier_admin = lire_dossier_admin()
+            except Exception as e:
+                app_logger.warning(f"[Site] dossier du back-office illisible : {e}")
+                self._dossier_admin = ''
+        texte = (f"{html.escape(produit.reference)} "
+                 f"(n° {produit.id}, {'active' if produit.actif else 'désactivée'})")
+        url_site = getattr(self.site.client, 'url', '') if self.site else ''
+        if not url_site:
+            return texte
+        # liens_fiche donne le back-office (s'il est connu) puis la boutique : boutique d'abord ici
+        liens = [f"<a href=\"{html.escape(url, quote=True)}\" style=\"color: inherit;\">"
+                 f"{'back-office' if 'AdminProducts' in url else 'voir sur le site'}</a>"
+                 for url, _ in reversed(liens_fiche(url_site, produit.id, self._dossier_admin))]
+        return f"{texte} — {' · '.join(liens)}"
 
     # Valeurs du choix de la fiche (données des entrées de choix_cible, sinon l'id du produit)
     CIBLE_A_CHOISIR, CIBLE_NOUVELLE = -1, 0
@@ -814,11 +856,13 @@ class FicheSiteDialog(QDialog):
         self.cible_maj = next((p for p in self.doublons if p.id == valeur), None)
         if self.cible_maj is not None:
             self._reprendre_code_du_site(self.cible_maj)
+            self._reprendre_prix_du_site(self.cible_maj)
             self.bouton_creer.setText(f"Mettre à jour la fiche n° {self.cible_maj.id} ({env})")
             self.apercu_statut.setText("Fiche déjà en ligne : mise à jour bloc par bloc, "
                                        "activation, images et stock inchangés")
         else:
             self._rendre_code_d_origine()
+            self._rendre_prix_d_origine()
             if valeur == self.CIBLE_A_CHOISIR:
                 self.bouton_creer.setText("Choisissez la fiche à mettre à jour")
                 self.apercu_statut.setText("Plusieurs fiches déjà en ligne : choisissez celle à mettre "
@@ -827,6 +871,7 @@ class FicheSiteDialog(QDialog):
                 self.bouton_creer.setText(f"Créer sur PrestaShop ({env})")
                 self.apercu_statut.setText("Sera créée désactivée, avec la cover par défaut")
         self.bouton_creer.setEnabled(valeur != self.CIBLE_A_CHOISIR)
+        self._maj_ht()                                # note sous le prix : l'autre prix à comparer
 
     def _reprendre_code_du_site(self, produit):
         """Fiche déjà en ligne : son code produit (référence PrestaShop = Cogilog) fait foi.
@@ -850,6 +895,28 @@ class FicheSiteDialog(QDialog):
         self.champ_code.setText(self._code_d_origine)
         self.fiche.code = self._code_d_origine
         self._code_repris = None
+
+    def _reprendre_prix_du_site(self, produit):
+        """Fiche déjà en ligne : son prix (HT sur le site, mis en TTC) remplit le champ Prix,
+        sauf s'il est nul. Le prix d'avant est gardé, comme le code produit."""
+        ttc = produit.prix_ttc
+        texte = self.champ_prix.text().strip()
+        if not ttc or _prix(texte) == ttc:
+            return
+        if getattr(self, '_prix_repris', None) != texte:     # prix saisi ou d'Agora, pas repris
+            self._prix_d_origine = texte
+        app_logger.info(f"[Site] prix repris de la fiche n° {produit.id} : {texte or '—'} → {_euros(ttc)} € TTC")
+        self._prix_repris = _euros(ttc)
+        self.champ_prix.setText(self._prix_repris)
+
+    def _rendre_prix_d_origine(self):
+        """Retour à « nouvelle fiche » : le prix d'avant la reprise revient, sauf s'il a été
+        modifié à la main depuis."""
+        repris = getattr(self, '_prix_repris', None)
+        if repris is None or self.champ_prix.text().strip() != repris:
+            return
+        self.champ_prix.setText(self._prix_d_origine)
+        self._prix_repris = None
 
     def _proposer_type_piece(self):
         if self.referentiels is None or self.champ_type_piece.currentText():

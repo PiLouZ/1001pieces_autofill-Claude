@@ -46,13 +46,23 @@ def test_client_entetes_et_erreur():
 
 def test_anti_doublon():
     t = _Transport({'products': (200, {'products': [
-        {'id': 19917, 'reference': 'GAU748045', 'active': '1', 'name': 'Balconnet'},
+        {'id': 19917, 'reference': 'GAU748045', 'active': '1', 'name': 'Balconnet', 'price': '22.916667'},
         {'id': 5, 'reference': 'GAU7480451', 'active': '1', 'name': 'Autre'}]})})
     site = SitePrestaShop(ClientPrestaShop('https://dev.1001pieces.com', 'x', t))
     trouves = site.produits_existants(['748045', '748045', 'ABC'])
     assert [(p.id, p.reference, p.actif) for p in trouves] == [(19917, 'GAU748045', True)]
     assert len(t.appels) == 1                       # doublons et références trop courtes écartés
+    assert trouves[0].prix_ht == pytest.approx(22.916667) and trouves[0].prix_ttc == 27.5
+    assert 'price' in t.appels[0][1]
     assert 'filter%5Breference%5D=%[748045]%' in t.appels[0][1] or 'filter[reference]=%[748045]%' in t.appels[0][1]
+
+
+def test_prix_du_produit_en_ligne():
+    from src.utils.prestashop.site import ProduitSite, _nombre
+    assert ProduitSite(1, 'A', True).prix_ttc is None
+    assert ProduitSite(1, 'A', True, '', 0.0).prix_ttc is None
+    assert ProduitSite(1, 'A', True, '', 10.0).prix_ttc == 12.0
+    assert _nombre('abc') is None and _nombre('') is None and _nombre('3.5') == 3.5
 
 
 def test_type_appareil_du_site():
