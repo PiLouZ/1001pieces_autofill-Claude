@@ -14,6 +14,8 @@ from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
 from xml.sax.saxutils import escape
 
+from src.utils.agora.fiche import TVA
+
 from .client import ClientPrestaShop
 
 ID_LANGUE = 1                 # français, seule langue du site
@@ -41,6 +43,12 @@ class ProduitSite:
     reference: str
     actif: bool
     nom: str = ''
+    prix_ht: Optional[float] = None         # prix HT en ligne (None : absent ou illisible)
+
+    @property
+    def prix_ttc(self) -> Optional[float]:
+        """Prix TTC au centime, comme le champ Prix TTC de la fiche (None si nul)."""
+        return (round(self.prix_ht * TVA, 2) or None) if self.prix_ht else None
 
 
 @dataclass
@@ -132,11 +140,12 @@ class SitePrestaShop:
         EMG = préfixe + référence) : l'anti-doublon avant de créer une fiche."""
         trouves: Dict[int, ProduitSite] = {}
         for ref in [r for r in dict.fromkeys(cle(x).upper() for x in references) if len(r) >= 5][:MAX_REFS_DOUBLON]:
-            for p in self.client.lister('products', '[id,reference,active,name]', {'reference': f'%[{ref}]%'},
-                                        limite='20'):
+            for p in self.client.lister('products', '[id,reference,active,name,price]',
+                                        {'reference': f'%[{ref}]%'}, limite='20'):
                 if re.search(rf'{re.escape(ref)}$', cle(p.get('reference')).upper()):
                     trouves[int(p['id'])] = ProduitSite(int(p['id']), p.get('reference', ''),
-                                                       str(p.get('active')) == '1', _texte(p.get('name')))
+                                                       str(p.get('active')) == '1', _texte(p.get('name')),
+                                                       _nombre(p.get('price')))
         return list(trouves.values())
 
     def type_piece_propose(self, id_categorie: int) -> Optional[str]:
@@ -304,6 +313,14 @@ def _texte(valeur) -> str:
     if isinstance(valeur, list):
         return next((str(v.get('value', '')) for v in valeur if str(v.get('id')) == str(ID_LANGUE)), '')
     return str(valeur or '')
+
+
+def _nombre(valeur) -> Optional[float]:
+    """Nombre lu en JSON (« 22.916667 »), None s'il est absent ou illisible."""
+    try:
+        return float(valeur) if valeur not in (None, '') else None
+    except (TypeError, ValueError):
+        return None
 
 
 def _cdata(texte: str) -> str:
