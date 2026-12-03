@@ -311,6 +311,21 @@ def test_choisir_la_fiche_puis_revenir(qapp, monkeypatch):
     d.close()
 
 
+def test_consigne_suit_le_choix(qapp, monkeypatch):
+    """La consigne du bandeau change avec la liste, les liens restent."""
+    d = _dialogue_deux_fiches(monkeypatch)
+    assert 'Choisissez à droite' in d.etat_site.text()
+    d.choix_cible.setCurrentIndex(d.choix_cible.findData(13013))
+    assert 'La fiche n° 13013 sera mise à jour' in d.etat_site.text()
+    assert 'Choisissez' not in d.etat_site.text() and d.etat_site.text().count('<br>• ') == 2
+    d.choix_cible.setCurrentIndex(d.choix_cible.findData(0))
+    assert 'Une nouvelle fiche sera créée' in d.etat_site.text()
+    assert 'back-office' in d.etat_site.toolTip()          # infobulle gardée (fiche désactivée)
+    d.choix_cible.setCurrentIndex(0)
+    assert 'Choisissez à droite' in d.etat_site.text()
+    d.close()
+
+
 def test_code_modifie_a_la_main_garde(qapp, monkeypatch):
     d = _dialogue_deux_fiches(monkeypatch)
     d.choix_cible.setCurrentIndex(d.choix_cible.findData(13022))
@@ -324,6 +339,77 @@ def test_fiche_du_meme_code_proposee_parmi_plusieurs(qapp, monkeypatch):
     d = _dialogue_deux_fiches(monkeypatch, code='NOTS136AA1871EZ')
     assert d.cible_maj.id == 13013 and d.bouton_creer.isEnabled()
     assert d.choix_cible.findData(-1) == -1                 # pas d'entrée « Choisir… »
+    d.close()
+
+
+def _dialogue_prix(monkeypatch, produits, prix_ttc=24.9, admin='admin42'):
+    from PyQt5.QtWidgets import QWidget
+    from src.ui import agora_fiche
+    from src.utils.prestashop import client
+    monkeypatch.setattr(agora_fiche.FicheSiteDialog, '_charger_site', lambda self: None)
+    monkeypatch.setattr(client, 'lire_dossier_admin', lambda *a: admin)
+    fenetre = QWidget()
+    fenetre.export_config_service = _Config()
+    fiche = FicheSite(code='S13FAA2768EZ', nom='N', libelle='L', reference='AA2768EZ', prix_ttc=prix_ttc)
+    d = agora_fiche.FicheSiteDialog(fenetre, fiche, {'prix_ttc': prix_ttc}, site=_Site())
+    d._garde = fenetre
+    d._site_lu((Referentiels(), produits), '')
+    return d
+
+
+def test_liens_vers_les_fiches_en_ligne(qapp, monkeypatch):
+    from src.utils.prestashop.site import ProduitSite
+    d = _dialogue_prix(monkeypatch, [ProduitSite(13022, 'NOTS136AA2768EZ', True, 'A'),
+                                     ProduitSite(13013, 'NOTS136AA1871EZ', False, 'B')])
+    texte = d.etat_site.text()
+    assert d.etat_site.openExternalLinks()
+    assert 'href="https://dev.exemple.fr/index.php?controller=product&amp;id_product=13022"' in texte
+    assert ('href="https://dev.exemple.fr/admin42/index.php?controller=AdminProducts'
+            '&amp;id_product=13013&amp;updateproduct"') in texte
+    assert texte.index('voir sur le site') < texte.index('back-office')
+    assert 'back-office' in d.etat_site.toolTip()          # fiche désactivée : prévenir
+    assert texte.count('<br>• ') == 2 and '2 fiches' in texte   # une ligne par fiche
+    d.close()
+
+
+def test_liens_sans_ps_admin(qapp, monkeypatch):
+    from src.utils.prestashop.site import ProduitSite
+    d = _dialogue_prix(monkeypatch, [ProduitSite(77, 'S13FAA2768EZ', True, 'A')], admin='')
+    assert 'voir sur le site' in d.etat_site.text() and 'back-office' not in d.etat_site.text()
+    assert '<br>' not in d.etat_site.text()                # une seule fiche : sur la ligne du bandeau
+    assert d.etat_site.toolTip() == ''
+    d.close()
+
+
+def test_prix_repris_de_la_fiche_en_ligne(qapp, monkeypatch):
+    from src.utils.prestashop.site import ProduitSite
+    d = _dialogue_prix(monkeypatch, [ProduitSite(13022, 'NOTS136AA2768EZ', True, 'A', 22.916667),
+                                     ProduitSite(13013, 'NOTS136AA1871EZ', True, 'B', 25.0)])
+    assert d.champ_prix.text() == '24,90'                   # rien choisi : prix d'Agora
+    d.choix_cible.setCurrentIndex(d.choix_cible.findData(13022))
+    assert d.champ_prix.text() == '27,50' and 'prix Agora : 24,90' in d.prix_ht.text()
+    d.choix_cible.setCurrentIndex(d.choix_cible.findData(13013))      # d'une fiche à l'autre
+    assert d.champ_prix.text() == '30,00'
+    d.choix_cible.setCurrentIndex(d.choix_cible.findData(0))          # nouvelle fiche
+    assert d.champ_prix.text() == '24,90' and 'prix' not in d.prix_ht.text().split('HT')[-1]
+    d.close()
+
+
+def test_prix_modifie_a_la_main_garde(qapp, monkeypatch):
+    from src.utils.prestashop.site import ProduitSite
+    d = _dialogue_prix(monkeypatch, [ProduitSite(77, 'S13FAA2768EZ', True, 'A', 22.916667)])
+    assert d.champ_prix.text() == '27,50'                   # même code : proposée et reprise
+    d.champ_prix.setText('29')
+    assert 'prix du site : 27,50' in d.prix_ht.text()
+    d.choix_cible.setCurrentIndex(d.choix_cible.findData(0))
+    assert d.champ_prix.text() == '29'
+    d.close()
+
+
+def test_prix_nul_sur_le_site_garde_agora(qapp, monkeypatch):
+    from src.utils.prestashop.site import ProduitSite
+    d = _dialogue_prix(monkeypatch, [ProduitSite(77, 'S13FAA2768EZ', True, 'A', 0.0)])
+    assert d.cible_maj.id == 77 and d.champ_prix.text() == '24,90'
     d.close()
 
 
