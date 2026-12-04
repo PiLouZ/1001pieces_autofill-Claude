@@ -675,6 +675,9 @@ class MainWindow(QMainWindow):
                 self.toolbar_service.clean_duplicates_btn,
                 self.toolbar_service.clean_duplicates_action
             )
+            # Bouton à droite de la barre, visible seulement s'il y a des doublons
+            self.duplicate_indicator_service.afficher_bouton = \
+                self.toolbar_service.afficher_nettoyer_doublons
             from ..core.logger import app_logger
             app_logger.info("✅ Service d'indication des doublons connecté aux boutons")
 
@@ -800,6 +803,10 @@ class MainWindow(QMainWindow):
                 # apparaissent actives, pas seulement au chargement suivant)
                 self.incomplete_button_service.count_changed.connect(
                     self.table_controller.on_incomplete_count_changed)
+            # « Compléter », à droite de la barre : visible tant qu'il reste des lignes incomplètes
+            if hasattr(self, 'toolbar_service'):
+                self.incomplete_button_service.count_changed.connect(
+                    self.toolbar_service.afficher_completer)
             self.incomplete_button_service.set_filter_active(self.show_incomplete_only)
         self._update_incomplete_button_visibility()
 
@@ -2010,11 +2017,39 @@ class MainWindow(QMainWindow):
     @handle_ui_operation_errors(return_value=None, log_prefix="Erreur complétion champs vides")
     def _safe_fill_empty_fields(self):
         """Helper sécurisé pour compléter les champs vides"""
-        total_rows = self.table.rowCount()
-
-        if total_rows == 0:
+        if self.table.rowCount() == 0:
             self.user_interaction_service.show_info("Aucune donnée à compléter")
             return
+        result = self._executer_autocompletion()
+
+        # Afficher le résultat
+        if result.errors:
+            error_msg = "Erreurs lors de l'auto-complétion:\n" + "\n".join(result.errors[:5])
+            if len(result.errors) > 5:
+                error_msg += f"\n... et {len(result.errors) - 5} autres erreurs"
+            self.user_interaction_service.show_error(error_msg)
+
+        if result.completed_count > 0:
+            self.user_interaction_service.show_info(
+                f"Auto-complétion réussie !\n\n"
+                f"{pluralize(result.completed_count, 'ligne complétée', 'lignes complétées')}\n"
+                f"{pluralize(result.total_rows_processed, 'ligne traitée', 'lignes traitées')}")
+            self.user_interaction_service.add_to_history(
+                f"Autocomplétion: "
+                f"{pluralize(result.completed_count, 'appareil complété', 'appareils complétés')} "
+                f"sur {result.total_rows_processed} traité{'s' if result.total_rows_processed > 1 else ''}"
+            )
+            self._auto_save()
+        else:
+            self.user_interaction_service.show_info("Aucun champ à compléter automatiquement.\n\n"
+                           "Tous les appareils ont déjà un Type et un Fabricant, "
+                           "ou aucune référence similaire n'a été trouvée.")
+
+    def _executer_autocompletion(self):
+        """Cœur de l'autocomplétion (Type et Fabricant vides repris d'une même référence
+        déjà renseignée) sur les lignes du tableau, sans message : écrit en base,
+        recharge le tableau et le compteur, renvoie le FieldCompletionResult."""
+        total_rows = self.table.rowCount()
 
         # Préparer les données pour le service
         table_data = []
@@ -2058,29 +2093,40 @@ class MainWindow(QMainWindow):
         # « X incomplète(s) » doit être recalculé, sinon il reste figé sur l'ancienne
         # valeur et donne l'impression que rien ne s'est passé.
         self._update_incomplete_button_visibility()
+        return result
 
-        # Afficher le résultat
+    def _completer_tableau(self):
+        """Bouton « Compléter » : d'abord l'autocomplétion (sûre, écrite d'office), puis
+        les propositions par similarité sur les lignes encore incomplètes (surlignées,
+        à valider). Un seul compte rendu dans l'historique, qui garde la différence
+        entre ce qui est écrit et ce qui reste à valider."""
+        return self._safe_completer_tableau()
+
+    @handle_ui_operation_errors(return_value=None, log_prefix="Erreur Compléter le tableau")
+    def _safe_completer_tableau(self):
+        if self.table.rowCount() == 0:
+            self.user_interaction_service.add_to_history(
+                "Compléter le tableau : aucune ligne affichée.")
+            return
+        result = self._executer_autocompletion()
         if result.errors:
-            error_msg = "Erreurs lors de l'auto-complétion:\n" + "\n".join(result.errors[:5])
+            error_msg = "Erreurs lors de la complétion :\n" + "\n".join(result.errors[:5])
             if len(result.errors) > 5:
                 error_msg += f"\n... et {len(result.errors) - 5} autres erreurs"
             self.user_interaction_service.show_error(error_msg)
-
         if result.completed_count > 0:
-            self.user_interaction_service.show_info(
-                f"Auto-complétion réussie !\n\n"
-                f"{pluralize(result.completed_count, 'ligne complétée', 'lignes complétées')}\n"
-                f"{pluralize(result.total_rows_processed, 'ligne traitée', 'lignes traitées')}")
-            self.user_interaction_service.add_to_history(
-                f"Autocomplétion: "
-                f"{pluralize(result.completed_count, 'appareil complété', 'appareils complétés')} "
-                f"sur {result.total_rows_processed} traité{'s' if result.total_rows_processed > 1 else ''}"
-            )
             self._auto_save()
-        else:
-            self.user_interaction_service.show_info("Aucun champ à compléter automatiquement.\n\n"
-                           "Tous les appareils ont déjà un Type et un Fabricant, "
-                           "ou aucune référence similaire n'a été trouvée.")
+        incomplete, found = self._chercher_suggestions_affichage()
+        lignes = [f"==> {pluralize(result.completed_count, 'ligne complétée', 'lignes complétées')}"
+                  " d'office (même référence déjà renseignée)"]
+        if found:
+            lignes.append(f"==> {pluralize(len(found), 'ligne', 'lignes')} avec des propositions à valider"
+                          " (références proches) : cellules surlignées")
+        reste = len(incomplete) - len(found)
+        if reste > 0:
+            lignes.append(f"==> {pluralize(reste, 'ligne incomplète', 'lignes incomplètes')} sans proposition")
+        self.user_interaction_service.add_to_history(
+            "Compléter le tableau :\n" + "\n".join(lignes))
 
     def _clean_data(self):
         """Nettoyer les données avec prévisualisation détaillée - Version refactorisée Phase 2.5c"""
@@ -3505,13 +3551,13 @@ class MainWindow(QMainWindow):
             app_logger.error(f"Suggestions « Autre référence » hors import échouées (non bloquant) : {e}")
         return found
 
-    def _scan_all_for_suggestions(self):
-        """Action menu Données : re-scanne TOUTES les lignes incomplètes chargées
-        et propose des suggestions Type/Marque (utile après avoir complété des
-        références de comparaison, ou pour des lignes hors période d'import)."""
+    def _chercher_suggestions_affichage(self):
+        """Propositions Type/Marque par similarité pour les lignes incomplètes chargées,
+        posées en attente (cellules surlignées) ; sans message. Renvoie
+        (lignes incomplètes, {db_id: candidats})."""
         model = self.table_controller.model
         if not model:
-            return
+            return [], {}
         incomplete = model.incomplete_records()
         prefixes = set()
         for _, ref_modele, commercial_ref in incomplete:
@@ -3519,19 +3565,34 @@ class MainWindow(QMainWindow):
                 if len(ref) >= 3:
                     prefixes.add(ref[:3].lower())
         if not incomplete or not prefixes:
-            self.user_interaction_service.add_to_history(
-                "Suggestions similarité (scan global) : aucune ligne incomplète dans l'affichage courant.")
-            return
+            return incomplete, {}
 
         QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
             found = self._compute_similarity_suggestions(incomplete, prefixes)
         finally:
             QApplication.restoreOverrideCursor()
-
         if found:
             model.add_pending_suggestions(found)
             self.table_controller._update_similarity_indicator()
+        return incomplete, found
+
+    def _scan_all_for_suggestions(self):
+        """Re-scanne TOUTES les lignes incomplètes chargées et propose des suggestions
+        Type/Marque (utile après avoir complété des références de comparaison, ou
+        pour des lignes hors période d'import). Le bouton « Compléter » l'enchaîne
+        après l'autocomplétion."""
+        if not self.table_controller.model:
+            return
+        incomplete, found = self._chercher_suggestions_affichage()
+        # Rien à comparer : aucune ligne incomplète, ou aucune référence d'au moins 3 caractères
+        rien_a_comparer = not any(len(ref) >= 3 for _, a, b in incomplete for ref in (a, b))
+        if rien_a_comparer:
+            self.user_interaction_service.add_to_history(
+                "Suggestions similarité (scan global) : aucune ligne incomplète dans l'affichage courant.")
+            return
+
+        if found:
             self.user_interaction_service.add_to_history(
                 f"Suggestions similarité (scan global) : {pluralize(len(found), 'proposition')} sur "
                 f"{pluralize(len(incomplete), 'ligne incomplète', 'lignes incomplètes')} — cellules surlignées.")
@@ -3840,6 +3901,10 @@ class MainWindow(QMainWindow):
 
 def main():
     """Point d'entrée de l'application"""
+    # Écran Retina : icônes et logos rendus à la résolution de l'écran (versions « @2x »
+    # des logos, icônes qtawesome nettes). Les PNG des feuilles de style gardent leur
+    # taille en pixels (style_manager._pixmap_png). À poser avant la QApplication.
+    QApplication.setAttribute(Qt.AA_UseHighDpiPixmaps)
     app = QApplication(sys.argv)
 
     # Supprimer les warnings macOS inutiles

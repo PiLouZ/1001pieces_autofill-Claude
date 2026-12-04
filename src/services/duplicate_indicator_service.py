@@ -20,6 +20,8 @@ class DuplicateIndicatorService(QObject):
         self.db_manager = db_manager
         self.action_button = None
         self.clean_action = None
+        # Montre / cache le bouton (dans la barre : par son action) ; None = toujours visible
+        self.afficher_bouton = None
 
         # Cache intelligent
         self._cached_duplicates = None
@@ -144,12 +146,15 @@ class DuplicateIndicatorService(QObject):
             # Doublons détectés - Affichage en warning
             app_logger.info(f" Doublons détectés: {nb_groups} groupes ({nb_total} appareils)")
 
-            # Style du bouton Action
+            # Style du bouton Action : orange, avec le nombre, visible
+            from ..core.config import pluralize
             self.action_button.setStyleSheet(self._warning_style)
+            self.action_button.setText(f"{pluralize(nb_groups, 'doublon')} · Nettoyer")
             self.action_button.setToolTip(f"[!] {nb_groups} groupes de doublons détectés ({nb_total} appareils)")
+            if self.afficher_bouton is not None:
+                self.afficher_bouton(True)
 
             # Texte de l'action Nettoyer (éviter les emojis problématiques)
-            from ..core.config import pluralize
             self.clean_action.setText(f"Nettoyer les doublons ({pluralize(nb_groups, 'groupe')})")
             self.clean_action.setToolTip(f"ATTENTION: {pluralize(nb_groups, 'groupe')} de doublons détectés - {pluralize(nb_total, 'appareil')} concerné")
 
@@ -160,9 +165,12 @@ class DuplicateIndicatorService(QObject):
             # Aucun doublon - Affichage normal
             app_logger.info("[OK] Aucun doublon détecté")
 
-            # Réinitialiser le style du bouton Action
+            # Réinitialiser le style du bouton Action ; caché : rien à nettoyer
             self.action_button.setStyleSheet(self._normal_style)
+            self.action_button.setText("Nettoyer les doublons")
             self.action_button.setToolTip("Actions sur les données")
+            if self.afficher_bouton is not None:
+                self.afficher_bouton(False)
 
             # Réinitialiser le texte de l'action Nettoyer
             self.clean_action.setText("Nettoyer les doublons")
