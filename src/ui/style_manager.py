@@ -86,7 +86,7 @@ def icon_png_path(icon_name: str, color: str, size: int = 11) -> str:
 
 
 def logo_path(nom: str) -> str:
-    """Chemin du logo d'une plateforme (src/ui/logos/logo_<nom>.png, '1001pieces' ou
+    """Chemin du logo d'une plateforme (src/ui/logos/logo_<nom>.png : '1001pieces', 'agora' ou
     'everyparts') ; "" s'il manque. Qt prend seul la version « @2x » sur écran Retina,
     pour une QIcon comme pour un `<img>` de texte riche."""
     chemin = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'logos', f'logo_{nom}.png')
@@ -241,6 +241,13 @@ class StyleManager:
         " background-color: #ff6b35; color: white; font-weight: bold;"
         " border: 2px solid #e55a2b; border-radius: 4px; padding: 3px 9px; font-size: 11px; }"
         "QPushButton:hover { background-color: #e55a2b; }"
+    )
+    # « Compléter » (à droite de la barre, à côté des doublons) : même géométrie, vert
+    HEALTH_BTN_COMPLETER = (
+        "QPushButton {"
+        " background-color: #2f9e5b; color: white; font-weight: bold;"
+        " border: 2px solid #268a4e; border-radius: 4px; padding: 3px 9px; font-size: 11px; }"
+        "QPushButton:hover { background-color: #268a4e; }"
     )
 
     # « Auto-complétés à vérifier (N) | Tout valider » (v3.89.2) : deux moitiés
