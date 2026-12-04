@@ -33,11 +33,12 @@ class ToolbarService:
         self.clean_duplicates_action = None
         
     def setup_toolbar(self):
-        """Configurer la barre d'outils, rangée par action (M1) :
-        Annuler/Rétablir | Sauvegarder | Importer + Agora | Pièces |
-        menus Importer, Compléter, Exporter, Affichage, Outils | Guide, Rafraîchir,
-        puis tout à droite « Compléter » et « Nettoyer les doublons », visibles
-        seulement quand ils ont quelque chose à faire."""
+        """Barre de menus (en haut de l'écran sur macOS) et barre d'outils allégée (M3).
+
+        Barre d'outils : Annuler, Rétablir, Sauvegarder | Importer, Agora | Pièces, Guide,
+        puis tout à droite « Compléter » et « Nettoyer les doublons », visibles seulement
+        quand ils ont quelque chose à faire. Tout le reste est dans les menus Fichier,
+        Édition, Affichage, Données, Site, Outils et Aide (_setup_menubar)."""
         mw = self.main_window
         toolbar = QToolBar()
         toolbar.setObjectName("modernToolbar")
@@ -46,7 +47,7 @@ class ToolbarService:
         toolbar.setMovable(False)
         mw.addToolBar(toolbar)
 
-        # Édition : icônes seules (infobulle et raccourci)
+        # ── Actions (partagées entre barre d'outils et menus) ─────────────────
         mw.undo_action = QAction(qta.icon('fa5s.undo', color='#555555'), "Annuler", mw)
         mw.undo_action.setShortcut(QKeySequence.Undo)
         mw.undo_action.setToolTip("Annuler la dernière action (Cmd+Z)")
@@ -55,46 +56,44 @@ class ToolbarService:
         mw.redo_action.setShortcut(QKeySequence.Redo)
         mw.redo_action.setToolTip("Rétablir l'action annulée (Cmd+Y)")
         mw.redo_action.triggered.connect(mw._redo)
-        for action in (mw.undo_action, mw.redo_action):
-            toolbar.addAction(action)
-            toolbar.widgetForAction(action).setToolButtonStyle(Qt.ToolButtonIconOnly)
 
-        self._add_toolbar_separator(toolbar)
-
-        save_action = QAction(qta.icon('fa5s.save', color='#555555'), "Sauvegarder", mw)
-        save_action.setShortcut(QKeySequence.Save)
-        save_action.setToolTip("Sauvegarder toutes les modifications (Cmd+S)")
-        save_action.triggered.connect(getattr(mw, '_manual_save', lambda: None))
-        toolbar.addAction(save_action)
-
-        self._add_toolbar_separator(toolbar)
+        self.save_action = QAction(qta.icon('fa5s.save', color='#555555'), "Sauvegarder", mw)
+        self.save_action.setShortcut(QKeySequence.Save)
+        self.save_action.setToolTip("Sauvegarder toutes les modifications (Cmd+S)")
+        self.save_action.triggered.connect(getattr(mw, '_manual_save', lambda: None))
 
         # Imports : un fichier (comme un dépôt sur le tableau) et Agora, côte à côte
-        self.import_action = QAction(qta.icon('fa5s.file-import', color='#555555'), "Importer", mw)
+        # Texte long dans le menu, court sur le bouton de la barre (iconText) : une seule
+        # action, donc un seul raccourci (le menu natif macOS gère lui-même les raccourcis)
+        self.import_action = QAction(qta.icon('fa5s.file-import', color='#555555'),
+                                     "Importer un fichier PDF ou CSV…", mw)
+        self.import_action.setIconText("Importer")
         self.import_action.setShortcut(QKeySequence("Ctrl+O"))
         self.import_action.setToolTip("Importer un fichier PDF ou CSV de relations pièces / appareils (Cmd+O)")
         self.import_action.triggered.connect(mw._import_file)
-        toolbar.addAction(self.import_action)
-
         chemin_agora = logo_path('agora')
         self.agora_action = QAction(QIcon(chemin_agora) if chemin_agora else qta.icon('fa5s.circle-notch', color='#479fcf'),
-                                    "Agora", mw)
+                                    "Importer depuis Agora…", mw)
+        self.agora_action.setIconText("Agora")
         self.agora_action.setShortcut(QKeySequence("Ctrl+Shift+A"))
         self.agora_action.setToolTip("Importer depuis Agora : appareils compatibles et prix d'une pièce, "
                                      "puis la fenêtre d'import, comme un PDF (Cmd+Maj+A)")
         self.agora_action.triggered.connect(getattr(mw, '_open_agora_dialog', lambda: None))
-        toolbar.addAction(self.agora_action)
 
-        self._add_toolbar_separator(toolbar)
+        self.pieces_action = QAction(qta.icon('fa5s.puzzle-piece', color='#555555'), "Pièces", mw)
+        self.pieces_action.setToolTip("Gérer les pièces détachées")
+        self.pieces_action.triggered.connect(getattr(mw, '_open_pieces_manager', lambda: None))
 
-        pieces_action = QAction(qta.icon('fa5s.puzzle-piece', color='#555555'), "Pièces", mw)
-        pieces_action.setToolTip("Gérer les pièces détachées")
-        pieces_action.triggered.connect(getattr(mw, '_open_pieces_manager', lambda: None))
-        toolbar.addAction(pieces_action)
+        self.guide_action = QAction(qta.icon('fa5s.book', color='#555555'), "Guide d'utilisation", mw)
+        self.guide_action.setIconText("Guide")
+        self.guide_action.setToolTip("Guide d'utilisation et raccourcis clavier")
+        self.guide_action.triggered.connect(getattr(mw, '_show_local_guide', lambda: None))
 
-        self._add_toolbar_separator(toolbar)
+        self.refresh_action = QAction("Rafraîchir", mw)
+        self.refresh_action.setShortcut("F5")
+        self.refresh_action.setToolTip("Rafraîchir l'application (F5)")
+        self.refresh_action.triggered.connect(getattr(mw, '_refresh_application', lambda: None))
 
-        # Actions partagées entre menus et boutons de droite
         self.completer_action = QAction("Compléter le tableau", mw)
         self.completer_action.setShortcut(QKeySequence("Ctrl+Shift+C"))
         self.completer_action.setToolTip("Type et Marque manquants : repris d'office d'une même référence "
@@ -104,25 +103,16 @@ class ToolbarService:
         self.clean_duplicates_action = QAction("Nettoyer les doublons", mw)
         self.clean_duplicates_action.triggered.connect(mw._clean_data)
 
-        # Menus déroulants, rangés par action
-        self._setup_import_menu(toolbar)
-        self._setup_complete_menu(toolbar)
-        self._setup_export_menu(toolbar)
-        self._setup_display_menu(toolbar)
-        self._setup_tools_menu(toolbar)
-
+        # ── Barre d'outils ─────────────────────────────────────────────────────
+        for action in (mw.undo_action, mw.redo_action, self.save_action):
+            toolbar.addAction(action)
+            toolbar.widgetForAction(action).setToolButtonStyle(Qt.ToolButtonIconOnly)
         self._add_toolbar_separator(toolbar)
-
-        guide_action = QAction(qta.icon('fa5s.book', color='#555555'), "Guide", mw)
-        guide_action.setToolTip("Guide d'utilisation et raccourcis clavier")
-        guide_action.triggered.connect(getattr(mw, '_show_local_guide', lambda: None))
-        toolbar.addAction(guide_action)
-
-        refresh_action = QAction(qta.icon('fa5s.sync-alt', color='#555555'), "", mw)
-        refresh_action.setShortcut("F5")
-        refresh_action.setToolTip("Rafraîchir l'application (F5)")
-        refresh_action.triggered.connect(getattr(mw, '_refresh_application', lambda: None))
-        toolbar.addAction(refresh_action)
+        toolbar.addAction(self.import_action)
+        toolbar.addAction(self.agora_action)
+        self._add_toolbar_separator(toolbar)
+        toolbar.addAction(self.pieces_action)
+        toolbar.addAction(self.guide_action)
 
         # Espace extensible → pousse « Compléter » et « Nettoyer les doublons » à droite
         spacer = QWidget()
@@ -154,6 +144,7 @@ class ToolbarService:
         self.clean_duplicates_btn_action = toolbar.addWidget(self.clean_duplicates_btn)
         self.clean_duplicates_btn_action.setVisible(False)
 
+        self._setup_menubar()
         return toolbar
 
     # Dans une QToolBar, un widget se montre ou se cache par son action (QWidgetAction)
@@ -167,12 +158,110 @@ class ToolbarService:
         if getattr(self, 'clean_duplicates_btn_action', None) is not None:
             self.clean_duplicates_btn_action.setVisible(visible)
 
-    def _setup_display_menu(self, toolbar):
-        """Menu Affichage — tout ce qui concerne la présentation des données"""
-        display_btn = QPushButton("Affichage")
-        display_btn.setObjectName("menuButton")
-        display_menu = QMenu()
+    # ── Barre de menus ─────────────────────────────────────────────────────────
+    def _setup_menubar(self):
+        """Fichier · Édition · Affichage · Données · Site · Outils · Aide.
 
+        Sur macOS, la barre de menus de l'écran (Windows : en haut de la fenêtre).
+        Toutes les entrées des anciens menus déroulants de la barre d'outils y sont."""
+        barre = self.main_window.menuBar()
+        barre.clear()
+
+        self._menu(barre, "Fichier", (
+            (self.import_action,
+             self.agora_action,
+             self._action("Lire une fiche du site…",
+                          "Importer une fiche produit du site (lien ou description), comme un PDF",
+                          '_open_fiche_site_dialog')),
+            (self.save_action,),
+            (self._action("Exporter l'application…",
+                          "Créer un dossier portable pour installation sur une autre machine",
+                          '_export_application'),),
+        ))
+        self._menu(barre, "Édition", ((self.main_window.undo_action, self.main_window.redo_action),))
+
+        affichage = self._menu(barre, "Affichage", ())
+        self._remplir_menu_affichage(affichage)
+        affichage.addSeparator()
+        self.refresh_action.setMenuRole(QAction.NoRole)
+        affichage.addAction(self.refresh_action)
+
+        self._menu(barre, "Données", (
+            (self.completer_action, self.clean_duplicates_action),
+            (self.pieces_action,
+             self._action("Règles de nomenclature…",
+                          "Règles qui déduisent le type d'un appareil de sa référence, "
+                          "et revue des types qu'elles proposent",
+                          '_open_regles_nomenclature'),
+             self._action("Historique des modifications…",
+                          "Consulter l'historique persistant des modifications", '_open_history_view')),
+        ))
+        self._menu(barre, "Site", (
+            (self._action("Fiche 1001pieces…",
+                          "Fiche de la pièce recherchée (nom, description, métas, code, prix, catégorie) : "
+                          "création sur PrestaShop et fichiers d'import du jour (PrestaShop et Cogilog)",
+                          '_open_fiche_site_agora'),
+             self._action("Règles des codes produit…",
+                          "Préfixes et règles qui proposent le code produit "
+                          "(référence PrestaShop = code Cogilog) d'une fiche nouvelle",
+                          '_open_regles_codes')),
+            (self._action("Importer les fiches du site…",
+                          "Importer toutes les fiches du site, par lots, depuis les exports PrestaShop",
+                          '_open_reprise_site_dialog'),
+             self._action("Fiches du site à refaire…",
+                          "Fiches du site aux données en vrac : cherchez leurs PDF et importez-les",
+                          '_open_fiches_a_refaire'),
+             self._action("Exporter les fiches reprises (EveryParts)…",
+                          "Compatibilités des produits repris du site, au format EveryParts "
+                          "(référence produit du site en 1re colonne)",
+                          '_open_export_fiches_reprises')),
+        ))
+        collage = QAction("Configuration du collage", self.main_window)
+        collage.setToolTip("Configurer le nettoyage automatique des extensions collées")
+        collage.triggered.connect(self._configure_paste_cleanup)
+        self._menu(barre, "Outils", (
+            (self._action("Configuration des exports…",
+                          "Personnaliser les colonnes CSV et les templates HTML d'export",
+                          '_open_export_config'),
+             collage),
+            (self._action("Index de recherche FTS5",
+                          "Gérer l'index de recherche plein texte (FTS5)", '_open_fts5_manager'),
+             self._action("Exporter les chaînes de supersession (CSV)",
+                          "Rapport CSV de toutes les relations de remplacement de pièces",
+                          '_export_supersession_chains'),
+             self._action("Restaurer une sauvegarde…",
+                          "Restaurer la base depuis une copie de data/backups/",
+                          '_open_restore_backup_dialog')),
+            (self._action("Journal", "Ouvrir le visualiseur de logs", '_open_log_viewer'),),
+        ))
+        self._menu(barre, "Aide", ((self.guide_action,),))
+
+    def _menu(self, barre, titre: str, groupes) -> QMenu:
+        """Menu de la barre : `groupes` = listes d'actions, séparées par un trait.
+
+        Sur macOS : sans icône (règle du projet), et sans rôle deviné — Qt déplacerait
+        sinon dans le menu de l'application toute entrée commençant par « config »,
+        « options » ou « settings » (« Configuration des exports… » → « Préférences… »)."""
+        menu = barre.addMenu(titre)
+        for groupe in groupes:
+            if menu.actions():
+                menu.addSeparator()
+            for action in groupe:
+                action.setMenuRole(QAction.NoRole)
+                action.setIconVisibleInMenu(False)
+                menu.addAction(action)
+        return menu
+
+    def _action(self, texte: str, infobulle: str, methode: str) -> QAction:
+        """Action de menu reliée à une méthode de la fenêtre principale (rien si absente)."""
+        action = QAction(texte, self.main_window)
+        action.setToolTip(infobulle)
+        cible = getattr(self.main_window, methode, None)
+        action.triggered.connect(lambda *_: cible() if cible else None)
+        return action
+
+    def _remplir_menu_affichage(self, display_menu: QMenu):
+        """Menu Affichage — tout ce qui concerne la présentation des données"""
         columns_action = QAction("Colonnes", self.main_window)
         columns_action.setToolTip("Configurer l'affichage des colonnes")
         columns_action.triggered.connect(getattr(self.main_window, '_configure_columns', lambda: None))
@@ -211,110 +300,13 @@ class ToolbarService:
             )
             row_height_group.addAction(action)
             row_height_menu.addAction(action)
-
-        display_btn.setMenu(display_menu)
-        toolbar.addWidget(display_btn)
-
-    def _menu(self, toolbar, titre: str, groupes) -> QMenu:
-        """Bouton de menu de la barre : `groupes` = listes d'actions, séparées par un trait."""
-        bouton = QPushButton(titre)
-        bouton.setObjectName("menuButton")
-        menu = QMenu()
-        for groupe in groupes:
-            if menu.actions():
-                menu.addSeparator()
-            for action in groupe:
-                menu.addAction(action)
-        bouton.setMenu(menu)
-        toolbar.addWidget(bouton)
-        return menu
-
-    def _action(self, texte: str, infobulle: str, methode: str) -> QAction:
-        """Action de menu reliée à une méthode de la fenêtre principale (rien si absente)."""
-        action = QAction(texte, self.main_window)
-        action.setToolTip(infobulle)
-        cible = getattr(self.main_window, methode, None)
-        action.triggered.connect(lambda *_: cible() if cible else None)
-        return action
-
-    def _setup_import_menu(self, toolbar):
-        """Menu Importer — toutes les sources de relations pièces / appareils."""
-        fichier = QAction("Un fichier PDF ou CSV…", self.main_window)
-        fichier.setToolTip(self.import_action.toolTip())
-        fichier.triggered.connect(self.import_action.trigger)
-        agora = QAction("Depuis Agora…", self.main_window)
-        agora.setToolTip(self.agora_action.toolTip())
-        agora.triggered.connect(self.agora_action.trigger)
-        self._menu(toolbar, "Importer", (
-            (fichier, agora,
-             self._action("Lire une fiche du site…",
-                          "Importer une fiche produit du site (lien ou description), comme un PDF",
-                          '_open_fiche_site_dialog')),
-            (self._action("Importer les fiches du site…",
-                          "Importer toutes les fiches du site, par lots, depuis les exports PrestaShop",
-                          '_open_reprise_site_dialog'),
-             self._action("Fiches du site à refaire…",
-                          "Fiches du site aux données en vrac : cherchez leurs PDF et importez-les",
-                          '_open_fiches_a_refaire')),
-        ))
-
-    def _setup_complete_menu(self, toolbar):
-        """Menu Compléter — Type/Marque manquants, doublons, règles de nomenclature."""
-        self._menu(toolbar, "Compléter", (
-            (self.completer_action, self.clean_duplicates_action),
-            (self._action("Règles de nomenclature…",
-                          "Règles qui déduisent le type d'un appareil de sa référence, "
-                          "et revue des types qu'elles proposent",
-                          '_open_regles_nomenclature'),),
-        ))
-
-    def _setup_export_menu(self, toolbar):
-        """Menu Exporter — fiches, compatibilités, rapports et leurs réglages."""
-        self._menu(toolbar, "Exporter", (
-            (self._action("Fiche 1001pieces…",
-                          "Fiche de la pièce recherchée (nom, description, métas, code, prix, catégorie) : "
-                          "création sur PrestaShop et fichiers d'import du jour (PrestaShop et Cogilog)",
-                          '_open_fiche_site_agora'),
-             self._action("Exporter les fiches reprises (EveryParts)…",
-                          "Compatibilités des produits repris du site, au format EveryParts "
-                          "(référence produit du site en 1re colonne)",
-                          '_open_export_fiches_reprises'),
-             self._action("Exporter les chaînes de supersession (CSV)",
-                          "Rapport CSV de toutes les relations de remplacement de pièces",
-                          '_export_supersession_chains')),
-            (self._action("Configuration des exports…",
-                          "Personnaliser les colonnes CSV et les templates HTML d'export",
-                          '_open_export_config'),
-             self._action("Règles des codes produit…",
-                          "Préfixes et règles qui proposent le code produit "
-                          "(référence PrestaShop = code Cogilog) d'une fiche nouvelle",
-                          '_open_regles_codes')),
-        ))
-
-    def _setup_tools_menu(self, toolbar):
-        """Menu Outils — suivi, maintenance, réglages et export de l'application."""
-        collage = QAction("Configuration du collage", self.main_window)
-        collage.setToolTip("Configurer le nettoyage automatique des extensions collées")
-        collage.triggered.connect(self._configure_paste_cleanup)
-        self._menu(toolbar, "Outils", (
-            (self._action("Historique des modifications…",
-                          "Consulter l'historique persistant des modifications", '_open_history_view'),
-             self._action("Journal", "Ouvrir le visualiseur de logs", '_open_log_viewer'),
-             self._action("Index de recherche FTS5",
-                          "Gérer l'index de recherche plein texte (FTS5)", '_open_fts5_manager'),
-             self._action("Restaurer une sauvegarde…",
-                          "Restaurer la base depuis une copie de data/backups/",
-                          '_open_restore_backup_dialog')),
-            (collage,
-             self._action("Exporter l'application…",
-                          "Créer un dossier portable pour installation sur une autre machine",
-                          '_export_application')),
-        ))
+        for action in display_menu.actions():
+            action.setMenuRole(QAction.NoRole)
 
     def _add_toolbar_separator(self, toolbar):
-        """Ajouter un séparateur dans la toolbar"""
+        """Ajouter un séparateur à la barre d'outils"""
         toolbar.addSeparator()
-    
+
     def _configure_paste_cleanup(self):
         """Configurer le service de nettoyage du collage"""
         from ..utils.qt_imports import QDialog, QVBoxLayout, QHBoxLayout, QLabel, QCheckBox, QComboBox, QPushButton, QSize

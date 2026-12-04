@@ -1,9 +1,10 @@
 """
-Tests — Barre d'outils rangée par action (M1), « Compléter » unique, doublons
+Tests — Barre de menus (M3), barre d'outils allégée, « Compléter » unique, doublons
 
 Demandes de l'utilisateur (2026-12-04) :
-- menus Importer · Compléter · Exporter · Affichage · Outils, aucune entrée perdue ;
-- « Importer » et « Agora » côte à côte dans la barre ;
+- barre de menus macOS : Fichier · Édition · Affichage · Données · Site · Outils · Aide,
+  aucune entrée perdue ; barre d'outils réduite aux boutons fréquents ;
+- « Importer » et « Agora » côte à côte dans la barre d'outils ;
 - Autocomplétion + Suggérer Type/Marque fusionnés en « Compléter » ;
 - « Compléter » et « Nettoyer les doublons » à droite, visibles seulement s'ils
   ont quelque chose à faire.
@@ -20,12 +21,13 @@ from src.ui.toolbar_service import ToolbarService
 
 pytestmark = pytest.mark.usefixtures('qapp')
 
-_METHODES = ('_undo', '_redo', '_import_file', '_clean_data', '_open_agora_dialog',
+_METHODES = ('_undo', '_redo', '_import_file', '_clean_data', '_open_agora_dialog', '_manual_save',
              '_completer_tableau', '_open_fiche_site_dialog', '_open_reprise_site_dialog',
              '_open_fiches_a_refaire', '_open_regles_nomenclature', '_open_fiche_site_agora',
              '_open_export_fiches_reprises', '_export_supersession_chains', '_open_export_config',
              '_open_regles_codes', '_open_history_view', '_open_log_viewer', '_open_fts5_manager',
-             '_open_restore_backup_dialog', '_export_application')
+             '_open_restore_backup_dialog', '_export_application', '_open_pieces_manager',
+             '_show_local_guide', '_refresh_application', '_configure_columns')
 
 
 @pytest.fixture
@@ -41,38 +43,52 @@ def barre():
     fen.deleteLater()
 
 
-def _menus(toolbar):
-    """{titre du menu : [entrées]} des boutons de menu de la barre."""
-    menus = {}
-    for bouton in toolbar.findChildren(QPushButton):
-        if bouton.objectName() == 'menuButton' and bouton.menu():
-            menus[bouton.text()] = [a.text() for a in bouton.menu().actions() if not a.isSeparator()]
-    return menus
+def _menus(fen):
+    """{titre du menu : [entrées]} de la barre de menus de la fenêtre."""
+    return {a.text(): [e.text() for e in a.menu().actions() if not e.isSeparator()]
+            for a in fen.menuBar().actions()}
 
 
-def test_menus_par_action(barre):
-    _, _, toolbar = barre
-    menus = _menus(toolbar)
-    assert list(menus) == ["Importer", "Compléter", "Exporter", "Affichage", "Outils"]
-    assert menus["Importer"] == ["Un fichier PDF ou CSV…", "Depuis Agora…", "Lire une fiche du site…",
-                                 "Importer les fiches du site…", "Fiches du site à refaire…"]
-    assert menus["Compléter"] == ["Compléter le tableau", "Nettoyer les doublons", "Règles de nomenclature…"]
-    assert "Fiche 1001pieces…" in menus["Exporter"] and "Règles des codes produit…" in menus["Exporter"]
-    assert {"Historique des modifications…", "Journal", "Index de recherche FTS5", "Restaurer une sauvegarde…",
-            "Configuration du collage", "Exporter l'application…"} == set(menus["Outils"])
+def test_barre_de_menus(barre):
+    fen, _, toolbar = barre
+    menus = _menus(fen)
+    assert list(menus) == ["Fichier", "Édition", "Affichage", "Données", "Site", "Outils", "Aide"]
+    assert menus["Fichier"] == ["Importer un fichier PDF ou CSV…", "Importer depuis Agora…",
+                                "Lire une fiche du site…", "Sauvegarder", "Exporter l'application…"]
+    assert menus["Édition"] == ["Annuler", "Rétablir"]
+    assert menus["Affichage"][-1] == "Rafraîchir" and "Colonnes" in menus["Affichage"]
+    assert menus["Données"] == ["Compléter le tableau", "Nettoyer les doublons", "Pièces",
+                                "Règles de nomenclature…", "Historique des modifications…"]
+    assert menus["Site"] == ["Fiche 1001pieces…", "Règles des codes produit…", "Importer les fiches du site…",
+                             "Fiches du site à refaire…", "Exporter les fiches reprises (EveryParts)…"]
+    assert menus["Outils"] == ["Configuration des exports…", "Configuration du collage", "Index de recherche FTS5",
+                               "Exporter les chaînes de supersession (CSV)", "Restaurer une sauvegarde…", "Journal"]
+    assert menus["Aide"] == ["Guide d'utilisation"]
+    # Plus de menus déroulants dans la barre d'outils
+    assert not [b for b in toolbar.findChildren(QPushButton) if b.objectName() == 'menuButton']
+
+
+def test_menus_macos_sans_role_ni_icone(barre):
+    """« Configuration des exports… » ne doit pas devenir « Préférences… » sur macOS."""
+    fen, _, _ = barre
+    for menu_action in fen.menuBar().actions():
+        for action in menu_action.menu().actions():
+            if not action.isSeparator() and action.menu() is None:
+                assert action.menuRole() == QAction.NoRole, action.text()
+    for menu_action in fen.menuBar().actions():
+        for action in menu_action.menu().actions():
+            if action.text() in ("Annuler", "Sauvegarder", "Importer un fichier PDF ou CSV…"):
+                assert not action.isIconVisibleInMenu()
 
 
 def test_chaque_entree_appelle_sa_methode(barre):
-    fen, _, toolbar = barre
-    for bouton in toolbar.findChildren(QPushButton):
-        if bouton.objectName() == 'menuButton':
-            for action in bouton.menu().actions():
-                if not action.isSeparator() and action.text() not in (
-                        "Configuration du collage", "Colonnes", "Recherche pièce en haut du tableau",
-                        "Hauteur des lignes"):
-                    action.trigger()
-    attendues = set(_METHODES) - {'_undo', '_redo'}
-    assert attendues <= set(fen.appels)
+    fen, _, _ = barre
+    for menu_action in fen.menuBar().actions():
+        for action in menu_action.menu().actions():
+            if not action.isSeparator() and action.menu() is None and action.text() not in (
+                    "Configuration du collage", "Recherche pièce en haut du tableau"):
+                action.trigger()
+    assert set(_METHODES) <= set(fen.appels)
 
 
 def test_importer_et_agora_cote_a_cote(barre):
@@ -82,6 +98,7 @@ def test_importer_et_agora_cote_a_cote(barre):
     assert actions[i + 1] is service.agora_action
     assert service.import_action.shortcut().toString() == "Ctrl+O"
     assert service.agora_action.shortcut().toString() == "Ctrl+Shift+A"
+    assert service.import_action.iconText() == "Importer" and service.agora_action.iconText() == "Agora"
     assert not service.agora_action.icon().isNull()
 
 

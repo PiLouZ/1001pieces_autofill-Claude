@@ -9,6 +9,21 @@ import tempfile
 _combo_arrow_path: str = ""
 
 
+def _pixmap_png(icone, largeur: int, hauteur: int):
+    """Image de l'icône à exactement largeur × hauteur PIXELS, quel que soit l'écran.
+
+    Avec AA_UseHighDpiPixmaps (main_refactored.main), QIcon.pixmap() rend sur Retina
+    une image deux fois plus grande en pixels ; enregistrée en PNG pour une feuille de
+    style (`image: url(...)`), elle s'afficherait deux fois plus grande. Ces PNG gardent
+    donc leur taille en pixels d'avant le réglage."""
+    from PyQt5.QtCore import Qt
+    pixmap = icone.pixmap(largeur, hauteur)
+    if pixmap.width() != largeur or pixmap.height() != hauteur:
+        pixmap = pixmap.scaled(largeur, hauteur, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+    pixmap.setDevicePixelRatio(1)
+    return pixmap
+
+
 def _generate_combo_arrow() -> str:
     """Génère une icône chevron-down via qtawesome, la sauve en PNG et retourne son chemin."""
     global _combo_arrow_path
@@ -17,7 +32,7 @@ def _generate_combo_arrow() -> str:
     try:
         import qtawesome as qta
         icon = qta.icon('fa5s.chevron-down', color='#6c757d')
-        pixmap = icon.pixmap(10, 10)
+        pixmap = _pixmap_png(icon, 10, 10)
         path = os.path.join(tempfile.gettempdir(), '1001pieces_combo_arrow.png')
         pixmap.save(path)
         _combo_arrow_path = path
@@ -35,7 +50,7 @@ def _generate_spin_arrow(sens: str) -> str:
         return _spin_arrow_paths[sens]
     try:
         import qtawesome as qta
-        pixmap = qta.icon(f'fa5s.chevron-{sens}', color='#6c757d').pixmap(8, 8)
+        pixmap = _pixmap_png(qta.icon(f'fa5s.chevron-{sens}', color='#6c757d'), 8, 8)
         path = os.path.join(tempfile.gettempdir(), f'1001pieces_spin_{sens}.png')
         pixmap.save(path)
         _spin_arrow_paths[sens] = path
@@ -54,7 +69,7 @@ def _generate_check_mark() -> str:
         return _check_mark_path
     try:
         import qtawesome as qta
-        pixmap = qta.icon('fa5s.check', color='#ffffff').pixmap(12, 12)
+        pixmap = _pixmap_png(qta.icon('fa5s.check', color='#ffffff'), 12, 12)
         path = os.path.join(tempfile.gettempdir(), '1001pieces_check_mark.png')
         pixmap.save(path)
         _check_mark_path = path
@@ -75,7 +90,7 @@ def icon_png_path(icon_name: str, color: str, size: int = 11) -> str:
     if path is None:
         try:
             import qtawesome as qta
-            pixmap = qta.icon(icon_name, color=color).pixmap(size * 2, size * 2)
+            pixmap = _pixmap_png(qta.icon(icon_name, color=color), size * 2, size * 2)
             safe = f"{icon_name}_{color}_{size}".replace('.', '_').replace('#', '')
             path = os.path.join(tempfile.gettempdir(), f'1001pieces_icone_{safe}.png')
             pixmap.save(path)

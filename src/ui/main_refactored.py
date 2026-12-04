@@ -3901,6 +3901,10 @@ class MainWindow(QMainWindow):
 
 def main():
     """Point d'entrée de l'application"""
+    # Écran Retina : icônes et logos rendus à la résolution de l'écran (versions « @2x »
+    # des logos, icônes qtawesome nettes). Les PNG des feuilles de style gardent leur
+    # taille en pixels (style_manager._pixmap_png). À poser avant la QApplication.
+    QApplication.setAttribute(Qt.AA_UseHighDpiPixmaps)
     app = QApplication(sys.argv)
 
     # Supprimer les warnings macOS inutiles
