@@ -50,8 +50,9 @@ class _Historique:
     def __init__(self):
         self.entrees = []
 
-    def add_to_history(self, texte, lien=None, liens=None):
+    def add_to_history(self, texte, lien=None, liens=None, type_action=None):
         self.entrees.append((texte, liens))
+        self.type_action = type_action
 
 
 class _Export:
@@ -153,8 +154,11 @@ def test_apres_creation_export_historique_fermeture(dialogue):
     fenetre = dialogue._garde
     assert fenetre.export_manager.appels == [('C00866459', 'SCS866459', 123)]
     texte, liens = fenetre.user_interaction_service.entrees[-1]
-    assert 'produit n° 123' in texte and 'Sans cover' in texte
-    assert [t for _, t in liens] == ["Ouvrir la fiche dans le back-office", "Ouvrir la fiche sur le site"]
+    assert texte.startswith("SCS866459 créée en dev · produit n° 123") and 'Sans cover' in texte
+    assert fenetre.user_interaction_service.type_action == 'prestashop'
+    assert [(t, g) for _, t, g in liens] == [("Back-office", 'back_office'),
+                                             ("Voir sur 1001pieces", 'site_1001pieces')]
+    assert texte.endswith("Fichier CSV everyparts généré")
     assert not dialogue.isVisible()
 
 

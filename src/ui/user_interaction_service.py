@@ -36,7 +36,13 @@ _ACTION_STYLES: Dict[str, Dict[str, str]] = {
     'undo':   {'color': '#B05E00', 'label': 'Annul.'},
     'piece':  {'color': '#0E7A64', 'label': 'Pièce'},
     'system': {'color': '#6B7778', 'label': 'Système'},
+    # Fiche écrite sur le site (création, mise à jour) : bleu 1001pieces
+    'prestashop': {'color': '#3A6FC0', 'label': 'PrestaShop'},
 }
+
+# Ligne de l'entrée PrestaShop qui confirme l'export (src/ui/agora_fiche.py) :
+# affichée aux couleurs du logo everyparts (« every » sapin, « parts » vert clair)
+LIGNE_CSV_EVERYPARTS = "Fichier CSV everyparts généré"
 
 # Largeur commune des badges, pour que les titres restent alignés malgré des
 # libellés de longueurs différentes (« Pièce » / « Système »).
@@ -308,6 +314,46 @@ def _entree_depuis_base(row: tuple) -> Optional[Dict[str, Any]]:
     }
 
 
+def _taille_png(chemin: str) -> Optional[Tuple[int, int]]:
+    """(largeur, hauteur) lues dans l'en-tête d'un PNG, ou None."""
+    try:
+        with open(chemin, 'rb') as fichier:
+            entete = fichier.read(24)
+        if entete[:8] != b'\x89PNG\r\n\x1a\n':
+            return None
+        return int.from_bytes(entete[16:20], 'big'), int.from_bytes(entete[20:24], 'big')
+    except OSError:
+        return None
+
+
+def _bouton_lien_html(genre: Optional[str], href: str, texte: str) -> str:
+    """Cellule « bouton » d'un lien de l'historique : fond de la plateforme, logo (ou
+    icône qtawesome) blanc et texte blanc, tout dans le lien (cliquable). "" si le genre
+    n'a pas de bouton : le lien reste une ligne « ==> » ordinaire. `href` et `texte`
+    arrivent déjà échappés. Qt ignore les coins arrondis : cellule pleine, marges
+    intérieures par cellpadding."""
+    from .style_manager import StyleManager, logo_path, icon_png_path
+    if not genre or genre not in StyleManager.BOUTONS_LIEN_HISTORIQUE:
+        return ''
+    fond, image = StyleManager.BOUTONS_LIEN_HISTORIQUE[genre]
+    img = ''
+    if image.startswith('fa5'):
+        chemin = icon_png_path(image, '#ffffff', 11)
+        if chemin:
+            img = f'<img src="{chemin}" width="11" height="11" style="vertical-align: middle;">&nbsp;'
+    else:
+        chemin = logo_path(image)
+        taille = _taille_png(chemin) if chemin else None
+        if taille:
+            img = (f'<img src="{chemin}" width="{taille[0]}" height="{taille[1]}"'
+                   f' style="vertical-align: middle;">&nbsp;&nbsp;')
+    texte = texte.replace(' ', '&nbsp;')
+    return (f'<td bgcolor="{fond}" style="padding: 3px 7px; white-space: nowrap;">'
+            f'<a href="{href}" style="color: #ffffff; text-decoration: none;'
+            f' font-family: \'Helvetica Neue\', Arial, sans-serif; font-size: 11px; font-weight: bold;">'
+            f'{img}{texte}</a></td>')
+
+
 def _inserer_entree(entries: List[Dict[str, Any]], entry: Dict[str, Any]) -> None:
     """Insérer une entrée en tête de liste, ou la regrouper avec la précédente.
 
@@ -415,7 +461,8 @@ class UserInteractionService:
 
     def add_to_history(self, message: str, duration_ms: Optional[int] = None,
                        lien: Optional[Tuple[str, str]] = None,
-                       liens: Optional[List[Tuple[str, str]]] = None) -> None:
+                       liens: Optional[List[Tuple[str, ...]]] = None,
+                       type_action: Optional[str] = None) -> None:
         """
         Ajouter un message à l'historique.
         API identique à v1 — les appelants n'ont pas à changer.
@@ -428,6 +475,10 @@ class UserInteractionService:
                   redémarrage, l'entrée reste mais sans le lien.
             liens: plusieurs lignes d'action (href, texte), affichées après `lien`
                   (ex. fiche PrestaShop : back-office et boutique). Non persistées.
+                  Un 3e élément (genre connu de StyleManager.BOUTONS_LIEN_HISTORIQUE)
+                  en fait un bouton coloré, sur une ligne sous l'entrée.
+            type_action: type d'entrée imposé (ex. 'prestashop'), au lieu de celui
+                  déduit des mots du message.
 
         Logique d'agrégation :
         - Si le nouveau message est un edit mono-champ avec le même (field, new_value)
@@ -436,6 +487,8 @@ class UserInteractionService:
         """
         now = datetime.now()
         entry = _parse_entry(message, now)
+        if type_action in _ACTION_STYLES:
+            entry['action_type'] = type_action
         if duration_ms is not None:
             entry['duration_ms'] = duration_ms
         if lien is not None:
@@ -644,6 +697,14 @@ class UserInteractionService:
                         f'<span class="detail" style="color:{Config.Colors.WARNING_TEXT};{gras}">'
                         f'{indent}{safe}</span></td>'
                     )
+                elif line == LIGNE_CSV_EVERYPARTS:
+                    from .style_manager import StyleManager
+                    sapin = StyleManager.COULEURS_EXPORT_CSV[0]
+                    cellule = (
+                        f'<td><span class="detail" style="color:{sapin};">Fichier CSV '
+                        f'<b>every</b><b style="color:{StyleManager.COULEUR_EVERYPARTS_CLAIR};">parts</b>'
+                        f' généré</span></td>'
+                    )
                 else:
                     cellule = f'<td><span class="detail">{indent}{safe}</span></td>'
                 details_html += (
@@ -652,15 +713,33 @@ class UserInteractionService:
                     f'{cellule}</tr>\n'
                 )
 
-            # Ligne d'action cliquable (ex. « Compléter le libellé »)
-            for href, texte in ([entry['lien']] if entry.get('lien') else []) + list(entry.get('liens') or []):
+            # Liens : ligne d'action cliquable (ex. « Compléter le libellé »), ou bouton
+            # coloré si le lien a un genre connu (fiche du site)
+            boutons = []
+            for lien in ([entry['lien']] if entry.get('lien') else []) + list(entry.get('liens') or []):
+                href, texte = lien[0], lien[1]
+                genre = lien[2] if len(lien) > 2 else None
                 safe_href = href.replace('&', '&amp;').replace('"', '&quot;')
                 safe_texte = texte.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
+                bouton = _bouton_lien_html(genre, safe_href, safe_texte)
+                if bouton:
+                    boutons.append(bouton)
+                    continue
                 details_html += (
                     f'<tr><td bgcolor="{color}" width="3"></td>'
                     f'<td width="6"></td>'
                     f'<td><span class="detail">&nbsp;&nbsp;==&gt; </span>'
                     f'<a href="{safe_href}">{safe_texte}</a></td></tr>\n'
+                )
+
+            # Boutons côte à côte, sur une ligne sous les détails de l'entrée
+            if boutons:
+                details_html += (
+                    f'<tr><td bgcolor="{color}" width="3"></td>'
+                    f'<td width="6"></td>'
+                    f'<td><table cellpadding="0" cellspacing="4" style="margin-left: -4px;"><tr>'
+                    + ''.join(boutons)
+                    + '</tr></table></td></tr>\n'
                 )
 
             # Assemblage : table avec barre colorée en TD gauche

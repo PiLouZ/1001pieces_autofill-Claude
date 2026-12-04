@@ -45,8 +45,14 @@ class TestCopieListeBlanche:
     def test_src_sans_cache_ni_fichier_systeme(self, exp, tmp_path):
         exp._copy_source(tmp_path)
         fichiers = [p for p in (tmp_path / 'src').rglob('*') if p.is_file()]
-        assert fichiers and all(p.suffix == '.py' for p in fichiers)
+        assert fichiers and all(p.suffix in ('.py', '.png') for p in fichiers)
         assert not any('__pycache__' in p.parts for p in fichiers)
+
+    def test_logos_des_plateformes_copies(self, exp, tmp_path):
+        """Logos des boutons (src/ui/logos/) : sans eux, boutons et historique sans logo."""
+        exp._copy_source(tmp_path)
+        attendus = {p.name for p in (RACINE / 'src' / 'ui' / 'logos').glob('*.png')}
+        assert attendus and {p.name for p in (tmp_path / 'src' / 'ui' / 'logos').glob('*.png')} == attendus
 
     def test_tout_le_code_est_copie(self, exp, tmp_path):
         """Aucun module de src/ oublié (sinon l'application ne démarre pas)."""

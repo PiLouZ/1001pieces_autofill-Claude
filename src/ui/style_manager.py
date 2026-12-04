@@ -85,6 +85,14 @@ def icon_png_path(icon_name: str, color: str, size: int = 11) -> str:
     return path
 
 
+def logo_path(nom: str) -> str:
+    """Chemin du logo d'une plateforme (src/ui/logos/logo_<nom>.png, '1001pieces' ou
+    'everyparts') ; "" s'il manque. Qt prend seul la version « @2x » sur écran Retina,
+    pour une QIcon comme pour un `<img>` de texte riche."""
+    chemin = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'logos', f'logo_{nom}.png')
+    return chemin if os.path.isfile(chemin) else ""
+
+
 def inline_icon_html(icon_name: str, color: str, size: int = 11) -> str:
     """Icône qtawesome insérable dans le texte riche d'un QLabel (`<img>`).
 
@@ -300,11 +308,23 @@ class StyleManager:
 
     # ── Boutons d'export de la barre (CSV, Méta, HTML, Titre, Fiche) ──────────
     # Couleurs (fond, survol[, appui]) des boutons à fond plein.
-    COULEURS_EXPORT_CSV = ("#134c4d", "#11403f")
+    # Couleurs des plateformes, relevées sur leurs logos (src/ui/logos/) :
+    # everyparts = vert sapin du logo (hexagone vert clair en icône),
+    # 1001pieces = bleu du « 1001 », assombri pour le texte blanc (survol : marine de « pièces »).
+    COULEURS_EXPORT_CSV = ("#054c4b", "#043b3a")           # everyparts
+    COULEURS_1001PIECES = ("#3a6fc0", "#09376e")
+    COULEUR_EVERYPARTS_CLAIR = "#01be83"                   # « parts » du logo
+    COULEUR_BACK_OFFICE = "#34495e"                         # gris-bleu neutre (pas de logo PrestaShop)
+    # Boutons des liens de l'historique, par genre de lien (3e élément du tuple) :
+    # (fond, logo de src/ui/logos/ ou icône qtawesome « fa5s.… » en blanc)
+    BOUTONS_LIEN_HISTORIQUE = {
+        'back_office': (COULEUR_BACK_OFFICE, 'fa5s.cog'),
+        'site_1001pieces': (COULEURS_1001PIECES[0], '1001pieces'),
+    }
     COULEURS_META_TITLE = ("#fd7e14", "#e5711f")
     COULEURS_META_DESC = ("#ffc107", "#e5a801")
     COULEURS_TITRE = ("#6f42c1", "#5e37a6", "#512f8f")    # violet
-    COULEURS_FICHE_SITE = ("#1f3a93", "#1a3180")           # bleu marine : Fiche PrestaShop et Cogilog
+    COULEURS_FICHE_SITE = COULEURS_1001PIECES               # bouton « Fiche 1001pieces »
     COULEURS_FICHE = ("#0b5ed7", "#0a53be", "#094ba8")    # bleu
 
     # ── Fenêtre « Fiche PrestaShop et Cogilog » ───────────────────────────────

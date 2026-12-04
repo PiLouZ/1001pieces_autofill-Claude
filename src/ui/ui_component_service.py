@@ -21,11 +21,15 @@ from ..utils.qt_imports import (
     QTimer,
     QObject,
     QEvent,
-    QCursor
+    QCursor,
+    QIcon,
+    QPixmap,
+    QPainter,
+    QSize
 )
 
 from ..core.constants import ExportFormat
-from .style_manager import StyleManager
+from .style_manager import StyleManager, logo_path
 from .menu_gabarits import MenuGabarits
 
 class FlecheGabarits(QObject):
@@ -118,6 +122,38 @@ class FlecheGabarits(QObject):
         return super().eventFilter(objet, evenement)
 
 
+def _poser_logo(bouton, nom: str) -> bool:
+    """Logo de la plateforme (src/ui/logos/) à gauche du texte du bouton, à sa taille
+    réelle, suivi d'un petit écart (Qt colle l'icône au texte). Versions 1× et « @2x »
+    (Retina) chargées toutes deux. False si le logo manque."""
+    chemin = logo_path(nom)
+    if not chemin:
+        return False
+    icone, taille = QIcon(), None
+    for fichier, echelle in ((chemin, 1), (chemin.replace('.png', '@2x.png'), 2)):
+        image = QPixmap(fichier)
+        if image.isNull():
+            continue
+        image.setDevicePixelRatio(1)   # « @2x » se charge déjà en ×2 : copie pixel pour pixel
+        avec_marge = QPixmap(image.width() + _ECART_LOGO * echelle, image.height())
+        avec_marge.fill(Qt.transparent)
+        peintre = QPainter(avec_marge)
+        peintre.drawPixmap(0, 0, image)
+        peintre.end()
+        avec_marge.setDevicePixelRatio(echelle)
+        icone.addPixmap(avec_marge)
+        if echelle == 1:
+            taille = QSize(avec_marge.width(), avec_marge.height())
+    if taille is None:
+        return False
+    bouton.setIcon(icone)
+    bouton.setIconSize(taille)
+    return True
+
+
+_ECART_LOGO = 6   # px entre le logo et le texte du bouton
+
+
 class UIComponentService:
     """
     Service spécialisé pour la création et gestion des composants UI
@@ -150,6 +186,7 @@ class UIComponentService:
         self.main_window.export_csv_btn.setEnabled(False)
         self.main_window.export_csv_btn.setStyleSheet(
             StyleManager.bouton_export_plein(*StyleManager.COULEURS_EXPORT_CSV))
+        _poser_logo(self.main_window.export_csv_btn, 'everyparts')
         
         # Bouton HTML Marques
         self.main_window.export_html_brands_btn = QPushButton("HTML Marques")
@@ -223,13 +260,13 @@ class UIComponentService:
 
         # Méta Title, Méta Desc (Exporter CSV existe déjà)
         self._creer_boutons_seo()
-
-        # Fiche PrestaShop et Cogilog : raccourci du menu Données (src/ui/agora_fiche.py),
-        # actif comme Titre après une recherche par pièce
-        self.main_window.fiche_site_btn = QPushButton(
-            qta.icon('fa5s.store', color='white'), "Fiche PrestaShop et Cogilog")
+        # « Fiche 1001pieces » : ouvre la fenêtre Fiche PrestaShop et Cogilog (menu Données,
+        # src/ui/agora_fiche.py), active comme Titre après une recherche par pièce
+        self.main_window.fiche_site_btn = QPushButton("Fiche 1001pieces")
         self.main_window.fiche_site_btn.setStyleSheet(
             StyleManager.bouton_export_plein(*StyleManager.COULEURS_FICHE_SITE))
+        if not _poser_logo(self.main_window.fiche_site_btn, '1001pieces'):
+            self.main_window.fiche_site_btn.setIcon(qta.icon('fa5s.store', color='white'))
         self.main_window.fiche_site_btn.setToolTip(
             "Fiche de la pièce recherchée : créer sur PrestaShop et/ou ajouter aux fichiers\n"
             "d'import du jour (menu Données → Fiche PrestaShop et Cogilog)")
@@ -238,7 +275,7 @@ class UIComponentService:
         self.main_window.fiche_site_btn.setEnabled(False)
 
         # Grille de 6 colonnes égales :
-        # ligne 1 : Fiche PrestaShop et Cogilog (deux tiers) | Exporter CSV (un tiers) ;
+        # ligne 1 : Fiche 1001pieces (deux tiers) | Exporter CSV (un tiers) ;
         # ligne 2 : « Autres exports » repliable, contenant
         # ligne 3 : Méta Title | Méta Desc ; ligne 4 : Titre | Fiche complète ;
         # ligne 5 : HTML Marques | HTML Détails.
