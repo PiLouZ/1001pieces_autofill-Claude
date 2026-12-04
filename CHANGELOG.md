@@ -4,6 +4,30 @@ Toutes les modifications notables de ce projet seront documentées dans ce fichi
 
 ---
 
+## [3.112.0] - 2026-12-04 (PR #198, #199)
+
+Boutons aux couleurs des plateformes ; vraie barre de menus et barre d'outils allégée.
+
+### Boutons aux couleurs des plateformes (PR #198)
+- « Fiche PrestaShop et Cogilog » devient « Fiche 1001pieces » (bleu, logo 1001pieces) ;
+  « Exporter CSV » prend le vert everyparts et son logo.
+- Historique : la création ou la mise à jour d'une fiche donne une entrée « PrestaShop »
+  courte (code, n° de produit, libellé, « Fichier CSV everyparts généré ») suivie des
+  boutons « Back-office » et « Voir sur 1001pieces » à la place des liens.
+- Logos dans `src/ui/logos/` (copiés par l'export de l'application).
+
+### Barre de menus et barre d'outils (PR #199)
+- Vraie barre de menus (en haut de l'écran sur Mac) : Fichier, Édition, Affichage,
+  Données, Site, Outils, Aide ; aucune entrée ne disparaît.
+- Barre d'outils : Annuler, Rétablir, Sauvegarder, Importer et Agora (logo, Cmd+Maj+A)
+  côte à côte, Pièces, Guide.
+- Autocomplétion et Suggérer Type/Marque fusionnés en « Compléter » (Cmd+Maj+C), un seul
+  compte rendu ; « Compléter » et « N doublons · Nettoyer » à droite, visibles seulement
+  s'ils ont quelque chose à faire.
+- Icônes et logos nets sur écran Retina (`AA_UseHighDpiPixmaps`).
+- Sélecteur « Importer » dessiné par Qt : le natif macOS restait invisible (double écran)
+  en bloquant la fenêtre ; ouverture dans le dernier dossier d'import.
+
 ## [3.111.1] - 2026-12-03 (PR #196)
 
 Réf. associée du code produit à sa place ; plus de remplacement entre jumelles.
