@@ -840,7 +840,7 @@ class FicheSiteDialog(QDialog):
         # liens_fiche donne le back-office (s'il est connu) puis la boutique : boutique d'abord ici
         liens = [f"<a href=\"{html.escape(url, quote=True)}\" style=\"color: inherit;\">"
                  f"{'back-office' if 'AdminProducts' in url else 'voir sur le site'}</a>"
-                 for url, _ in reversed(liens_fiche(url_site, produit.id, self._dossier_admin))]
+                 for url, *_ in reversed(liens_fiche(url_site, produit.id, self._dossier_admin))]
         return f"{texte} — {' · '.join(liens)}"
 
     # Valeurs du choix de la fiche (données des entrées de choix_cible, sinon l'id du produit)
@@ -998,8 +998,7 @@ class FicheSiteDialog(QDialog):
         self.dialogue_envoi = MiseAJourFicheDialog(
             self, self.site, ident, f, r.id_categorie(f.categorie),
             apres=lambda resume: self._apres_ecriture(
-                f, ident, f"Fiche mise à jour sur PrestaShop ({self.site.client.environnement}) : "
-                          f"{f.code}, produit n° {ident}\n==> {resume}"))
+                f, ident, f"{f.code} mise à jour{self._suffixe_env()} · produit n° {ident}\n{f.nom}\n{resume}"))
         self.dialogue_envoi.show()
 
     def creer(self):
@@ -1078,15 +1077,19 @@ class FicheSiteDialog(QDialog):
                        + (f", sans cover : {erreur_cover}." if erreur_cover else " avec la cover par défaut."))
         # Sans cover : pas bloquant, signalé dans l'historique (à ajouter dans le back-office)
         self._apres_ecriture(f, id_produit,
-                             f"Fiche créée sur PrestaShop ({env}) : {f.code} ({f.reference}), "
-                             f"produit n° {id_produit}\n==> {f.nom}"
-                             + (f"\n==> [!] Sans cover ({erreur_cover}) : à ajouter dans le back-office"
+                             f"{f.code} créée{self._suffixe_env()} · produit n° {id_produit}\n{f.nom}"
+                             + (f"\n[!] Sans cover ({erreur_cover}) : à ajouter dans le back-office"
                                 if erreur_cover else ""))
+
+    def _suffixe_env(self) -> str:
+        """« en dev » dans l'historique quand le site visé n'est pas la production."""
+        env = getattr(getattr(self.site, 'client', None), 'environnement', '') or ''
+        return '' if env in ('', 'production') else f" en {env}"
 
     # --- Après l'écriture sur le site : export CSV, historique, fermeture --------------------
     def _apres_ecriture(self, f: FicheSite, id_produit: int, texte_historique: str):
-        """Historique (liens back-office et boutique), puis « Exporter CSV » avec le code
-        de la fiche en première colonne. Tout va bien : les fenêtres se ferment et
+        """« Exporter CSV » avec le code de la fiche en première colonne, puis l'historique
+        (boutons back-office et boutique, ligne « CSV généré »). Tout va bien : les fenêtres se ferment et
         ramènent à la principale ; sinon la fiche reste ouverte avec la raison."""
         from src.utils.prestashop.client import lire_dossier_admin
         from src.utils.prestashop.site import liens_fiche
@@ -1096,15 +1099,19 @@ class FicheSiteDialog(QDialog):
             app_logger.warning(f"[Site] dossier du back-office illisible : {e}")
             admin = ''
         liens = liens_fiche(self.site.client.url, id_produit, admin)
-        historique = getattr(self.main_window, 'user_interaction_service', None)
-        if historique is not None:
-            historique.add_to_history(texte_historique, liens=liens)
         export = getattr(self.main_window, 'export_manager', None)
         try:
             exporte = bool(export and export.exporter_csv_fiche(self.recherche, f.code, id_produit))
         except Exception as e:
             app_logger.error(f"[Site] export CSV de {f.code} en échec : {e}", exc_info=True)
             exporte = False
+        # Après l'export : la carte de la fiche (boutons back-office / site) passe au-dessus
+        # de l'entrée « Export CSV », et dit si le fichier everyparts a été généré
+        historique = getattr(self.main_window, 'user_interaction_service', None)
+        if historique is not None:
+            from .user_interaction_service import LIGNE_CSV_EVERYPARTS
+            historique.add_to_history(texte_historique + (f"\n{LIGNE_CSV_EVERYPARTS}" if exporte else ""),
+                                      liens=liens, type_action='prestashop')
         if not exporte:
             self._signaler(f"Fiche {f.code} écrite sur le site (produit n° {id_produit}), mais « Exporter CSV » "
                            f"n'a rien produit pour la recherche « {self.recherche} » (voir l'historique). "

@@ -101,11 +101,11 @@ def _nom_normalise(nom: str) -> str:
 def _copy_source(dest: Path, progress_callback=None) -> int:
     """Copie le strict nécessaire (liste blanche) vers dest/.
 
-    src/ : uniquement les .py (ni __pycache__, ni .DS_Store). Retourne le
-    nombre de fichiers copiés.
+    src/ : les .py et les images (logos des plateformes, src/ui/logos/), ni
+    __pycache__, ni .DS_Store. Retourne le nombre de fichiers copiés.
     """
     fichiers = [ROOT / rel for rel in FICHIERS_EXPORTES]
-    fichiers += sorted(p for p in (ROOT / 'src').rglob('*.py')
+    fichiers += sorted(p for motif in ('*.py', '*.png') for p in (ROOT / 'src').rglob(motif)
                        if '__pycache__' not in p.parts)
     count = 0
     for src_file in fichiers:

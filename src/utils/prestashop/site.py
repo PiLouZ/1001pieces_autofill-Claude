@@ -361,18 +361,19 @@ def xml_produit(fiche, id_categorie: int, id_fabricant: Optional[int],
             '<product>' + ''.join(lignes) + f'<associations>{assoc}</associations></product></prestashop>')
 
 
-def liens_fiche(url_site: str, id_produit: int, dossier_admin: str = '') -> List[Tuple[str, str]]:
-    """Liens (adresse, texte) pour contrôler la fiche : back-office (si PS_ADMIN est
+def liens_fiche(url_site: str, id_produit: int, dossier_admin: str = '') -> List[Tuple[str, str, str]]:
+    """Liens (adresse, texte, genre) pour contrôler la fiche : back-office (si PS_ADMIN est
     renseigné ; adresse « legacy », redirigée par toutes les versions de PrestaShop)
     puis boutique (redirigée vers l'adresse réécrite ; fiche désactivée = visible
-    seulement connecté au back-office)."""
+    seulement connecté au back-office). Le genre ('back_office', 'site_1001pieces')
+    donne au lien de l'historique son bouton (couleur, logo : StyleManager)."""
     base = url_site.rstrip('/')
     liens = []
     if dossier_admin:
         liens.append((f"{base}/{dossier_admin}/index.php?controller=AdminProducts"
-                      f"&id_product={int(id_produit)}&updateproduct", "Ouvrir la fiche dans le back-office"))
+                      f"&id_product={int(id_produit)}&updateproduct", "Back-office", 'back_office'))
     liens.append((f"{base}/index.php?controller=product&id_product={int(id_produit)}",
-                  "Ouvrir la fiche sur le site"))
+                  "Voir sur 1001pieces", 'site_1001pieces'))
     return liens
 
 
