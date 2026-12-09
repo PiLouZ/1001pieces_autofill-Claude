@@ -14,31 +14,35 @@ from .appellations_appareils import Appellation, MASCULIN
 class SEOGenerator:
     """Générateur de métadonnées SEO pour pièces détachées électroménager"""
     
-    # Pool unique de méta descriptions (25 templates — angles variés)
+    # Pool unique de méta descriptions (25 templates, angles variés).
+    # {description} porte toujours « votre »/« vos » : aucun gabarit n'en ajoute un
+    # second (« Réparez votre aspirateur … avec votre moteur », 15 % des fiches
+    # avant l'audit 2026-12-09). Réécrire un gabarit sur place ne change pas celui
+    # qu'utilise chaque fiche (l'ordre se tire par position, voir _ordre_deterministe).
     META_DESCRIPTION_TEMPLATES = [
         # Achat direct
-        "Commandez {description} {reference} pour {type_appareil} {fabricants} chez votre spécialiste pièces détachées",
+        "Commandez {description} {reference} pour {type_appareil} {fabricants} chez un spécialiste des pièces détachées",
         "Achetez {description} {reference} pour {type_appareil} {fabricants}, livraison à domicile ou retrait en magasin",
         "Trouvez {description} {reference} pour {type_appareil} {fabricants} chez un expert de la réparation électroménager",
         "Découvrez {description} {reference} pour {type_appareil} {fabricants} chez le spécialiste de la pièce détachée",
         # Réparation
-        "Réparez votre {type_appareil} {fabricants} avec {description} {reference}, commandez en ligne, livraison rapide",
-        "Retrouvez {description} {reference} pour {type_appareil} {fabricants} et réparez votre appareil vous-même",
+        "{type_appareil_cap} {fabricants} à réparer ? Commandez {description} {reference}, livraison rapide",
+        "Retrouvez {description} {reference} pour {type_appareil} {fabricants} et réparez l'appareil vous-même",
         "Redonnez vie à {un_type_appareil} {fabricants} avec {description} {reference}, commande en ligne, expédition rapide",
         # Expédition / qualité (aucune donnée de stock : jamais « en stock » ni « disponible »)
         "{description_cap} {reference} pour {type_appareil} {fabricants}, d'origine ou de qualité équivalente, expédition rapide",
-        "{description_cap} {reference} pour {type_appareil} {fabricants}, commandez chez votre spécialiste électroménager",
+        "{description_cap} {reference} pour {type_appareil} {fabricants}, commandez chez un spécialiste électroménager",
         "{description_cap} {reference}, pièce détachée pour {type_appareil} {fabricants}, expédition rapide",
         # Question / besoin
         "En panne ? {description_cap} {reference} pour {type_appareil} {fabricants}, livraison ou retrait en magasin",
-        "Besoin de {description} {reference} pour {type_appareil} {fabricants} ? Trouvez cette pièce chez votre spécialiste",
-        "Votre {type_appareil} {fabricants} en panne ? Commandez {description} {reference} : la bonne pièce, livrée rapidement",
-        "Panne sur votre {type_appareil} {fabricants} ? Commandez {description} {reference}, expédition rapide",
+        "Besoin de {description} {reference} pour {type_appareil} {fabricants} ? Trouvez cette pièce chez un spécialiste",
+        "{type_appareil_cap} {fabricants} en panne ? Commandez {description} {reference} : la bonne pièce, livrée rapidement",
+        "Panne de {type_appareil} {fabricants} ? Commandez {description} {reference}, expédition rapide",
         # Réparer plutôt que remplacer
-        "Évitez le remplacement : commandez {description} {reference} pour {type_appareil} {fabricants} chez votre spécialiste",
-        "Réparer plutôt que jeter : {description} {reference} pour {type_appareil} {fabricants} chez votre expert pièces détachées",
+        "Évitez le remplacement : commandez {description} {reference} pour {type_appareil} {fabricants} chez un spécialiste",
+        "Réparer plutôt que jeter : {description} {reference} pour {type_appareil} {fabricants} chez un expert en pièces détachées",
         # DIY
-        "{description_cap} {reference} pour {type_appareil} {fabricants}, commandez la pièce, réparez votre appareil",
+        "{description_cap} {reference} pour {type_appareil} {fabricants}, commandez la pièce et réparez vous-même",
         "Faites-le vous-même : {description} {reference} pour {type_appareil} {fabricants}, la réparation à portée de main",
         # Qualité pièce : d'origine OU équivalente, jamais « d'origine » seul (pas de donnée par pièce),
         # jamais « OEM » (jargon), pas de mention de garantie
@@ -654,6 +658,7 @@ class SEOGenerator:
             description_cap=self._adjust_first_char(description_with_article, upper=True),
             reference=reference,
             type_appareil=type_appareil,
+            type_appareil_cap=self._adjust_first_char(type_appareil, upper=True),
             un_type_appareil=Appellation(type_appareil, 'f' if feminin else MASCULIN,
                                          True).avec_article_indefini(),
             fabricants=fabricants_str,
@@ -751,6 +756,7 @@ class SEOGenerator:
             description_cap=description_cap,
             reference=reference,
             type_appareil=type_appareil,
+            type_appareil_cap=self._adjust_first_char(type_appareil, upper=True),
             un_type_appareil=Appellation(type_appareil, 'f' if feminin else MASCULIN,
                                          True).avec_article_indefini(),
             fabricants="",
@@ -820,25 +826,39 @@ class SEOGenerator:
             description = description.rsplit(" ", 1)[0].rstrip(" —–-,:;")
         return description
 
+    # Mots qui commencent le libellé au pluriel sans en être un : finir par -s/-x
+    # ne suffit pas (« votre bras de lavage », « votre corps de chauffe »). « clips »
+    # reste pluriel (« vos clips de fixation »).
+    SINGULIERS_EN_S_X = frozenset({
+        "avis", "bras", "châssis", "chassis", "choix", "circlips", "corps", "dessous",
+        "dessus", "ens", "ens.", "flux", "gaz", "gros", "index", "jus", "mors", "os",
+        "pas", "poids", "prix", "puits", "relais", "tamis", "tapis", "vis",
+    })
+    # Premiers mots qui annoncent un pluriel
+    DETERMINANTS_PLURIELS = frozenset({"des", "les", "deux", "trois", "quatre", "cinq", "six"})
+
     def _get_article(self, description: str) -> str:
         """
-        Détermine l'article possessif (votre/vos) selon la description.
-        Détecte le pluriel via des signaux explicites uniquement — évite les faux positifs
-        sur les mots singuliers finissant par 's' ou 'x' (sonde, soupape, flux, corps…).
+        Article possessif (votre/vos) accordé au PREMIER mot du libellé, le nom de
+        la pièce : « vos charbons moteur », « votre lot de 2 filtres », « votre
+        évaporateur à plaques ». Pluriel si ce mot est un déterminant pluriel
+        (« des », « deux »…), un nombre de 2 à 99 (« 2 filtres », mais « 1/2 cuve »)
+        ou finit par -s/-x sans être un singulier connu (SINGULIERS_EN_S_X).
+        Avant l'audit 2026-12-09, un mot pluriel n'importe où dans le libellé
+        suffisait (« vos lot de 2 filtres »), et « charbons », « balais »,
+        « supports » restaient au singulier.
         """
-        if not description:
+        mots = description.lower().split() if description else []
+        if not mots:
             return 'votre'
-        desc_lower = description.lower()
-        first_word = desc_lower.split()[0]
-
-        is_plural = (
-            desc_lower.startswith('des ') or              # article indéfini pluriel explicite
-            first_word[0].isdigit() or                    # "3 joints", "2 filtres"
-            any(w in desc_lower for w in [                # mots spécifiquement pluriels
-                'pompes', 'joints', 'filtres', 'pièces',
-                'écrous', 'roulements', 'ressorts', 'brosses',
-                'clips', 'courroies', 'lames', 'plaques',
-            ])
-        )
-
-        return 'vos' if is_plural else 'votre'
+        premier = mots[0].strip(",;:()")
+        if not premier:
+            return 'votre'
+        if premier in self.DETERMINANTS_PLURIELS:
+            return 'vos'
+        if premier.isdigit():
+            return 'vos' if 1 < int(premier) < 100 else 'votre'
+        if (len(premier) > 2 and premier[-1] in "sx"
+                and premier not in self.SINGULIERS_EN_S_X):
+            return 'vos'
+        return 'votre'
