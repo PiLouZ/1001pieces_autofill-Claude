@@ -195,10 +195,14 @@ class SEOGenerator:
     }
 
     # Limites de l'affichage Google sur ordinateur (décision client : régler sur
-    # l'ordinateur ; sur mobile, seule la fin — l'argument commercial — est coupée).
-    # Google coupe à la largeur en pixels (≈ 580 px / 920 px) : une marge de 5 et
-    # 10 px absorbe les écarts de rendu. Le plafond en caractères reste un garde-fou.
-    TITLE_MAX_PX = 575
+    # l'ordinateur ; sur mobile, seule la fin, l'argument commercial, est coupée).
+    # Google coupe à la largeur en pixels (cadre d'environ 600 px pour le title,
+    # 920 px pour la description) : une marge de 10 px absorbe les écarts de rendu.
+    # Le thème du site n'ajoute aucun suffixe au <title> quand la méta title est
+    # saisie (vérifié en ligne le 2026-12-09). Title à 590 px plutôt que 575
+    # (décision client, 2026-12-09) : sur 600 fiches, 45 regagnent une marque.
+    # Le plafond en caractères reste un garde-fou.
+    TITLE_MAX_PX = 590
     TITLE_MAX_CARACTERES = 65
     DESCRIPTION_MAX_PX = 910
     DESCRIPTION_MAX_CARACTERES = 155

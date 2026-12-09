@@ -48,7 +48,7 @@ def test_title_marque_en_plusieurs_mots_compte_pour_une(gen, monkeypatch):
 
 
 def test_title_garde_pour_quand_il_tient(gen, monkeypatch):
-    """La limite est la largeur affichée (575 px), plus 60 caractères : ce title
+    """La limite est la largeur affichée (590 px), plus 60 caractères : ce title
     de 62 caractères tient en 569 px et garde « pour »."""
     complet = "46001221 Joint de hublot pour lave-linge Candy, Hoover, Otsein"
     assert len(complet) == 62 and largeur_px(complet, 20) <= SEOGenerator.TITLE_MAX_PX
