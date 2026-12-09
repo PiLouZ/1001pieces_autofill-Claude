@@ -204,6 +204,26 @@ def test_jumelle_du_code_remplacee_par_sa_principale_reste_au_code(tmp_path):
     assert refs['lignes_equivalentes'] == [] and refs['equivalentes'] == []
 
 
+def test_jumelles_equivalentes_des_anciennes_refs_principale_d_abord(tmp_path):
+    """Cas C00912509 (Beko) : les anciennes références sont les réf. 1888… ; leurs
+    jumelles C00… ne sont que des équivalentes. Dans « Remplace », chaque paire
+    s'écrit la principale C00… d'abord, puis sa jumelle 1888…"""
+    from tests.unit.test_fiche_export_site import _fiche_service
+    b = Construite(tmp_path)
+    db = b.db
+    for ancienne in ('1888150100', '1888130100', '1888130300'):
+        db.add_supersession(ancienne, 'C00912509')
+    for i, (p, a) in enumerate((('C00912509', '1888130200'), ('C00909415', '1888130300'),
+                                ('C00912671', '1888150100'), ('C00919348', '1888130100'))):
+        db.definir_references_associees([(p, a)], f'2026-12-09T10:3{i}:00', {a: 'Beko'})
+    refs = _fiche_service(db).references_fiche('C00912509')
+    assert refs['code_produit'] == ['C00912509', '1888130200']
+    remplace = refs['remplace']
+    assert sorted(zip(remplace[::2], remplace[1::2])) == [
+        ('C00909415', '1888130300'), ('C00912671', '1888150100'), ('C00919348', '1888130100')]
+    assert refs['lignes_equivalentes'] == [] and refs['equivalentes'] == []
+
+
 def _remplacements(db):
     return sorted(db.conn.execute("SELECT ref_old, ref_new FROM piece_supersessions").fetchall())
 
