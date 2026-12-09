@@ -1,5 +1,8 @@
 """Différences mot à mot de la fenêtre d'envoi vers PrestaShop (src/utils/diff_mots.py)."""
 
+import re
+import time
+
 from src.utils.diff_mots import cote_a_cote, en_ligne, jetons
 
 A, R = "AJ", "RE"          # styles factices : on repère les mots marqués
@@ -56,3 +59,57 @@ def test_ponctuation_detachee_des_mots():
 def test_textes_trop_differents_ancien_puis_nouveau():
     h = en_ligne("Achetez votre joint", "Joint de hublot d'origine pour lave-linge", A, R)
     assert h.startswith('<span style="RE">Achetez</span>') and ' → Joint de hublot' in h
+
+
+# --- Longues descriptions (liste des appareils compatibles) --------------------------------
+# Fiche n° 16917 du site : ~1 700 lignes « <div>modèle - modèle</div> », 14 000 jetons très
+# répétitifs ; la comparaison mot à mot directe figeait l'outil un quart d'heure.
+
+
+def _longue_description(lignes=1700):
+    entete = ('<div class="class_perso1">Résistance circulaire pour four</div>\n'
+              '<div class="class_perso6">Puissance : 2100 W</div>\n<div>\xa0</div>\n')
+    return entete + ''.join(f"<div>3HB{500 + i}XF/01 - 3HB{500 + i}XF</div>\n" for i in range(lignes))
+
+
+def _sans_marques(texte):
+    return re.sub(r'<span style="(?:AJ|RE)">(.*?)</span>', r'\1', texte, flags=re.S)
+
+
+def _chrono(avant, apres):
+    debut = time.perf_counter()
+    resultat = cote_a_cote(avant, apres, A, R, rendu_html=True)
+    return resultat, time.perf_counter() - debut
+
+
+def test_longue_description_lignes_retirees_et_mot_change():
+    d = _longue_description()
+    apres = re.sub(r'(<div>3HB[^\n]*\n){30}', '', d, count=1).replace('Puissance', 'Puissance max')
+    (g, dr), duree = _chrono(d, apres)
+    assert duree < 2
+    assert dr.count('"AJ"') == 1 and '<span style="AJ">max</span>' in dr
+    assert g.count('"RE"') == 30 * 5                 # 30 lignes de 5 mots/signes barrées
+    assert (_sans_marques(g), _sans_marques(dr)) == (d, apres)
+
+
+def test_longue_description_balisage_change_partout():
+    d = _longue_description()
+    apres = d.replace('<div>', '<li>').replace('</div>', '</li>')
+    (g, dr), duree = _chrono(d, apres)
+    assert duree < 2
+    assert '"AJ"' not in dr and '"RE"' not in g      # aucun mot changé : rien de marqué
+
+
+def test_longue_description_sur_une_seule_ligne():
+    d = _longue_description().replace('\n', '')
+    apres = d.replace('Puissance', 'Puissance max')
+    (g, dr), duree = _chrono(d, apres)
+    assert duree < 2
+    assert '"RE"' not in g and dr.count('"AJ"') == 1
+
+
+def test_longue_description_sans_rapport_reste_rapide():
+    d = _longue_description()
+    (g, dr), duree = _chrono(d, d[::-1])
+    assert duree < 2
+    assert (_sans_marques(g), _sans_marques(dr)) == (d, d[::-1])
