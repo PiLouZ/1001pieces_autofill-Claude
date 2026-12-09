@@ -107,6 +107,9 @@ def _mesurer(base: str, n: int, graine: int) -> list:
             'description_raccourcie': desc['info']['truncated'],
             'gabarit': desc['info']['template_used'],
             'complements': desc['info'].get('complements', []),
+            'description_marques': desc['info'].get('fabricants_used', ''),
+            'description_refs_liees': (len(desc['info'].get('anciennes_refs') or [])
+                                       + len(desc['info'].get('equivalentes') or [])),
         })
     return mesures
 
@@ -135,6 +138,11 @@ def _rapport(mesures: list) -> None:
     print(f"             complétées : {sum(bool(m['complements']) for m in mesures)}")
 
 
+def _nb_marques_citees(marques: str) -> int:
+    """Marques d'une liste rédigée « A, B et C » (0 si vide)."""
+    return len([m for m in marques.replace(" et ", ", ").split(", ") if m.strip()])
+
+
 def _comparer(mesures: list, chemin_avant: str) -> None:
     with open(chemin_avant, encoding='utf-8') as f:
         avant = {m['reference']: m for m in json.load(f)}
@@ -148,6 +156,15 @@ def _comparer(mesures: list, chemin_avant: str) -> None:
     autres = [m for m in descs
               if not m['description'].startswith(avant[m['reference']]['description'])]
     print(f"  dont changées ailleurs qu'à la fin : {len(autres)}")
+    # Marques et réfs liées citées : une réécriture ne doit pas en faire perdre
+    # (champs absents des JSON enregistrés avant leur ajout : comparaison sautée)
+    for champ, compter in (('description_marques', _nb_marques_citees),
+                           ('description_refs_liees', int)):
+        paires = [(compter(avant[m['reference']][champ]), compter(m[champ]))
+                  for m in communes if champ in avant[m['reference']] and champ in m]
+        if paires:
+            print(f"  {champ} : {sum(a > b for a, b in paires)} en moins, "
+                  f"{sum(a < b for a, b in paires)} en plus")
     for m in (autres or descs)[:10]:
         a = avant[m['reference']]
         print(f"\n  {m['reference']}\n    avant {a['description_px']:>3} px : {a['description']}"
