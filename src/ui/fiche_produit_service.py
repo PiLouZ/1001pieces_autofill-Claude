@@ -260,6 +260,11 @@ class FicheProduitService:
             # Sans position mémorisée de la fiche du site, l'ordre d'une paire de
             # « Remplace » est libre : la principale passe devant sa jumelle
             libres = {r for r in remplace if r not in rangs}
+            # Jumelle d'une ancienne référence inscrite seulement comme équivalente
+            # (C00912671, jumelle de 1888150100) : elle rejoint « Remplace » sans
+            # position mémorisée, l'ordre de la paire y est donc libre aussi
+            libres |= {j for p, a in paires for r, j in ((p, a), (a, p))
+                       if r in libres and j not in remplace}
             remplace, *lignes = self.jumelles_a_la_suite([remplace, *lignes], paires, libres)
             lignes = [l for l in lignes if l]
             dans_remplace = set(remplace)
