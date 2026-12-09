@@ -167,10 +167,12 @@ def test_description_ne_coupe_jamais_une_marque(gen):
 
 def test_description_sans_marque_sans_double_espace(gen, monkeypatch):
     monkeypatch.setattr(gen, "_choose_description_template",
-                        lambda *a: "Lave-linge {fabricants} : {description} {reference} — Chronopost")
+                        lambda *a: "Lave-linge {fabricants} : {description} {reference}, Chronopost")
     texte = gen.generate_meta_description(reference="R1", description="Joint", type_appareil="Lave-linge",
                                           fabricants=[])['description']
-    assert texte == "Lave-linge : votre joint R1 — Chronopost"
+    # Description courte : un complément peut suivre (remplissage, audit 2026-12-09)
+    assert texte.startswith("Lave-linge : votre joint R1, Chronopost")
+    assert "  " not in texte
 
 
 # ── Compatibilité chiffrée ──
@@ -194,7 +196,8 @@ def test_description_compatibilite_chiffree(gen, monkeypatch):
         texte = gen.generate_meta_description(reference="46001221", description="Joint de hublot",
                                               type_appareil="Lave-linge", fabricants=["Candy", "Hoover"],
                                               n_modeles=1254)['description']
-        assert texte.endswith("compatible avec plus de 1 200 modèles"), texte
+        # Un complément peut suivre (remplissage des descriptions courtes)
+        assert "compatible avec plus de 1 200 modèles" in texte, texte
         assert "Candy et Hoover" in texte
 
 
