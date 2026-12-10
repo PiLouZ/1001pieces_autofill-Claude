@@ -410,9 +410,9 @@ class SEOService:
         primary_reference, piece_description = piece
         search_terms = self._references_canoniques(search_terms)
 
-        # Analyser les données du tableau pour extraire les informations des appareils
-        if self.main_window.table.rowCount() == 0:
-            return None
+        # Pièce sans appareil associé (tableau vide) : génération quand même, avec le
+        # type par défaut et « multi-marques », ou ceux des équivalentes
+        # (_completer_avec_equivalentes). Seuls l'existence et le libellé comptent.
 
         # Extraire TOUS les fabricants et types depuis la base de données pour TOUTES les pièces,
         # prédécesseurs compris (ils héritent de leur couverture fabricants/types)
@@ -649,9 +649,7 @@ class SEOService:
             return None
         specific_reference, piece_description = piece
 
-        # Analyser les données du tableau pour extraire les informations des appareils
-        if self.main_window.table.rowCount() == 0:
-            return None
+        # Pièce sans appareil associé : génération quand même (cf. _get_current_search_data)
 
         # Extraire TOUS les fabricants et types depuis la base de données pour cette pièce,
         # prédécesseurs compris (ils héritent de leur couverture fabricants/types)

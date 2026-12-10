@@ -63,14 +63,9 @@ class FicheProduitService:
         donnees, ref_obsolete = preparees
         reference = donnees['reference']
 
-        appareils = self.main_window.export_manager.donnees_tableau()
-        if not appareils:
-            raison = "Aucun appareil affiché dans le tableau"
-            if interactif:
-                seo._signaler_refus("fiche", reference, raison)
-            else:
-                seo.raison_refus = raison
-            return None
+        # Pièce sans appareil associé : fiche quand même (titre, « Remplace »,
+        # équivalentes), sans liens de marques ni liste d'appareils
+        appareils = self.main_window.export_manager.donnees_tableau() or []
 
         refs = self.references_fiche(reference)
         return {'donnees': donnees, 'ref_obsolete': ref_obsolete, 'reference': reference,
