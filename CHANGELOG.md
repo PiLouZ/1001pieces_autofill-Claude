@@ -4,6 +4,48 @@ Toutes les modifications notables de ce projet seront documentées dans ce fichi
 
 ---
 
+## [3.113.0] - 2026-12-10 (PR #201, #202, #203, #204, #205, #206)
+
+Métas SEO mieux remplies et mieux rédigées ; fiche d'une pièce sans appareil ; fenêtre
+PrestaShop sans blocage sur les longues descriptions.
+
+### Méta descriptions mieux remplies, sans tiret long (PR #201)
+- Une méta description plus étroite que 800 px reçoit à la fin 1 ou 2 arguments vrais
+  (retrait en magasin, retour sous 21 jours, Chronopost J+1, commande avant 15h, pièce
+  d'origine ou équivalente, nombre de modèles compatibles), jamais un argument déjà
+  présent ; même résultat pour une référence donnée.
+- Plus de tiret long « — » dans les gabarits (virgule, deux-points ou point).
+- Banc `scripts/mesurer_metas_seo.py` (`--sortie`, `--comparer`). Sur 600 fiches : plus
+  aucune description sous 750 px (146 avant).
+
+### Comparaison des longues descriptions sans blocage (PR #202)
+- Fenêtre « Envoyer sur PrestaShop » : la comparaison se fait ligne par ligne puis mot à
+  mot dans les seules lignes modifiées (`src/utils/diff_mots.py`), avec filets de taille.
+  La fiche 16917 (63 586 caractères) figeait l'outil plusieurs minutes ; ouverture
+  immédiate, même surlignage.
+
+### Méta descriptions mieux rédigées (PR #203)
+- Plus de « votre … votre » : 10 gabarits réécrits (« {Type} {marques} à réparer ?
+  Commandez … », « chez un spécialiste »…), nouveau champ `{type_appareil_cap}` ; chaque
+  référence garde son gabarit.
+- Article accordé au premier mot du libellé (« vos charbons », « votre bras de lavage »).
+
+### Méta titles jusqu'à 590 px (PR #204)
+- `SEOGenerator.TITLE_MAX_PX` : 575 → 590 (le site n'ajoute rien derrière la méta
+  title). Sur 600 fiches : 107 titles allongés, 45 regagnent une marque, aucun ne perd.
+
+### Fiche complète : la principale d'abord pour les jumelles des anciennes réf. (PR #205)
+- « Remplace les références » : quand les jumelles C00… des anciennes références ne sont
+  enregistrées que comme équivalentes, la principale passe devant sa jumelle
+  (C00912671 1888150100 C00919348 1888130100…).
+
+### Fiche d'une pièce sans appareil (PR #206)
+- Une pièce en base sans appareil associé n'est plus refusée par Titre, Fiche complète,
+  Méta Title, Méta Desc et Fiche 1001pieces (« Aucune recherche active », « Aucun appareil
+  affiché dans le tableau »). Type par défaut et « multi-marques », ou ceux des
+  équivalentes ; libellé toujours obligatoire. La fiche complète n'a alors ni liens de
+  marques ni liste d'appareils.
+
 ## [3.112.0] - 2026-12-04 (PR #198, #199)
 
 Boutons aux couleurs des plateformes ; vraie barre de menus et barre d'outils allégée.
