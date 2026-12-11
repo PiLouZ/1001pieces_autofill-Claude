@@ -35,7 +35,7 @@ class ToolbarService:
     def setup_toolbar(self):
         """Barre de menus (en haut de l'écran sur macOS) et barre d'outils allégée (M3).
 
-        Barre d'outils : Annuler, Rétablir, Sauvegarder | Importer, Agora | Pièces, Guide,
+        Barre d'outils : Annuler, Rétablir | Importer, Agora | Pièces, Guide,
         puis tout à droite « Compléter » et « Nettoyer les doublons », visibles seulement
         quand ils ont quelque chose à faire. Tout le reste est dans les menus Fichier,
         Édition, Affichage, Données, Site, Outils et Aide (_setup_menubar)."""
@@ -54,12 +54,13 @@ class ToolbarService:
         mw.undo_action.triggered.connect(mw._undo)
         mw.redo_action = QAction(qta.icon('fa5s.redo', color='#555555'), "Rétablir", mw)
         mw.redo_action.setShortcut(QKeySequence.Redo)
-        mw.redo_action.setToolTip("Rétablir l'action annulée (Cmd+Y)")
+        mw.redo_action.setToolTip("Rétablir l'action annulée (Cmd+Maj+Z ou Cmd+Y)")
         mw.redo_action.triggered.connect(mw._redo)
 
         self.save_action = QAction(qta.icon('fa5s.save', color='#555555'), "Sauvegarder", mw)
         self.save_action.setShortcut(QKeySequence.Save)
-        self.save_action.setToolTip("Sauvegarder toutes les modifications (Cmd+S)")
+        self.save_action.setToolTip("Enregistrer tout de suite ce qui serait encore en attente (Cmd+S) ; "
+                                    "chaque modification est déjà enregistrée aussitôt")
         self.save_action.triggered.connect(getattr(mw, '_manual_save', lambda: None))
 
         # Imports : un fichier (comme un dépôt sur le tableau) et Agora, côte à côte
@@ -104,7 +105,9 @@ class ToolbarService:
         self.clean_duplicates_action.triggered.connect(mw._clean_data)
 
         # ── Barre d'outils ─────────────────────────────────────────────────────
-        for action in (mw.undo_action, mw.redo_action, self.save_action):
+        # « Sauvegarder » reste dans le menu Fichier (Cmd+S) mais quitte la barre :
+        # chaque modification est déjà enregistrée aussitôt (EventDrivenSaveService)
+        for action in (mw.undo_action, mw.redo_action):
             toolbar.addAction(action)
             toolbar.widgetForAction(action).setToolButtonStyle(Qt.ToolButtonIconOnly)
         self._add_toolbar_separator(toolbar)

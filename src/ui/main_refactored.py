@@ -383,11 +383,29 @@ class MainWindow(QMainWindow):
         main_splitter.addWidget(left_widget)
         main_splitter.addWidget(right_widget)
         main_splitter.setSizes([800, 400])
-        
+        self._memoriser_separateur(main_splitter, "ui/separateur_tableau_panneau")
+
         # Layout principal
         main_layout = QVBoxLayout(central_widget)
         main_layout.addWidget(main_splitter)
-    
+
+    def _memoriser_separateur(self, splitter, cle: str) -> None:
+        """Position d'un séparateur reprise au lancement et retenue à chaque déplacement.
+
+        Retenue au déplacement, pas à la fermeture : sur macOS, Cmd+Q ne passe pas
+        toujours par closeEvent. Valeur illisible (autre version de Qt) → tailles par défaut."""
+        settings = getattr(self, 'settings', None)
+        if settings is None:
+            return
+        etat = settings.value(cle)
+        if etat:
+            try:
+                splitter.restoreState(etat)
+            except TypeError:
+                app_logger.debug(f"Position du séparateur {cle} illisible, tailles par défaut")
+        splitter.splitterMoved.connect(
+            lambda *_: settings.setValue(cle, splitter.saveState()))
+
     def _setup_service_events(self):
         """Phase 4+5: Configuration des événements des services"""
         # Événements d'export
@@ -532,17 +550,17 @@ class MainWindow(QMainWindow):
 
         refresh_btn = QPushButton()
         refresh_btn.setIcon(qta.icon('fa5s.sync-alt', color='#6c757d'))
-        refresh_btn.setIconSize(QSize(11, 11))
+        refresh_btn.setIconSize(QSize(13, 13))
         refresh_btn.setToolTip("Rafraîchir la liste des pièces")
-        refresh_btn.setStyleSheet(StyleManager.PANEL_ICON_BUTTON)
+        refresh_btn.setStyleSheet(StyleManager.PANEL_ICON_BUTTON_CONFORT)
         refresh_btn.clicked.connect(lambda: self.pieces_panel_service.update_pieces_panel())
         header_layout.addWidget(refresh_btn)
 
         add_toggle_btn = QPushButton()
         add_toggle_btn.setIcon(qta.icon('fa5s.plus', color='#6c757d'))
-        add_toggle_btn.setIconSize(QSize(11, 11))
+        add_toggle_btn.setIconSize(QSize(13, 13))
         add_toggle_btn.setToolTip("Ajouter une pièce")
-        add_toggle_btn.setStyleSheet(StyleManager.PANEL_ICON_BUTTON)
+        add_toggle_btn.setStyleSheet(StyleManager.PANEL_ICON_BUTTON_CONFORT)
         header_layout.addWidget(add_toggle_btn)
 
         top_layout.addWidget(header_widget)
@@ -590,11 +608,10 @@ class MainWindow(QMainWindow):
 
         history_open_btn = QPushButton()
         history_open_btn.setIcon(qta.icon('fa5s.external-link-alt', color='#999'))
-        history_open_btn.setIconSize(QSize(10, 10))
-        history_open_btn.setFixedSize(18, 18)
+        history_open_btn.setIconSize(QSize(12, 12))
         history_open_btn.setToolTip("Ouvrir l'historique persistant")
         history_open_btn.setFlat(True)
-        history_open_btn.setStyleSheet(StyleManager.FLAT_TRANSPARENT_BUTTON)
+        history_open_btn.setStyleSheet(StyleManager.PANEL_ICON_BUTTON_CONFORT)
         history_open_btn.clicked.connect(self._open_history_view)
         history_header_layout.addWidget(history_open_btn, 0, Qt.AlignVCenter)
 
@@ -643,6 +660,7 @@ class MainWindow(QMainWindow):
         
         # Permettre au widget historique de grandir plus facilement
         pieces_splitter.setStretchFactor(1, 1)  # Historique peut grandir
+        self._memoriser_separateur(pieces_splitter, "ui/separateur_pieces_historique")
         
         layout.addWidget(pieces_splitter)
 
@@ -766,17 +784,17 @@ class MainWindow(QMainWindow):
         self.statusbar.insertWidget(3, self.revue_nomenclature.creer_groupe_barre_etat())
         self.revue_nomenclature.rafraichir()
         
-        self.save_indicator = StatusLabel('fa5s.save', Config.get_message('save_success'), color='green',
-                                          icone_seule=True)
+        # Indicateur de sauvegarde : « Sauvegarde… » puis « Sauvegardé » en clair à chaque
+        # écriture, effacé 2 s après (EventDrivenSaveService) ; au repos, l'icône seule
+        self.save_indicator = StatusLabel('fa5s.save', "", color='green')
+        self.save_indicator.setToolTip("Chaque modification est enregistrée aussitôt")
         self.statusbar.addPermanentWidget(self.save_indicator)
 
         # Connecter l'indicateur au service de sauvegarde événementielle (créé avant la statusbar)
         if hasattr(self, 'event_driven_save_service') and self.event_driven_save_service:
             self.event_driven_save_service.save_indicator = self.save_indicator
 
-        self.connection_indicator = StatusLabel('fa5s.circle', Config.get_message('connected'), color='green',
-                                                icone_seule=True)
-        self.statusbar.addPermanentWidget(self.connection_indicator)
+        # Plus de pastille « Connecté » : toujours verte (base locale, jamais mise à jour)
 
         # Version en clair, en gris : une information, pas un état (v3.97.3)
         self.version_label = QLabel(f"v{Config.VERSION}")
