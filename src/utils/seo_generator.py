@@ -8,7 +8,8 @@ import re
 import zlib
 from typing import List, Dict, Tuple, Optional
 from .error_handler import handle_seo_generation_errors
-from .largeur_texte import largeur_px, TAILLE_TITLE_PX, TAILLE_DESCRIPTION_PX
+from .largeur_texte import largeur_px, largeurs_px, TAILLE_TITLE_PX, TAILLE_DESCRIPTION_PX
+from . import decoupe_libelle
 from .appellations_appareils import Appellation, MASCULIN
 
 class SEOGenerator:
@@ -187,6 +188,16 @@ class SEOGenerator:
     # mots-clés et repousse les arguments commerciaux hors de l'affichage Google.
     MAX_MARQUES = 3
 
+    # Valeur des éléments du title hors libellé, à comparer à celles des blocs du
+    # libellé (decoupe_libelle : complément 10, position 6, mot 5, caractéristique
+    # ou 1ᵉʳ code 4, mot faible 2, accessoire 1,2, bruit 0,5). Audit SEO + SEA du
+    # 2026-12-11 : le type d'appareil ne part qu'en dernier recours (décision
+    # client), la marque 2 passe après les mots du libellé mais avant les mots
+    # faibles, la marque 3 avant les accessoires, « pour » juste avant le bruit.
+    # La marque 1 est toujours gardée.
+    VALEURS_TITLE = {'type': 12.0, 'pour': 1.0, 'marques': [0.0, 3.0, 1.5]}
+    MAX_BLOCS_TITLE = 12
+
     # Noms de marque raccourcis dans les métas (décision client) ; la base garde le
     # nom complet. « Arthur-Martin-Electrolux » (24 car.) réduisait le title de la
     # carte 973914527609015 à « Carte lave-linge Arthur-Martin-Electrolux ».
@@ -276,12 +287,16 @@ class SEOGenerator:
         Générer un méta title : référence (courante) en tête, puis libellé,
         type d'appareil et jusqu'à 3 marques, via un gabarit tiré de META_TITLE_TEMPLATES.
 
-        S'il dépasse TITLE_MAX_PX ou max_length caractères, on essaie dans l'ordre,
-        jusqu'à ce que ça tienne :
-        retirer « pour », retirer des marques (3 → 2 → 1), raccourcir le libellé mot
-        entier par mot entier (le type d'appareil est gardé : décision client), puis
-        retirer le type. Jamais d'abréviation, jamais de mot ni de marque coupés ;
-        au moins une marque tant qu'il y en a une.
+        Le libellé est découpé en blocs valorisés (decoupe_libelle) ; les sigles
+        internes (« SAV N317 », « HYB. ») ne sont jamais repris. S'il dépasse
+        TITLE_MAX_PX ou max_length caractères, on garde l'assemblage qui tient et
+        vaut le plus (VALEURS_TITLE) : cotes et codes secondaires partent avant les
+        marques, le mot qui distingue la pièce (« de régénération ») après elles,
+        et une marque revient si la place le permet. Le type d'appareil ne part
+        qu'en dernier recours (décision client). Un « de » peut être retiré
+        (« Electrovanne régénération ») pour garder plus du libellé, jamais pour
+        une marque. Jamais d'abréviation, jamais de mot ni de marque coupés ; au
+        moins une marque tant qu'il y en a une.
 
         Le gabarit est fixe pour une référence donnée (voir _ordre_deterministe) ;
         `variante` > 0 passe aux formulations suivantes (Maj+clic dans l'interface).
@@ -297,8 +312,11 @@ class SEOGenerator:
 
         template = self._choose_title_template(reference_clean, variante)
 
+        libelle_complet = self._nettoyer_libelle(" ".join(
+            b.texte for b in decoupe_libelle.decouper(description_clean) if b.valeur > 0))
+
         def _rediger(type_rendu):
-            complet = self._rendre_title(template, reference_clean, description_clean,
+            complet = self._rendre_title(template, reference_clean, libelle_complet,
                                          type_rendu, marques)
             court, retenues = self._raccourcir_title(
                 template, reference_clean, description_clean, type_rendu, marques, max_length)
@@ -390,37 +408,165 @@ class SEOGenerator:
     def _raccourcir_title(self, template: str, reference: str, description: str,
                           type_appareil: str, marques: List[str],
                           max_length: int) -> Tuple[str, List[str]]:
-        """Première version du title qui tient (voir generate_meta_title)."""
-        sans_pour = template.replace(" pour ", " ")
-        gabarits = [template] if sans_pour == template else [template, sans_pour]
-        paliers = [marques[:n] for n in range(len(marques), 0, -1)] or [[]]
+        """
+        Title qui tient et vaut le plus (voir generate_meta_title) ; s'il y en a
+        plusieurs, le plus large. Rien ne tient même réduit à « réf. tête type
+        marque » : on retire des mots à la fin, en dernier recours.
+        """
+        avec_pour = " pour " in template
+        blocs = decoupe_libelle.decouper(description)
+        # Le type d'appareil n'est retiré que si rien ne tient avec lui (décision
+        # client) : il passe avant tout le libellé sauf le premier mot
+        for exiger_type in (True, False):
+            if not exiger_type and not type_appareil:
+                break
+            sans = self._meilleur_title(reference, blocs, type_appareil, marques, avec_pour,
+                                        max_length, False, exiger_type)
+            avec = self._meilleur_title(reference, blocs, type_appareil, marques, avec_pour,
+                                        max_length, True, exiger_type)
+            # Retirer « de » n'est permis que pour garder plus de sens dans le
+            # libellé, jamais pour une marque, « pour » ou un code (décision client
+            # 2026-12-11)
+            if avec is not None and (sans is None or avec[1] > sans[1]):
+                sans = avec
+            if sans is not None:
+                return sans[0], sans[2]
 
-        # 1-2. « pour », puis le nombre de marques
-        for marques_n in paliers:
-            for gabarit in gabarits:
-                title = self._rendre_title(gabarit, reference, description, type_appareil, marques_n)
-                if self._tient_title(title, max_length):
-                    return title, marques_n
-
-        # 3. Libellé raccourci mot entier par mot entier, type et 1 marque gardés
-        marques_1 = paliers[-1]
-        for libelle in self._libelles_raccourcis(description):
-            title = self._rendre_title(sans_pour, reference, libelle, type_appareil, marques_1)
-            if self._tient_title(title, max_length):
-                return title, marques_1
-
-        # 4. Sans le type d'appareil
-        sans_type = sans_pour.replace("{type_appareil}", "")
-        for libelle in [description] + self._libelles_raccourcis(description):
-            title = self._rendre_title(sans_type, reference, libelle, type_appareil, marques_1)
-            if self._tient_title(title, max_length):
-                return title, marques_1
-
-        # 5. Dernier recours : retirer des mots entiers à la fin (marque trop longue)
-        coupe = self._rendre_title(sans_type, reference, "", type_appareil, marques_1)
+        # Dernier recours : retirer des mots entiers à la fin (marque trop longue)
+        marques_1 = marques[:1]
+        tete = blocs[0].texte if blocs else ""
+        coupe = " ".join(" ".join([reference, tete, ", ".join(marques_1)]).split())
         while not self._tient_title(coupe, max_length) and " " in coupe:
             coupe = coupe.rsplit(" ", 1)[0].rstrip(",")
         return coupe, [m for m in marques_1 if m in coupe]
+
+    def _meilleur_title(self, reference: str, blocs: list, type_appareil: str,
+                        marques: List[str], avec_pour: bool, max_length: int,
+                        contracter: bool, exiger_type: bool = False):
+        """
+        Parmi tous les assemblages « réf. libellé [pour] [type] marques » (blocs du
+        libellé gardés ou non, 1 à 3 marques, avec ou sans « pour » et le type), le
+        meilleur qui tient : valeur la plus haute, puis le moins de « de » retirés,
+        puis le plus large. Renvoie (title, sens gardé dans le libellé, marques)
+        ou None. « pour » n'est jamais répété (« Guide pour panier pour … »).
+        Les largeurs s'additionnent (largeurs_px) : aucun texte n'est recomposé
+        avant le choix.
+        """
+        espace = largeurs_px(" ", TAILLE_TITLE_PX)
+
+        def mesure(texte):
+            f, h = largeurs_px(texte, TAILLE_TITLE_PX)
+            return f, h, len(texte)
+
+        def ajoute(m, morceau):
+            # morceau précédé d'une espace
+            if morceau is None:
+                return m
+            return (m[0] + espace[0] + morceau[0], m[1] + espace[1] + morceau[1],
+                    m[2] + 1 + morceau[2])
+
+        libelles = self._assemblages_libelle(blocs, contracter)
+        ref = mesure(reference)
+        m_pour = mesure("pour")
+        m_type = mesure(type_appareil) if type_appareil else None
+        paliers = list(range(len(marques), 0, -1)) or [0]
+        m_marques = {n: (mesure(", ".join(marques[:n])) if n else None) for n in paliers}
+        v = self.VALEURS_TITLE
+
+        options = []
+        for garde_type in ([True] if exiger_type else [True, False] if m_type else [False]):
+            if garde_type and not m_type:
+                continue
+            for garde_pour in ([True, False] if (avec_pour and garde_type) else [False]):
+                for n in paliers:
+                    bonus = (v['type'] * garde_type + v['pour'] * garde_pour
+                             + sum(v['marques'][1:n]))
+                    options.append((bonus, garde_type, garde_pour, n))
+
+        meilleur = None
+        for parts, valeur_lib, nb_contr, m_lib, sens, a_pour in libelles:
+            base = ajoute(ref, m_lib)
+            for bonus, garde_type, garde_pour, n in options:
+                if garde_pour and a_pour:
+                    continue
+                cle = (valeur_lib + bonus, -nb_contr)
+                if meilleur is not None and cle < meilleur[0][:2]:
+                    continue
+                m = base
+                if garde_pour:
+                    m = ajoute(m, m_pour)
+                if garde_type:
+                    m = ajoute(m, m_type)
+                m = ajoute(m, m_marques[n])
+                if m[2] > max_length or max(m[0], m[1]) > self.TITLE_MAX_PX:
+                    continue
+                cle = cle + (max(m[0], m[1]),)
+                if meilleur is None or cle > meilleur[0]:
+                    meilleur = (cle, parts, sens, garde_type, garde_pour, n)
+        if meilleur is None:
+            return None
+        _, parts, sens, garde_type, garde_pour, n = meilleur
+        morceaux = [reference, " ".join(parts), "pour" if garde_pour else "",
+                    type_appareil if garde_type else "", ", ".join(marques[:n])]
+        title = " ".join(" ".join(morceaux).split())
+        return title, sens, marques[:n]
+
+    def _assemblages_libelle(self, blocs: list, contracter: bool) -> list:
+        """
+        Versions possibles du libellé : chaque bloc gardé (en entier ou, si
+        `contracter`, sans son « de »), ou retiré ; un bloc n'est gardé que si son
+        parent l'est, la tête toujours, un sigle jamais. Chaque version :
+        (textes, valeur, nb de « de » retirés, (largeur fract., hintée, car.),
+        valeur des blocs de sens, contient « pour »).
+        """
+        if not blocs:
+            return [([], 0.0, 0, (0.0, 0, 0), 0.0, False)]
+        # Garde-fou : 2ⁿ versions. Les libellés réels ont au plus une vingtaine de
+        # versions ; au-delà de MAX_BLOCS_TITLE blocs, les derniers sont écartés
+        # (ils ne tiendraient pas dans le title de toute façon)
+        blocs = blocs[:self.MAX_BLOCS_TITLE]
+        versions = []
+        etats = [None] * len(blocs)   # texte gardé, ou None
+
+        def parcourir(i, valeur, nb_contr):
+            if i == len(blocs):
+                parts = [t for t in etats if t is not None]
+                texte = self._nettoyer_libelle(" ".join(parts))
+                f, h = largeurs_px(texte, TAILLE_TITLE_PX)
+                sens = sum(b.valeur for b, t in zip(blocs, etats)
+                           if t is not None and decoupe_libelle.SENS <= b.valeur < float("inf"))
+                a_pour = "pour" in texte.lower().split()
+                versions.append(([texte], valeur, nb_contr, (f, h, len(texte)), sens, a_pour))
+                return
+            bloc = blocs[i]
+            parent_garde = bloc.parent is None or etats[bloc.parent] is not None
+            if bloc.valeur == float("inf"):
+                etats[i] = bloc.texte
+                parcourir(i + 1, valeur, nb_contr)
+                return
+            if parent_garde and bloc.valeur > 0:
+                etats[i] = bloc.texte
+                parcourir(i + 1, valeur + bloc.valeur, nb_contr)
+                if contracter and bloc.contracte:
+                    etats[i] = bloc.contracte
+                    parcourir(i + 1, valeur + bloc.valeur, nb_contr + 1)
+            etats[i] = None
+            parcourir(i + 1, valeur, nb_contr)
+
+        parcourir(0, 0.0, 0)
+        return versions
+
+    def _nettoyer_libelle(self, texte: str) -> str:
+        """Pas de fin sur un mot de liaison ni une ponctuation, pas de parenthèse
+        ouverte (« Tuyau, » quand « chambre » est retiré)."""
+        mots = texte.split()
+        while len(mots) > 1 and (mots[-1].lower().strip(",;:") in self.MOTS_DE_LIAISON
+                                 or mots[-1].lower().endswith(("'", "’"))):
+            mots = mots[:-1]
+        texte = " ".join(mots).rstrip(",;: ")
+        if texte.count("(") > texte.count(")"):
+            texte = texte[:texte.rindex("(")].rstrip(" ,;:-")
+        return texte
 
     def _tient_title(self, title: str, max_length: int) -> bool:
         return (len(title) <= max_length
@@ -429,26 +575,6 @@ class SEOGenerator:
     def _tient_description(self, texte: str, max_length: int) -> bool:
         return (len(texte) <= max_length
                 and largeur_px(texte, TAILLE_DESCRIPTION_PX) <= self.DESCRIPTION_MAX_PX)
-
-    def _libelles_raccourcis(self, libelle: str) -> List[str]:
-        """
-        Versions du libellé de plus en plus courtes, en retirant un mot entier à la
-        fois. Aucune ne se termine sur un mot de liaison ni ne laisse de parenthèse
-        ouverte ; le premier mot est toujours gardé.
-        """
-        mots = libelle.split()
-        versions = []
-        for n in range(len(mots) - 1, 0, -1):
-            garde = mots[:n]
-            while len(garde) > 1 and (garde[-1].lower() in self.MOTS_DE_LIAISON
-                                      or garde[-1].lower().endswith(("'", "’"))):
-                garde = garde[:-1]
-            texte = " ".join(garde).rstrip(",;:-")
-            if texte.count("(") > texte.count(")"):
-                texte = texte[:texte.rindex("(")].rstrip(" ,;:-")
-            if texte and texte not in versions:
-                versions.append(texte)
-        return versions
 
     @handle_seo_generation_errors()
     def generate_meta_description(self, reference: str, description: str, type_appareil: str,

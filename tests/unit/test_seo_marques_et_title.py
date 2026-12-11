@@ -75,27 +75,31 @@ def test_title_retire_les_marques_en_partant_de_la_fin(gen, monkeypatch):
 
 def test_title_raccourcit_le_libelle_et_garde_le_type(gen, monkeypatch):
     """Décision client : le type d'appareil est gardé, le libellé perd des mots
-    entiers — et ne se termine pas sur un mot de liaison (« ou »)."""
+    entiers, et ne se termine pas sur un mot de liaison (« ou »). Depuis l'audit
+    du 2026-12-11, la place libérée par le libellé rend la 2ᵉ marque (avant :
+    « … réfrigérateur Siemens », 72 px laissés vides)."""
     r = _title(gen, monkeypatch, AVEC_POUR, "Façade tiroir congélation intermédiaire ou supérieur",
                "Réfrigérateur", ["Siemens", "Bosch"], "11043719")
-    assert r['title'] == "11043719 Façade tiroir congélation réfrigérateur Siemens"
+    assert r['title'] == "11043719 Façade tiroir congélation réfrigérateur Siemens, Bosch"
 
 
-def test_libelle_raccourci_ne_finit_pas_sur_un_mot_de_liaison(gen):
-    assert gen._libelles_raccourcis("Façade tiroir congélation intermédiaire ou supérieur") == [
-        "Façade tiroir congélation intermédiaire",
-        "Façade tiroir congélation",
-        "Façade tiroir",
-        "Façade",
-    ]
-    assert gen._libelles_raccourcis("Jeu d'injecteurs gaz") == ["Jeu d'injecteurs", "Jeu"]
-    assert gen._libelles_raccourcis("Kit de fixation + vis") == ["Kit de fixation", "Kit"]
+@pytest.mark.parametrize("libelle", [
+    "Façade tiroir congélation intermédiaire ou supérieur", "Jeu d'injecteurs gaz",
+    "Kit de fixation + vis", "Tuyau, chambre de compression", "Joint de bride series 5R/5T",
+])
+def test_libelle_raccourci_ne_finit_pas_sur_un_mot_de_liaison(gen, libelle):
+    from src.utils import decoupe_libelle
+    for textes, *_ in gen._assemblages_libelle(decoupe_libelle.decouper(libelle), True):
+        dernier = textes[0].split()[-1]
+        assert dernier.lower() not in gen.MOTS_DE_LIAISON | {"series", "ou"}, textes
+        assert not textes[0].endswith((",", "+", "'"))
 
 
 def test_title_ne_laisse_pas_de_parenthese_ouverte(gen, monkeypatch):
     r = _title(gen, monkeypatch, SANS_POUR, "Résistance chauffante (E1=700W / E2=1800W) double",
                "Sèche-linge", ["Bosch"], "00640673")
-    assert r['title'] == "00640673 Résistance chauffante sèche-linge Bosch"
+    # La parenthèse part en un seul bloc, « double » reste (avant : coupé avec elle)
+    assert r['title'] == "00640673 Résistance chauffante double sèche-linge Bosch"
 
 
 @pytest.mark.parametrize("gabarit", SEOGenerator.META_TITLE_TEMPLATES)
