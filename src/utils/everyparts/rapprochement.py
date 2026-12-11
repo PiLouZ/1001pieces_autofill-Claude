@@ -84,7 +84,8 @@ def rapprocher_ligne(base: BaseEveryParts, ligne: Sequence) -> Tuple[str, Option
         return ABSENT, None
     cle_com = cle_texte(commercial)
     memes = [m for m in candidats
-             if not cle_com or cle_texte(nom_commercial(m['nom'], m['reference'])) == cle_com]
+             if not cle_com or cle_com in (cle_texte(m.get('commercial')),
+                                           cle_texte(nom_commercial(m['nom'], m['reference'])))]
     if memes:
         return LIE, memes[0]['id']           # trié : actif d'abord, puis n° le plus ancien
     return A_VALIDER, None

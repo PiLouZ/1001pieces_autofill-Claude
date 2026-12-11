@@ -218,3 +218,103 @@ def test_synchro_forcee_puis_envoi_et_erreur(base):
     assert res.erreurs and res.envoyees == 0
     assert base.remettre_en_file(30001) == 1
     assert base.retirer(30001) == 1
+
+
+# --- Référentiel lu dans l'API ------------------------------------------------------------------
+from src.utils.everyparts.referentiel import (MARGE, QuotaInsuffisant, charger_complet,
+                                              lignes_modeles, mettre_a_jour)
+
+
+def _modele(ps_id, ref, com, type_id=4, cons=3, actif=1, supprime=None):
+    return {'ps_id': ps_id, 'type_id': type_id, 'manufacturer_id': cons, 'reference': ref,
+            'commercial_reference': com, 'name': f"{ref} {com}", 'active': actif, 'deleted_at': supprime}
+
+
+class FauxClientModeles:
+    """Liste des modèles de l'API, dans l'ordre de création (n° non triés)."""
+
+    def __init__(self, modeles, base=None, panne_a=None):
+        self.liste, self.base, self.panne_a = modeles, base, panne_a
+        self.pages, self.noms = [], 0
+
+    def _compter(self, route):
+        if self.base is not None:
+            self.base.noter_appel('GET', route)
+
+    def modeles(self, offset, limit):
+        self._compter('modeles')
+        if self.panne_a is not None and offset >= self.panne_a:
+            raise ErreurEveryParts("EveryParts 500 : coupure", 500)
+        self.pages.append((offset, limit))
+        return self.liste[offset:offset + limit], len(self.liste)
+
+    def types(self):
+        self._compter('types'); self.noms += 1
+        return {4: 'Lave-linge', 5: 'Réfrigérateur'}
+
+    def constructeurs(self):
+        self._compter('manufacturers'); self.noms += 1
+        return {3: 'Whirlpool', 76: 'Beko'}
+
+
+def test_lignes_modeles_nom_commercial_et_supprimes():
+    lignes = lignes_modeles([_modele(1, 'A1', 'X'), _modele(2, 'B', '', supprime='2026-01-01')],
+                            {4: 'Lave-linge'}, {3: 'Whirlpool'})
+    assert lignes == [(1, 4, 'Lave-linge', 3, 'Whirlpool', 'A1', 'A1 X', 1, 'X')]
+
+
+def test_chargement_complet_par_pages_puis_bascule(tmp_path, monkeypatch):
+    import src.utils.everyparts.referentiel as ref
+    monkeypatch.setattr(ref, 'TAILLE_PAGE', 3)
+    b = BaseEveryParts(str(tmp_path / 'ep.db'))
+    modeles = [_modele(i, f'R{i}', f'C{i}') for i in (10, 11, 12, 30, 20, 21, 40)]
+    client = FauxClientModeles(modeles, b)
+    res = charger_complet(b, client, quota=500)
+    assert res.termine and b.nb_modeles() == 7 and client.pages == [(0, 3), (3, 3), (6, 3)]
+    assert client.noms == 2 and b.meta('source') == 'API' and b.meta('api_position') == '7'
+    # Le nom commercial de l'API sert au rapprochement, même quand le nom n'a pas de « - »
+    r = rapprocher(b, [ligne('Lave-linge', 'Whirlpool', 'R30', 'C30')])
+    assert r.ids_modeles == [30]
+
+
+def test_chargement_complet_repris_apres_coupure(tmp_path, monkeypatch):
+    import src.utils.everyparts.referentiel as ref
+    monkeypatch.setattr(ref, 'TAILLE_PAGE', 2)
+    b = BaseEveryParts(str(tmp_path / 'ep.db'))
+    modeles = [_modele(i, f'R{i}', f'C{i}') for i in range(1, 6)]
+    res = charger_complet(b, FauxClientModeles(modeles, b, panne_a=4), quota=500)
+    assert not res.termine and 'coupure' in res.interrompu and b.nb_modeles() == 0
+    assert b.meta('charge_position') == '4'
+    client = FauxClientModeles(modeles, b)
+    res = charger_complet(b, client, quota=500)
+    assert res.termine and client.pages == [(4, 2)] and b.nb_modeles() == 5
+    assert b.meta('charge_position') is None
+
+
+def test_chargement_complet_refuse_sans_quota(tmp_path):
+    b = BaseEveryParts(str(tmp_path / 'ep.db'))
+    b.ecrire_meta('api_total', '754550')          # total connu : 76 pages nécessaires
+    for _ in range(450):
+        b.noter_appel('GET', 'x')
+    res = charger_complet(b, FauxClientModeles([_modele(1, 'A', 'B')], b), quota=500)
+    assert not res.termine and 'quota mensuel insuffisant' in res.interrompu
+
+
+def test_mise_a_jour_lit_la_fin_avec_marge(base):
+    # Référentiel d'un export SQL (6 modèles) : la liste de l'API en compte 6 + 1 000 + 2 nouveaux
+    anciens = [_modele(1000 + i, f'O{i}', f'O{i}') for i in range(MARGE)]
+    liste = anciens + [_modele(i, f'R{i}', f'C{i}') for i in (101, 102, 103, 104, 105, 106)] \
+        + [_modele(900001, 'NEUF1', 'N1', type_id=5, cons=76), _modele(900002, 'NEUF2', 'N2')]
+    client = FauxClientModeles(liste, base)
+    res = mettre_a_jour(base, client, quota=500)
+    assert client.pages == [(0, 2000)]           # position inconnue : nombre chargé (6) − marge
+    assert base.modeles_par_cle('BEKO|REFRIGERATEUR|NEUF1')[0]['commercial'] == 'N1'
+    assert base.meta('api_position') == str(len(liste)) and res.appels == 1 + client.noms
+    client2 = FauxClientModeles(liste + [_modele(900003, 'NEUF3', 'N3')], base)
+    mettre_a_jour(base, client2, quota=500)
+    assert client2.pages == [(len(liste) - MARGE, 2000)] and client2.noms == 0
+
+
+def test_export_sql_garde_les_noms_pour_la_mise_a_jour(base):
+    assert base.noms('ep_types')[5] == 'Réfrigérateur' and base.noms('ep_constructeurs')[12] == 'Bosch'
+    assert base.meta('source') == 'SQL'

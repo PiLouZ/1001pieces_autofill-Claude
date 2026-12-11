@@ -2,26 +2,31 @@
 Fenêtre « Compatibilités EveryParts » (menu Site) : référentiel des modèles, quota
 du mois, file d'attente et envoi par l'API (src/utils/everyparts/).
 
-- Référentiel : l'export SQL des modèles EveryParts de la boutique (requête à copier),
-  chargé dans data/everyparts.db ; sans lui, rien n'entre dans la file et la fiche
-  garde son CSV complet.
+- Référentiel, lu dans l'API EveryParts (à la source) :
+  « Mettre à jour » relit les modèles créés depuis la dernière lecture (1 appel en général,
+  fait aussi tout seul avant l'envoi de la file) ; « Chargement complet » relit toute la
+  liste (≈ 76 appels, ≈ 2 h 20, en arrière-plan, repris s'il est interrompu). En secours,
+  menu « Export SQL » : un export de la base de la boutique se charge en quelques secondes.
+  Sans référentiel, rien n'entre dans la file et la fiche garde son CSV complet.
 - File : un produit par ligne (compatibilités en attente, envoyées, refusées).
 - « Envoyer la file » : produits ajoutés avant minuit, importés par EveryParts cette
   nuit (environ 1 appel pour 1 000 compatibilités).
 - « Synchro forcée et envoi » : la sélection, même ajoutée aujourd'hui
   (1 appel de plus par produit).
 
-Non bloquant : show() + callbacks, jamais exec_() ; chargement et envoi dans un thread
-sans parent, gardé dans un ensemble du module (la fenêtre peut se fermer pendant).
+Non bloquant : show() + callbacks, jamais exec_() ; chargements et envoi dans un thread
+sans parent, gardé par le module : la fenêtre peut se fermer pendant un chargement complet,
+une fenêtre rouverte le retrouve.
 """
 
 import os
+import threading
 from typing import Callable, List, Optional
 
 from PyQt5.QtCore import QThread, pyqtSignal
 from PyQt5.QtWidgets import (
-    QAbstractItemView, QApplication, QDialog, QHBoxLayout, QHeaderView, QLabel, QProgressBar,
-    QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout,
+    QAbstractItemView, QApplication, QDialog, QHBoxLayout, QHeaderView, QLabel, QMenu,
+    QProgressBar, QPushButton, QTableWidget, QTableWidgetItem, QToolButton, QVBoxLayout,
 )
 
 from src.core.logger import app_logger
@@ -29,10 +34,13 @@ from src.utils.boites import choisir_fichier_a_ouvrir
 from src.utils.everyparts.base import REQUETE_EXPORT, BaseEveryParts
 from src.utils.everyparts.client import ConfigAbsente, lire_config, quota_configure
 from src.utils.everyparts.envoi import a_envoyer, appels_estimes, client_compte, envoyer_file
+from src.utils.everyparts.referentiel import (QuotaInsuffisant, appels_chargement_complet,
+                                              charger_complet, maj_recente, mettre_a_jour)
 from .style_manager import StyleManager
 
 _COLONNES = ("N° du produit", "Code", "En attente", "Envoyées", "Refusées", "Ajouté le", "Dernier envoi")
 _TACHES = set()
+_CHARGEMENT = {'tache': None, 'dernier': (0, 0, ''), 'arret': None}   # chargement complet en cours
 
 
 class _Tache(QThread):
@@ -46,6 +54,8 @@ class _Tache(QThread):
     def run(self):
         try:
             self.termine.emit(self.fonction(lambda i, n, t: self.progression.emit(i, n, t)), '')
+        except QuotaInsuffisant as e:
+            self.termine.emit(None, str(e))
         except Exception as e:
             app_logger.error(f"[EveryParts] {type(e).__name__} : {e}", exc_info=True)
             self.termine.emit(None, f"{type(e).__name__} : {e}")
@@ -56,6 +66,10 @@ def _date(texte: str) -> str:
     if len(texte or '') < 16:
         return texte or ''
     return f"{texte[8:10]}/{texte[5:7]}/{texte[:4]} {texte[11:16]}"
+
+
+def _nombre(n: int) -> str:
+    return f"{n:,}".replace(',', ' ')
 
 
 def _vivant(widget) -> bool:
@@ -72,11 +86,13 @@ class EveryPartsDialog(QDialog):
         self.base = base or BaseEveryParts()
         self.produits: List[dict] = []
         self._occupe = False
+        self._confirmer_complet = False
         self.jeton, self.quota = False, quota_configure()
         self.setWindowTitle("Compatibilités EveryParts")
-        self.resize(860, 560)
+        self.resize(900, 580)
         self._construire()
         self.charger()
+        self._rattacher_chargement()
 
     # --- Construction -----------------------------------------------------------------
     def _construire(self):
@@ -93,16 +109,29 @@ class EveryPartsDialog(QDialog):
         self.texte_referentiel = QLabel()
         self.texte_referentiel.setWordWrap(True)
         ligne_ref.addWidget(self.texte_referentiel, 1)
-        copier = QPushButton("Copier la requête SQL")
-        copier.setToolTip("Export des modèles EveryParts de la boutique (préfixe emg_) : "
-                          "à exécuter puis enregistrer en CSV, en-têtes en première ligne")
-        copier.setStyleSheet(StyleManager.SECONDARY_COMPACT_BUTTON)
-        copier.clicked.connect(self.copier_requete)
-        self.bouton_charger = QPushButton("Charger l'export…")
-        self.bouton_charger.setStyleSheet(StyleManager.SECONDARY_COMPACT_BUTTON)
-        self.bouton_charger.clicked.connect(self.choisir_export)
-        ligne_ref.addWidget(copier)
-        ligne_ref.addWidget(self.bouton_charger)
+        self.bouton_maj = QPushButton("Mettre à jour")
+        self.bouton_maj.setToolTip("Lit dans l'API les modèles créés depuis la dernière lecture "
+                                   "(1 appel en général ; fait aussi avant chaque envoi de la file)")
+        self.bouton_maj.clicked.connect(self.mettre_a_jour)
+        self.bouton_complet = QPushButton("Chargement complet…")
+        self.bouton_complet.clicked.connect(self.chargement_complet)
+        self.bouton_arreter = QPushButton("Interrompre")
+        self.bouton_arreter.setToolTip("Arrête le chargement après la page en cours ; il reprendra là")
+        self.bouton_arreter.clicked.connect(self.interrompre)
+        self.bouton_arreter.setVisible(False)
+        self.bouton_sql = QToolButton()
+        self.bouton_sql.setText("Export SQL")
+        self.bouton_sql.setToolTip("En secours : charger un export de la base de la boutique (quelques secondes)")
+        self.bouton_sql.setPopupMode(QToolButton.InstantPopup)
+        menu = QMenu(self.bouton_sql)
+        menu.addAction("Copier la requête SQL", self.copier_requete)
+        menu.addAction("Charger un export SQL…", self.choisir_export)
+        self.bouton_sql.setMenu(menu)
+        for b in (self.bouton_maj, self.bouton_complet, self.bouton_arreter):
+            b.setStyleSheet(StyleManager.SECONDARY_COMPACT_BUTTON)
+            ligne_ref.addWidget(b)
+        self.bouton_sql.setStyleSheet(StyleManager.SECONDARY_COMPACT_BUTTON)
+        ligne_ref.addWidget(self.bouton_sql)
         l.addLayout(ligne_ref)
 
         self.texte_quota = QLabel()
@@ -156,16 +185,7 @@ class EveryPartsDialog(QDialog):
 
     # --- Affichage ----------------------------------------------------------------------
     def charger(self):
-        nb = self.base.nb_modeles()
-        if nb:
-            self.texte_referentiel.setText(
-                f"Référentiel : <b>{nb:,}</b> modèles EveryParts".replace(',', ' ')
-                + f" (export {self.base.meta('export_fichier') or ''}, chargé le "
-                  f"{_date(self.base.meta('export_le') or '')})")
-        else:
-            self.texte_referentiel.setText("<b>Référentiel absent</b> : copiez la requête SQL, exportez "
-                                           "le résultat en CSV puis chargez-le. Sans lui, les fiches "
-                                           "gardent leur CSV complet.")
+        self._maj_referentiel()
         self.produits = self.base.produits_en_file()
         self.table.setRowCount(len(self.produits))
         for i, p in enumerate(self.produits):
@@ -178,6 +198,22 @@ class EveryPartsDialog(QDialog):
                 self.table.setItem(i, col, item)
         self._maj_quota()
         self._activer()
+
+    def _maj_referentiel(self):
+        nb, b = self.base.nb_modeles(), self.base
+        if not nb:
+            texte = ("<b>Référentiel vide</b> : lancez le <b>Chargement complet</b> (ou, en secours, "
+                     "chargez un export SQL). Sans lui, les fiches gardent leur CSV complet.")
+        else:
+            source = "l'API EveryParts" if b.meta('source') == 'API' else f"un export SQL ({b.meta('export_fichier') or ''})"
+            texte = (f"Référentiel : <b>{_nombre(nb)}</b> modèles, chargés depuis {source} le "
+                     f"{_date(b.meta('charge_le') or b.meta('export_le') or '')}")
+            if b.meta('maj_le'):
+                texte += f", mis à jour le {_date(b.meta('maj_le'))}"
+        if b.meta('charge_position') is not None and _CHARGEMENT['tache'] is None:
+            texte += (f"<br>Chargement complet interrompu à {_nombre(int(b.meta('charge_position') or 0))} "
+                      f"modèles : « Chargement complet… » le reprend.")
+        self.texte_referentiel.setText(texte)
 
     def _maj_quota(self):
         try:
@@ -202,15 +238,25 @@ class EveryPartsDialog(QDialog):
 
     def _activer(self):
         sel = self.selection()
-        libre = not self._occupe
+        charge = _CHARGEMENT['tache'] is not None
+        libre = not self._occupe and not charge
         prets, reportes, nb = a_envoyer(self.base)
         self.bouton_envoyer.setText(f"Envoyer la file ({nb})")
         self.bouton_envoyer.setEnabled(libre and self.jeton and nb > 0)
-        a_forcer = [p for p in sel if p['attente']]
-        self.bouton_forcer.setEnabled(libre and self.jeton and bool(a_forcer))
+        self.bouton_forcer.setEnabled(libre and self.jeton and any(p['attente'] for p in sel))
         self.bouton_retirer.setEnabled(libre and any(p['attente'] or p['refusees'] for p in sel))
         self.bouton_remettre.setEnabled(libre and any(p['refusees'] for p in sel))
-        self.bouton_charger.setEnabled(libre)
+        self.bouton_maj.setEnabled(libre and self.jeton and self.base.nb_modeles() > 0)
+        self.bouton_complet.setEnabled(libre and self.jeton)
+        self.bouton_complet.setVisible(not charge)
+        self.bouton_arreter.setVisible(charge)
+        self.bouton_sql.setEnabled(libre)
+        if not self._confirmer_complet:
+            reprise = self.base.meta('charge_position') is not None
+            self.bouton_complet.setText("Reprendre le chargement…" if reprise else "Chargement complet…")
+            self.bouton_complet.setToolTip(
+                f"Relit toute la liste des modèles dans l'API : environ {appels_chargement_complet(self.base)} "
+                f"appel(s) et 2 h 20, en arrière-plan (la fenêtre peut se fermer)")
         if libre:
             texte = (f"{nb} compatibilité(s) prête(s) pour {len(prets)} produit(s), environ "
                      f"{appels_estimes(nb)} appel(s)" if nb else "Rien à envoyer pour l'instant.")
@@ -228,7 +274,70 @@ class EveryPartsDialog(QDialog):
         if historique is not None:
             historique.add_to_history(texte)
 
-    # --- Référentiel ---------------------------------------------------------------------
+    # --- Référentiel par l'API ---------------------------------------------------------------
+    def mettre_a_jour(self):
+        base, quota = self.base, self.quota
+        self._signaler("Mise à jour du référentiel…")
+        self._lancer(lambda avancer: mettre_a_jour(base, client_compte(base), quota, avancer),
+                     lambda res, erreur: self._referentiel_fini(res, erreur, complet=False))
+
+    def chargement_complet(self):
+        """Premier clic : le coût affiché ; second clic : le chargement part."""
+        if not self._confirmer_complet:
+            self._confirmer_complet = True
+            appels = appels_chargement_complet(self.base)
+            self.bouton_complet.setText(f"Confirmer ({appels} appels)")
+            self._signaler(f"Chargement complet : environ {appels} appel(s) sur les "
+                           f"{self.quota - self.base.appels_du_mois()} qui restent ce mois-ci, et 2 h 20 environ, "
+                           "en arrière-plan. Le référentiel actuel reste utilisé jusqu'à la fin. "
+                           "Cliquez sur « Confirmer » pour lancer.", StyleManager.TEXTE_AVERTISSEMENT)
+            return
+        self._confirmer_complet = False
+        base, quota = self.base, self.quota
+        arret = threading.Event()
+        _CHARGEMENT['arret'] = arret
+        app_logger.info("[EveryParts] chargement complet du référentiel")
+        tache = self._lancer(lambda avancer: charger_complet(base, client_compte(base), quota, avancer,
+                                                             arret.is_set),
+                             self._complet_fini, garder=False)
+        _CHARGEMENT['tache'] = tache
+        _CHARGEMENT['dernier'] = (0, 0, "Chargement complet du référentiel…")
+        tache.progression.connect(lambda i, n, t: _CHARGEMENT.__setitem__('dernier', (i, n, t)))
+        tache.finished.connect(lambda: _CHARGEMENT.update(tache=None, arret=None))
+        self._occupe = False                    # le reste de la fenêtre reste utilisable en lecture
+        self._activer()
+
+    def interrompre(self):
+        if _CHARGEMENT['arret'] is not None:
+            _CHARGEMENT['arret'].set()
+            self._signaler("Arrêt demandé : le chargement s'arrête après la page en cours (jusqu'à 2 minutes).")
+
+    def _rattacher_chargement(self):
+        """Fenêtre rouverte pendant un chargement complet : sa progression s'affiche ici."""
+        tache = _CHARGEMENT['tache']
+        if tache is None:
+            return
+        self._suivre(tache, self._complet_fini)
+        i, n, texte = _CHARGEMENT['dernier']
+        self._progresser(i, n, texte)
+        self._activer()
+
+    def _complet_fini(self, res, erreur: str):
+        _CHARGEMENT.update(tache=None, arret=None)
+        self._referentiel_fini(res, erreur, complet=True)
+
+    def _referentiel_fini(self, res, erreur: str, complet: bool):
+        self.charger()
+        if erreur:
+            self._signaler(f"Référentiel non {'chargé' if complet else 'mis à jour'} : {erreur}",
+                           StyleManager.TEXTE_ERREUR_SOMBRE)
+        else:
+            resume = res.resume(complet)
+            app_logger.info(f"[EveryParts] {resume}")
+            self._historique(f"EveryParts : {resume}")
+            self._signaler(resume, StyleManager.TEXTE_SUCCES if res.termine else StyleManager.TEXTE_AVERTISSEMENT)
+
+    # --- Référentiel par export SQL (secours) ------------------------------------------------
     def copier_requete(self):
         QApplication.clipboard().setText(REQUETE_EXPORT)
         self._signaler("Requête copiée : exécutez-la sur la base de la boutique, puis enregistrez "
@@ -243,16 +352,16 @@ class EveryPartsDialog(QDialog):
             return
         self._signaler(f"Chargement de {os.path.basename(chemin)}…")
         self._lancer(lambda avancer: self.base.charger_export(
-                         chemin, lambda n: avancer(n, 0, f"{n:,} modèles lus".replace(',', ' '))),
+                         chemin, lambda n: avancer(n, 0, f"{_nombre(n)} modèles lus")),
                      self._export_charge)
 
     def _export_charge(self, nb, erreur: str):
+        self.charger()
         if erreur:
             self._signaler(f"Export non chargé : {erreur}", StyleManager.TEXTE_ERREUR_SOMBRE)
         else:
-            self._signaler(f"{nb:,} modèles EveryParts chargés.".replace(',', ' '), StyleManager.TEXTE_SUCCES)
-            self._historique(f"EveryParts : référentiel de {nb:,} modèles chargé".replace(',', ' '))
-        self.charger()
+            self._signaler(f"{_nombre(nb)} modèles EveryParts chargés depuis l'export SQL.", StyleManager.TEXTE_SUCCES)
+            self._historique(f"EveryParts : référentiel de {_nombre(nb)} modèles chargé depuis un export SQL")
 
     # --- File -----------------------------------------------------------------------------
     def retirer(self):
@@ -266,13 +375,21 @@ class EveryPartsDialog(QDialog):
         self._signaler(f"{n} compatibilité(s) remise(s) en file.")
 
     def envoyer(self, forcer: bool):
+        """Le référentiel est d'abord mis à jour s'il ne l'a pas été depuis 12 heures."""
         ids = [p['id_product'] for p in self.selection() if p['attente']] if forcer else []
         base, quota = self.base, self.quota
         self._signaler("Envoi à EveryParts…")
         app_logger.info(f"[EveryParts] envoi de la file{' (synchro forcée : ' + str(ids) + ')' if ids else ''}")
-        self._lancer(lambda avancer: envoyer_file(base, client_compte(base), quota, forcer=ids,
-                                                  progression=avancer),
-                     self._envoye)
+
+        def envoi(avancer):
+            client = client_compte(base)
+            if base.nb_modeles() and not maj_recente(base):
+                try:
+                    mettre_a_jour(base, client, quota, avancer)
+                except Exception as e:
+                    app_logger.warning(f"[EveryParts] mise à jour du référentiel avant l'envoi : {e}")
+            return envoyer_file(base, client, quota, forcer=ids, progression=avancer)
+        self._lancer(envoi, self._envoye)
 
     def _envoye(self, res, erreur: str):
         if erreur:
@@ -281,36 +398,43 @@ class EveryPartsDialog(QDialog):
             return
         resume = res.resume()
         app_logger.info(f"[EveryParts] {resume}")
-        self._historique(f"EveryParts : {resume}"
-                         + ''.join(f"\n[!] {e}" for e in res.erreurs[:5]))
+        self._historique(f"EveryParts : {resume}" + ''.join(f"\n[!] {e}" for e in res.erreurs[:5]))
         self.charger()
         self._signaler(resume, StyleManager.TEXTE_ERREUR_SOMBRE if (res.erreurs or res.arret)
                        else StyleManager.TEXTE_SUCCES)
 
     # --- Tâche de fond ------------------------------------------------------------------------
-    def _lancer(self, fonction: Callable, suite: Callable):
-        self._occupe = True
-        self._activer()
+    def _progresser(self, i, n, texte):
+        if not _vivant(self):
+            return
         self.barre.setVisible(True)
-        self.barre.setRange(0, 0)
-        tache = _Tache(fonction)
+        if n:
+            self.barre.setRange(0, n)
+            self.barre.setValue(min(i, n))
+        else:
+            self.barre.setRange(0, 0)
+        self.etat.setText(texte)
 
-        def _progression(i, n, texte):
-            if _vivant(self):
-                if n:
-                    self.barre.setRange(0, n)
-                    self.barre.setValue(i)
-                self.etat.setText(texte)
-
+    def _suivre(self, tache: QThread, suite: Callable, garder: bool = True):
         def _fin(resultat, erreur):
             if not _vivant(self):
                 return
-            self._occupe = False
+            if garder:
+                self._occupe = False
             self.barre.setVisible(False)
             suite(resultat, erreur)
-
-        tache.progression.connect(_progression)
+        tache.progression.connect(self._progresser)
         tache.termine.connect(_fin)
+
+    def _lancer(self, fonction: Callable, suite: Callable, garder: bool = True) -> QThread:
+        """`garder` : la fenêtre reste occupée jusqu'à la fin (sauf chargement complet)."""
+        if garder:
+            self._occupe = True
+        self._activer()
+        self._progresser(0, 0, self.etat.text())
+        tache = _Tache(fonction)
+        self._suivre(tache, suite, garder)
         tache.finished.connect(lambda: _TACHES.discard(tache))
         _TACHES.add(tache)
         tache.start()
+        return tache

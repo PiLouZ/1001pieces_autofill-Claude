@@ -18,7 +18,7 @@ import time
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
 USER_AGENT = '1001pieces-autofill (Ukoo)'
-DELAI = 120
+DELAI = 300                       # une page de 10 000 modèles met près de 2 minutes
 URL_PAR_DEFAUT = 'https://1001pieces.every.parts'
 QUOTA_PAR_DEFAUT = 500
 TAILLE_LOT = 1000                 # compatibilités au plus par envoi groupé
@@ -187,6 +187,28 @@ class ClientEveryParts:
             return []
         details = meta.get('errorDetails') or []
         return sorted({int(i) for i in details if str(i).isdigit()})
+
+    # --- Référentiel : modèles, types, constructeurs -------------------------------------
+    @staticmethod
+    def _liste(reponse: Any) -> List[dict]:
+        """Les listes de l'API arrivent parfois emballées dans une liste ([[...]])."""
+        if isinstance(reponse, list) and len(reponse) == 1 and isinstance(reponse[0], list):
+            return reponse[0]
+        return reponse if isinstance(reponse, list) else []
+
+    def modeles(self, offset: int, limit: int) -> Tuple[List[dict], int]:
+        """Une page des modèles, dans l'ordre de création (inactifs compris) :
+        (modèles, nombre total de modèles)."""
+        meta, reponse = self.appel('GET', 'modeles', {'offset': int(offset), 'limit': int(limit)})
+        return self._liste(reponse), int(meta.get('total_count') or 0)
+
+    def types(self) -> Dict[int, str]:
+        _, reponse = self.appel('GET', 'types')
+        return {int(t['ps_id']): str(t.get('name') or '') for t in self._liste(reponse) if t.get('ps_id')}
+
+    def constructeurs(self) -> Dict[int, str]:
+        _, reponse = self.appel('GET', 'manufacturers')
+        return {int(m['ps_id']): str(m.get('name') or '') for m in self._liste(reponse) if m.get('ps_id')}
 
     # --- Compatibilités ------------------------------------------------------------------
     def envoyer_compats(self, paires: List[Tuple[int, int]]) -> Tuple[int, str]:

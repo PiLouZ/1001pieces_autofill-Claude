@@ -1,9 +1,13 @@
 """
 Base locale d'EveryParts : `data/everyparts.db` (à côté de `appareils.db`, non suivie par git).
 
-- `ep_modeles` : référentiel des modèles EveryParts (n° de modèle = `id_ukooparts_engine`
-  de la boutique, constructeur, type, référence, nom), chargé depuis un export SQL de
-  PrestaShop : le rapprochement se fait sans appel à l'API ;
+- `ep_modeles` : référentiel des modèles EveryParts (n° de modèle = `ps_id` de l'API =
+  `id_ukooparts_engine` de la boutique, constructeur, type, référence, nom, nom commercial),
+  lu dans l'API (chargement complet, puis mise à jour des derniers modèles créés : voir
+  `referentiel.py`) ou, en secours, chargé depuis un export SQL de PrestaShop ; le
+  rapprochement se fait sans appel à l'API ;
+- `ep_types`, `ep_constructeurs` : noms des types et des constructeurs par n° ;
+- `ep_modeles_charge` : chargement complet par l'API en cours (repris s'il est interrompu) ;
 - `ep_file` : file d'attente des compatibilités (n° de produit, n° de modèle) et leur état ;
 - `ep_appels` : requêtes faites à l'API, pour le quota mensuel ;
 - `ep_meta` : date et taille de l'export chargé.
@@ -49,8 +53,14 @@ _SCHEMA = """
 CREATE TABLE IF NOT EXISTS ep_modeles (
     id INTEGER PRIMARY KEY, id_type INTEGER, type TEXT, id_constructeur INTEGER,
     constructeur TEXT, reference TEXT, nom TEXT, actif INTEGER NOT NULL DEFAULT 1,
-    cle TEXT NOT NULL);
+    cle TEXT NOT NULL, commercial TEXT);
 CREATE INDEX IF NOT EXISTS ep_modeles_cle ON ep_modeles (cle);
+CREATE TABLE IF NOT EXISTS ep_modeles_charge (
+    id INTEGER PRIMARY KEY, id_type INTEGER, type TEXT, id_constructeur INTEGER,
+    constructeur TEXT, reference TEXT, nom TEXT, actif INTEGER NOT NULL DEFAULT 1,
+    cle TEXT NOT NULL, commercial TEXT);
+CREATE TABLE IF NOT EXISTS ep_types (id INTEGER PRIMARY KEY, nom TEXT);
+CREATE TABLE IF NOT EXISTS ep_constructeurs (id INTEGER PRIMARY KEY, nom TEXT);
 CREATE TABLE IF NOT EXISTS ep_meta (cle TEXT PRIMARY KEY, valeur TEXT);
 CREATE TABLE IF NOT EXISTS ep_file (
     id_product INTEGER NOT NULL, id_modele INTEGER NOT NULL, code TEXT,
@@ -114,6 +124,9 @@ class BaseEveryParts:
         self.chemin = chemin or chemin_par_defaut()
         with self.connexion() as c:
             c.executescript(_SCHEMA)
+            colonnes = {r[1] for r in c.execute("PRAGMA table_info(ep_modeles)")}
+            if 'commercial' not in colonnes:            # base d'avant la lecture par l'API
+                c.execute("ALTER TABLE ep_modeles ADD COLUMN commercial TEXT")
 
     @contextmanager
     def connexion(self) -> Iterator[sqlite3.Connection]:
@@ -163,7 +176,7 @@ class BaseEveryParts:
             i = index[champ]
             return ligne[i].strip() if 0 <= i < len(ligne) else ''
 
-        lignes, total = [], 0
+        lignes, total, types, constructeurs = [], 0, {}, {}
         with self.connexion() as c:
             c.execute("DELETE FROM ep_modeles")
             for ligne in lecteur:
@@ -173,32 +186,80 @@ class BaseEveryParts:
                 actif = valeur(ligne, 'actif')
                 constructeur, type_, reference = (valeur(ligne, 'constructeur'), valeur(ligne, 'type'),
                                                   valeur(ligne, 'reference'))
-                lignes.append((int(ident), int(valeur(ligne, 'id_type') or 0) or None, type_,
-                               int(valeur(ligne, 'id_constructeur') or 0) or None, constructeur,
+                id_type = int(valeur(ligne, 'id_type') or 0) or None
+                id_constructeur = int(valeur(ligne, 'id_constructeur') or 0) or None
+                if id_type and type_:
+                    types[id_type] = type_
+                if id_constructeur and constructeur:
+                    constructeurs[id_constructeur] = constructeur
+                lignes.append((int(ident), id_type, type_, id_constructeur, constructeur,
                                reference, valeur(ligne, 'nom'), 0 if actif == '0' else 1,
-                               cle_modele(constructeur, type_, reference)))
+                               cle_modele(constructeur, type_, reference), None))
                 if len(lignes) >= 20000:
-                    c.executemany("INSERT OR REPLACE INTO ep_modeles VALUES (?,?,?,?,?,?,?,?,?)", lignes)
+                    c.executemany("INSERT OR REPLACE INTO ep_modeles VALUES (?,?,?,?,?,?,?,?,?,?)", lignes)
                     total += len(lignes)
                     lignes = []
                     if progression is not None:
                         progression(total)
             if lignes:
-                c.executemany("INSERT OR REPLACE INTO ep_modeles VALUES (?,?,?,?,?,?,?,?,?)", lignes)
+                c.executemany("INSERT OR REPLACE INTO ep_modeles VALUES (?,?,?,?,?,?,?,?,?,?)", lignes)
                 total += len(lignes)
-            c.execute("INSERT OR REPLACE INTO ep_meta VALUES ('export_le', ?)", (maintenant_texte(),))
-            c.execute("INSERT OR REPLACE INTO ep_meta VALUES ('export_fichier', ?)",
-                      (os.path.basename(chemin),))
+            c.executemany("INSERT OR REPLACE INTO ep_types VALUES (?, ?)", types.items())
+            c.executemany("INSERT OR REPLACE INTO ep_constructeurs VALUES (?, ?)", constructeurs.items())
+            for cle, valeur_meta in (('export_le', maintenant_texte()), ('export_fichier', os.path.basename(chemin)),
+                                     ('source', 'SQL'), ('charge_le', maintenant_texte())):
+                c.execute("INSERT OR REPLACE INTO ep_meta VALUES (?, ?)", (cle, valeur_meta))
+            # Position dans la liste de l'API inconnue : la mise à jour repartira du nombre
+            # de modèles chargés (avec sa marge), ce qui reste prudent
+            c.execute("DELETE FROM ep_meta WHERE cle = 'api_position'")
         if total == 0:
             raise ErreurExport("aucun modèle dans le fichier")
         return total
 
     def modeles_par_cle(self, cle: str) -> List[Dict]:
         with self.connexion() as c:
-            rows = c.execute("SELECT id, constructeur, type, reference, nom, actif FROM ep_modeles "
-                             "WHERE cle = ? ORDER BY actif DESC, id", (cle,)).fetchall()
-        return [dict(id=r[0], constructeur=r[1], type=r[2], reference=r[3], nom=r[4], actif=r[5])
-                for r in rows]
+            rows = c.execute("SELECT id, constructeur, type, reference, nom, actif, commercial "
+                             "FROM ep_modeles WHERE cle = ? ORDER BY actif DESC, id", (cle,)).fetchall()
+        return [dict(id=r[0], constructeur=r[1], type=r[2], reference=r[3], nom=r[4], actif=r[5],
+                     commercial=r[6]) for r in rows]
+
+    # --- Référentiel lu dans l'API -------------------------------------------------------------
+    def noms(self, table: str) -> Dict[int, str]:
+        assert table in ('ep_types', 'ep_constructeurs')
+        with self.connexion() as c:
+            return {r[0]: r[1] for r in c.execute(f"SELECT id, nom FROM {table}")}
+
+    def ecrire_noms(self, table: str, noms: Dict[int, str]) -> None:
+        assert table in ('ep_types', 'ep_constructeurs')
+        with self.connexion() as c:
+            c.executemany(f"INSERT OR REPLACE INTO {table} VALUES (?, ?)", noms.items())
+
+    def ecrire_modeles(self, lignes: List[Tuple], en_chargement: bool = False) -> None:
+        """Lignes (n°, n° type, type, n° constructeur, constructeur, référence, nom, actif,
+        nom commercial) écrites dans le référentiel, ou dans le chargement en cours."""
+        table = 'ep_modeles_charge' if en_chargement else 'ep_modeles'
+        with self.connexion() as c:
+            c.executemany(f"INSERT OR REPLACE INTO {table} VALUES (?,?,?,?,?,?,?,?,?,?)",
+                          [l[:8] + (cle_modele(l[4], l[2], l[5]), l[8]) for l in lignes])
+
+    def commencer_chargement(self) -> None:
+        with self.connexion() as c:
+            c.execute("DELETE FROM ep_modeles_charge")
+            c.execute("INSERT OR REPLACE INTO ep_meta VALUES ('charge_position', '0')")
+            c.execute("INSERT OR REPLACE INTO ep_meta VALUES ('charge_debut', ?)", (maintenant_texte(),))
+
+    def terminer_chargement(self, position: int) -> int:
+        """Le chargement complet remplace le référentiel. Renvoie le nombre de modèles."""
+        with self.connexion() as c:
+            c.execute("DELETE FROM ep_modeles")
+            c.execute("INSERT INTO ep_modeles SELECT * FROM ep_modeles_charge")
+            c.execute("DELETE FROM ep_modeles_charge")
+            c.execute("DELETE FROM ep_meta WHERE cle IN ('charge_position', 'charge_debut', "
+                      "'export_fichier', 'export_le')")
+            for cle, valeur in (('source', 'API'), ('charge_le', maintenant_texte()),
+                                ('api_position', str(position)), ('maj_le', maintenant_texte())):
+                c.execute("INSERT OR REPLACE INTO ep_meta VALUES (?, ?)", (cle, valeur))
+            return c.execute("SELECT COUNT(*) FROM ep_modeles").fetchone()[0]
 
     def oublier_modele(self, id_modele: int) -> None:
         """Modèle refusé par EveryParts (supprimé depuis l'export) : retiré du référentiel."""

@@ -169,3 +169,66 @@ def test_fenetre_sans_jeton(qapp, base_ep, monkeypatch):
     d = everyparts_dialog.EveryPartsDialog(None, base=base_ep)
     assert "jeton absent" in d.texte_quota.text() and not d.bouton_envoyer.isEnabled()
     d.close()
+
+
+# --- Référentiel par l'API depuis la fenêtre ------------------------------------------------
+class _ClientModeles(_FauxClient):
+    def __init__(self, modeles):
+        super().__init__()
+        self.liste, self.pages = modeles, []
+
+    def modeles(self, offset, limit):
+        self.pages.append((offset, limit))
+        return self.liste[offset:offset + limit], len(self.liste)
+
+    def types(self):
+        return {4: 'Lave-linge'}
+
+    def constructeurs(self):
+        return {3: 'Whirlpool'}
+
+
+def _m(ps_id, ref, com):
+    return {'ps_id': ps_id, 'type_id': 4, 'manufacturer_id': 3, 'reference': ref,
+            'commercial_reference': com, 'name': f"{ref} - {com}", 'active': 1, 'deleted_at': None}
+
+
+def test_fenetre_chargement_complet_puis_mise_a_jour(qapp, tmp_path, monkeypatch):
+    from src.ui import everyparts_dialog
+    import src.utils.everyparts.referentiel as ref
+    monkeypatch.setattr(ref, 'TAILLE_PAGE', 2)
+    monkeypatch.setattr(everyparts_dialog, 'lire_config', lambda: ('https://ep.test', 'J', 500))
+    base = BaseEveryParts(str(tmp_path / 'vide.db'))
+    client = _ClientModeles([_m(i, f'R{i}', f'C{i}') for i in (5, 3, 9)])
+    monkeypatch.setattr(everyparts_dialog, 'client_compte', lambda b: client)
+    d = everyparts_dialog.EveryPartsDialog(None, base=base)
+    d.show()
+    assert "Référentiel vide" in d.texte_referentiel.text() and not d.bouton_maj.isEnabled()
+    d.chargement_complet()                                   # 1er clic : le coût
+    assert d.bouton_complet.text().startswith("Confirmer") and base.nb_modeles() == 0
+    d.chargement_complet()                                   # 2e clic : c'est parti
+    fin = time.time() + 10
+    while everyparts_dialog._CHARGEMENT['tache'] is not None and time.time() < fin:
+        qapp.processEvents()
+        time.sleep(0.01)
+    qapp.processEvents()
+    assert base.nb_modeles() == 3 and "chargés depuis l'API EveryParts" in d.texte_referentiel.text()
+    assert "référentiel rechargé" in d.etat.text() and d.bouton_maj.isEnabled()
+    client.liste.append(_m(11, 'R11', 'C11'))
+    d.mettre_a_jour()
+    _attendre(qapp, d)
+    assert base.nb_modeles() == 4 and "référentiel mis à jour" in d.etat.text()
+    d.close()
+
+
+def test_fenetre_rouverte_pendant_un_chargement(qapp, base_ep, monkeypatch):
+    from src.ui import everyparts_dialog
+    monkeypatch.setattr(everyparts_dialog, 'lire_config', lambda: ('https://ep.test', 'J', 500))
+
+    tache = everyparts_dialog._Tache(lambda avancer: time.sleep(0.3))
+    monkeypatch.setitem(everyparts_dialog._CHARGEMENT, 'tache', tache)
+    monkeypatch.setitem(everyparts_dialog._CHARGEMENT, 'dernier', (5, 10, "Modèles 6 à 7 sur 10…"))
+    d = everyparts_dialog.EveryPartsDialog(None, base=base_ep)
+    assert d.bouton_arreter.isVisibleTo(d) and not d.bouton_complet.isVisibleTo(d)
+    assert "Modèles 6 à 7" in d.etat.text() and not d.bouton_envoyer.isEnabled()
+    d.close()
