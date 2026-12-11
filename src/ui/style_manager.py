@@ -660,6 +660,71 @@ class StyleManager:
         "QPushButton:hover { background-color: #e9ecef; }"
     )
 
+    # Ligne sélectionnée du tableau principal : couleurs propres à l'application,
+    # indépendantes de la couleur de surbrillance de macOS (jaune pâle chez
+    # l'utilisateur, confondu avec les suggestions et les lignes épinglées ; gris
+    # #dcdcdc fenêtre inactive, confondu avec une ligne sur deux).
+    SELECTION_TABLEAU_ACTIVE = '#2563eb'
+    SELECTION_TABLEAU_INACTIVE = '#5f7fc4'
+    SELECTION_TABLEAU_TEXTE = '#ffffff'
+
+    @staticmethod
+    def appliquer_selection_tableau(vue) -> None:
+        """Couleurs de sélection du tableau principal, par la palette de la vue.
+
+        Pas par la feuille de style : `selection-background-color` ne distingue
+        pas la fenêtre inactive, et les délégués peints à la main (pastille des
+        pièces) lisent `option.palette`."""
+        from PyQt5.QtGui import QColor, QPalette
+        palette = vue.palette()
+        for groupe, fond in ((QPalette.Active, StyleManager.SELECTION_TABLEAU_ACTIVE),
+                             (QPalette.Inactive, StyleManager.SELECTION_TABLEAU_INACTIVE)):
+            palette.setColor(groupe, QPalette.Highlight, QColor(fond))
+            palette.setColor(groupe, QPalette.HighlightedText,
+                             QColor(StyleManager.SELECTION_TABLEAU_TEXTE))
+        vue.setPalette(palette)
+
+    # En-tête de l'appareil sélectionné (panneau des pièces)
+    ENTETE_APPAREIL_COMPTEUR = "color: #495057; font-size: 12px; font-weight: 600;"
+    # Liste des pièces : lignes compactes (le style global met 8 px de marge
+    # verticale à chaque QListWidget::item, soit 4 pièces visibles au lieu de 6)
+    LISTE_PIECES_COMPACTE = (
+        "QListWidget::item { padding: 0px 4px; border-bottom: 1px solid #f1f3f5; }"
+    )
+    # Titre cliquable « Historique des opérations » (repliable)
+    TITRE_HISTORIQUE_REPLIABLE = (
+        "QToolButton { background: transparent; border: none; padding: 2px 4px;"
+        " color: #343a40; font-size: 13px; }"
+        "QToolButton:hover { color: #0d6efd; }"
+    )
+
+    @staticmethod
+    def entete_appareil_html(ref_modele: str, ref_commerciale: str,
+                             type_: str, marque: str) -> str:
+        """En-tête sur deux lignes : références en avant, type et marque en pastilles."""
+        from html import escape
+        ligne1 = (f"<span style='font-size:15px;font-weight:600;color:#212529'>"
+                  f"{escape(ref_modele or '(sans référence)')}</span>")
+        if ref_commerciale:
+            ligne1 += (f"&nbsp;&nbsp;<span style='font-size:12px;color:#6c757d'>"
+                       f"{escape(ref_commerciale)}</span>")
+        pastilles = []
+        if type_:
+            pastilles.append(f"<span style='font-size:12px;color:#0b5ed7;background:#e7f1ff'>"
+                             f"&nbsp;{escape(type_)}&nbsp;</span>")
+        if marque:
+            pastilles.append(f"<span style='font-size:12px;color:#495057;background:#eef0f2'>"
+                             f"&nbsp;{escape(marque)}&nbsp;</span>")
+        ligne2 = "&nbsp;".join(pastilles) or (
+            "<span style='font-size:12px;color:#adb5bd;font-style:italic'>Type et marque à renseigner</span>")
+        return f"{ligne1}<br>{ligne2}"
+
+    @staticmethod
+    def entete_titre_html(texte: str) -> str:
+        """En-tête d'une ligne (sélection multiple, pièce cherchée…), en gras."""
+        from html import escape
+        return f"<span style='font-size:13px;font-weight:600;color:#212529'>{escape(texte)}</span>"
+
     # Ligne « Réf. associée » en tête de la carte ≡ Équivalences du gestionnaire
     # de pièces (src/ui/ligne_reference_associee.py)
     REF_ASSOCIEE_TITRE = ('color: #8e44ad; font-size: 11px; font-weight: bold;'
