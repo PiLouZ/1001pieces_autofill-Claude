@@ -13,6 +13,10 @@ Le format est celui de l'export CSV de la configuration (colonnes, séparateur,
 encodage, nom de fichier), par le même rendu (`render_csv_row_with`) : rien de
 nouveau à paramétrer. Un fichier par produit, ou un seul pour toute la sélection.
 Chaque produit exporté garde sa date d'export (`produits_site.exporte_le`).
+
+« Envoyer par l'API » (`vers_api`) : les appareils retrouvés dans le référentiel des modèles
+EveryParts entrent dans la file d'attente de l'API (rattrapage, src/utils/everyparts/) ;
+seules les autres lignes vont dans le CSV, à importer comme d'habitude.
 """
 
 import csv
@@ -34,10 +38,17 @@ class ResultatExport:
     lignes: int = 0
     sans_appareil: List[str] = field(default_factory=list)   # réf. produit sans appareil
     annule: bool = False
+    vers_api: bool = False
+    en_file: int = 0                                          # compatibilités ajoutées à la file API
+    rapprochees: int = 0                                      # lignes retrouvées chez EveryParts
 
     def resume(self) -> str:
         texte = (f"{self.produits} produit(s), {self.lignes} ligne(s) dans "
                  f"{len(self.fichiers)} fichier(s)")
+        if self.vers_api:
+            texte = (f"{self.produits} produit(s) : {self.rapprochees} ligne(s) retrouvée(s) chez EveryParts, "
+                     f"{self.en_file} nouvelle(s) compatibilité(s) dans la file de l'API ; "
+                     f"{self.lignes} autre(s) ligne(s) dans {len(self.fichiers)} fichier(s) CSV")
         if self.sans_appareil:
             texte += f" ; {len(self.sans_appareil)} produit(s) sans appareil, non exporté(s)"
         return texte
@@ -91,16 +102,24 @@ class ExportFichesReprisesService(BaseService):
     # --- Export ------------------------------------------------------------------
     def exporter(self, produits: List[Dict], dossier: str = '', un_seul_fichier: bool = False,
                  progression: Optional[Progression] = None,
-                 annule: Optional[Callable[[], bool]] = None) -> ResultatExport:
-        """Écrit les fichiers EveryParts des produits donnés (hors du thread principal)."""
+                 annule: Optional[Callable[[], bool]] = None,
+                 vers_api: bool = False, base_everyparts=None) -> ResultatExport:
+        """Écrit les fichiers EveryParts des produits donnés (hors du thread principal).
+        `vers_api` : les lignes retrouvées dans le référentiel EveryParts partent dans la
+        file de l'API, les autres seules dans les fichiers."""
         from .export_config_service import (_assainir_ligne_csv, format_csv_filename,
                                             get_csv_settings, render_csv_row_with)
         reglages = get_csv_settings(self._service_config())
         dossier = dossier or self.dossier()
         os.makedirs(dossier, exist_ok=True)
         horodatage = datetime.now().strftime("%Y%m%d_%H%M%S")
-        res = ResultatExport()
+        res = ResultatExport(vers_api=vers_api)
         exportes: List[str] = []
+        if vers_api:
+            un_seul_fichier = True                    # un seul CSV pour les lignes restantes
+            from src.utils.everyparts.base import REPRISE, BaseEveryParts
+            from src.utils.everyparts.envoi import mettre_en_file
+            base_everyparts = base_everyparts or BaseEveryParts()
         unique = None
         if un_seul_fichier:
             nom = format_csv_filename(reglages['filename_pattern'], export_ref='fiches_reprises',
@@ -119,6 +138,16 @@ class ExportFichesReprisesService(BaseService):
                 if not lignes:
                     res.sans_appareil.append(ref_interne)
                     continue
+                if vers_api and produit.get('id_product'):
+                    rapprochement, ajoutees = mettre_en_file(base_everyparts, lignes, int(produit['id_product']),
+                                                             ref_interne, origine=REPRISE)
+                    res.rapprochees += len(rapprochement.liees)
+                    res.en_file += ajoutees
+                    lignes = rapprochement.restantes
+                    if not lignes:                    # tout part par l'API : pas de fichier
+                        res.produits += 1
+                        exportes.append(ref_interne)
+                        continue
                 if unique is None:
                     nom = format_csv_filename(reglages['filename_pattern'], export_ref=ref_interne,
                                               timestamp=horodatage, produit=produit)
@@ -138,6 +167,9 @@ class ExportFichesReprisesService(BaseService):
         finally:
             if unique is not None:
                 unique[0].close()
+                if vers_api and res.lignes == 0:      # tout est parti par l'API : pas de CSV vide
+                    os.remove(unique[2])
+                    res.fichiers.remove(unique[2])
         if exportes:
             self.db.marquer_produits_exportes(exportes, datetime.now().isoformat(timespec='seconds'))
         if progression is not None:

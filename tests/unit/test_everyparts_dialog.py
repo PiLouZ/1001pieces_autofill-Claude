@@ -120,6 +120,9 @@ class _FauxClient:
     def forcer_synchro(self, ident):
         self.synchros.append(ident)
 
+    def produits_absents(self, ids):
+        return []
+
     def envoyer_compats(self, paires):
         self.envois.append(list(paires))
         return 202, ''

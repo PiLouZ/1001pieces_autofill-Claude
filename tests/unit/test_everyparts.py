@@ -173,27 +173,31 @@ def _remplir(base, nb_produits, par_produit, jours=1):
         base.ajouter(20000 + p, f'C{p}', range(1, par_produit + 1), maintenant=quand)
 
 
+PRESENTS = (200, {'meta': {'code': 200}, 'response': {'success': True}})
+
+
 def test_envoi_par_lots_de_1000(base):
     _remplir(base, 5, 500)                      # 2 500 compatibilités → 3 lots
     ok = (200, {'meta': {'code': 202}})
-    t = FauxTransport([ok, ok, ok])
+    t = FauxTransport([PRESENTS, ok, ok, ok])
     res = envoyer_file(base, client_de(t, base), quota=500)
-    assert res.envoyees == 2500 and res.appels == 3 and not res.erreurs
-    assert [len(a[2]['compats']) for a in t.appels] == [1000, 1000, 500]
-    assert t.appels[0][2]['compats'][0] == {'modele_id': 1, 'product_id': 20000}
+    assert res.envoyees == 2500 and res.appels == 4 and not res.erreurs
+    assert t.appels[0][2] == {'product_ids': [20000, 20001, 20002, 20003, 20004]}
+    assert [len(a[2]['compats']) for a in t.appels[1:]] == [1000, 1000, 500]
+    assert t.appels[1][2]['compats'][0] == {'modele_id': 1, 'product_id': 20000}
     assert sum(p['envoyees'] for p in base.produits_en_file()) == 2500
     assert envoyer_file(base, client_de(FauxTransport([]), base), quota=500).envoyees == 0
 
 
 def test_modele_inconnu_ecarte_et_lot_relance(base):
     _remplir(base, 1, 3)
-    t = FauxTransport([(200, {'meta': {'code': 400, 'errorDetails':
+    t = FauxTransport([PRESENTS, (200, {'meta': {'code': 400, 'errorDetails':
                                        'Process aborted: No modele found matching modele_id: 2'}}),
                        (200, {'meta': {'code': 207, 'errorDetails':
                                        '1 compat(s) not created due to configuration settings.'}})])
     res = envoyer_file(base, client_de(t, base), quota=500)
     assert res.envoyees == 2 and res.modeles_inconnus == 1 and res.partiels
-    assert [c['modele_id'] for c in t.appels[1][2]['compats']] == [1, 3]
+    assert [c['modele_id'] for c in t.appels[2][2]['compats']] == [1, 3]
     [p] = base.produits_en_file()
     assert p['envoyees'] == 2 and p['refusees'] == 1
 
@@ -208,12 +212,12 @@ def test_quota_insuffisant_rien_ne_part(base):
 
 def test_synchro_forcee_puis_envoi_et_erreur(base):
     base.ajouter(30000, 'NEUF', [101, 102])                 # ajouté aujourd'hui
-    t = FauxTransport([(200, {'meta': {'code': 200}, 'response': {'success': True}}),
+    t = FauxTransport([(200, {'meta': {'code': 200}, 'response': {'success': True}}), PRESENTS,
                        (200, {'meta': {'code': 202}})])
     res = envoyer_file(base, client_de(t, base), quota=500, forcer=[30000])
-    assert res.synchronises == [30000] and res.envoyees == 2 and res.appels == 2
+    assert res.synchronises == [30000] and res.envoyees == 2 and res.appels == 3
     base.ajouter(30001, 'X', [103], maintenant=datetime.now() - timedelta(days=1))
-    t = FauxTransport([(200, {'meta': {'code': 404, 'errorDetails': 'no products found'}})])
+    t = FauxTransport([PRESENTS, (200, {'meta': {'code': 404, 'errorDetails': 'no products found'}})])
     res = envoyer_file(base, client_de(t, base), quota=500)
     assert res.erreurs and res.envoyees == 0
     assert base.remettre_en_file(30001) == 1
@@ -318,3 +322,45 @@ def test_mise_a_jour_lit_la_fin_avec_marge(base):
 def test_export_sql_garde_les_noms_pour_la_mise_a_jour(base):
     assert base.noms('ep_types')[5] == 'Réfrigérateur' and base.noms('ep_constructeurs')[12] == 'Bosch'
     assert base.meta('source') == 'SQL'
+
+
+# --- Rattrapage des fiches reprises ---------------------------------------------------------------
+from src.utils.everyparts.base import REPRISE
+
+
+def test_produit_absent_garde_en_file(base):
+    hier = datetime.now() - timedelta(days=1)
+    base.ajouter(1, 'A', [101], maintenant=hier)
+    base.ajouter(2, 'B', [102], maintenant=hier)
+    t = FauxTransport([(200, {'meta': {'code': 404, 'errorType': 'Product id(s) not found',
+                                       'errorDetails': [2]}}), (200, {'meta': {'code': 202}})])
+    res = envoyer_file(base, client_de(t, base), quota=500)
+    assert res.absents == [2] and res.envoyees == 1
+    assert t.appels[1][2]['compats'] == [{'modele_id': 101, 'product_id': 1}]
+    assert base.en_attente([2]) == [(2, 102)]
+
+
+def test_reprise_envoyable_tout_de_suite_apres_les_fiches(base):
+    base.ajouter(9, 'REPRISE', [5, 6], origine=REPRISE)                 # ajoutée aujourd'hui
+    base.ajouter(8, 'FICHE', [7], maintenant=datetime.now() - timedelta(days=1))
+    prets, reportes, nb = a_envoyer(base)
+    assert sorted(prets) == [8, 9] and nb == 3
+    assert base.en_attente([8, 9]) == [(8, 7), (9, 5), (9, 6)]          # la fiche d'abord
+
+
+def test_rattrapage_garde_la_reserve_du_quota(base, monkeypatch):
+    import src.utils.everyparts.envoi as envoi
+    import src.utils.everyparts.client as client_mod
+    monkeypatch.setattr(envoi, 'TAILLE_LOT', 2)
+    monkeypatch.setattr(client_mod, 'TAILLE_LOT', 2)
+    base.ajouter(1, 'FICHE', [1, 2, 3], maintenant=datetime.now() - timedelta(days=1))
+    base.ajouter(2, 'REPRISE', [4, 5, 6, 7], origine=REPRISE)
+    for _ in range(500 - envoi.RESERVE - 3):                            # restent RESERVE + 3 appels
+        base.noter_appel('GET', 'x')
+    ok = (200, {'meta': {'code': 202}})
+    t = FauxTransport([PRESENTS, ok, ok, ok, ok])
+    res = envoyer_file(base, client_de(t, base), quota=500)
+    # 1 vérification + 2 lots avec la fiche (le 2e la termine) ; le rattrapage pur s'arrête
+    # quand il ne reste plus que la réserve
+    assert res.envoyees == 4 and res.reportees_quota == 3 and res.appels == 3
+    assert [p['attente'] for p in sorted(base.produits_en_file(), key=lambda p: p['id_product'])] == [0, 3]

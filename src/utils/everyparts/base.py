@@ -8,7 +8,8 @@ Base locale d'EveryParts : `data/everyparts.db` (à côté de `appareils.db`, no
   rapprochement se fait sans appel à l'API ;
 - `ep_types`, `ep_constructeurs` : noms des types et des constructeurs par n° ;
 - `ep_modeles_charge` : chargement complet par l'API en cours (repris s'il est interrompu) ;
-- `ep_file` : file d'attente des compatibilités (n° de produit, n° de modèle) et leur état ;
+- `ep_file` : file d'attente des compatibilités (n° de produit, n° de modèle), leur origine
+  (fiche créée ou mise à jour, ou fiche du site reprise) et leur état ;
 - `ep_appels` : requêtes faites à l'API, pour le quota mensuel ;
 - `ep_meta` : date et taille de l'export chargé.
 
@@ -26,6 +27,9 @@ from datetime import datetime
 from typing import Callable, Dict, Iterable, Iterator, List, Optional, Tuple
 
 ATTENTE, ENVOYEE, MODELE_INCONNU, ERREUR = 'attente', 'envoyee', 'modele_inconnu', 'erreur'
+# Origine d'une compatibilité en file : fiche créée ou mise à jour (prioritaire), ou fiche
+# du site reprise (rattrapage, envoyé avec le quota qui reste)
+FICHE, REPRISE = 'fiche', 'reprise'
 _NON_ALNUM = re.compile(r'[^A-Z0-9]')
 
 
@@ -127,6 +131,8 @@ class BaseEveryParts:
             colonnes = {r[1] for r in c.execute("PRAGMA table_info(ep_modeles)")}
             if 'commercial' not in colonnes:            # base d'avant la lecture par l'API
                 c.execute("ALTER TABLE ep_modeles ADD COLUMN commercial TEXT")
+            if 'origine' not in {r[1] for r in c.execute("PRAGMA table_info(ep_file)")}:
+                c.execute("ALTER TABLE ep_file ADD COLUMN origine TEXT NOT NULL DEFAULT 'fiche'")
 
     @contextmanager
     def connexion(self) -> Iterator[sqlite3.Connection]:
@@ -268,15 +274,15 @@ class BaseEveryParts:
 
     # --- File d'attente ----------------------------------------------------------------
     def ajouter(self, id_product: int, code: str, ids_modeles: Iterable[int],
-                maintenant: Optional[datetime] = None) -> int:
+                maintenant: Optional[datetime] = None, origine: str = FICHE) -> int:
         """Met en file les compatibilités d'un produit ; une déjà en file ou envoyée
         n'est pas dupliquée. Renvoie le nombre de compatibilités ajoutées."""
         le = maintenant_texte(maintenant)
         with self.connexion() as c:
             avant = c.total_changes
-            c.executemany("INSERT OR IGNORE INTO ep_file (id_product, id_modele, code, ajoute_le) "
-                          "VALUES (?, ?, ?, ?)",
-                          [(int(id_product), int(m), code, le) for m in dict.fromkeys(ids_modeles)])
+            c.executemany("INSERT OR IGNORE INTO ep_file (id_product, id_modele, code, ajoute_le, origine) "
+                          "VALUES (?, ?, ?, ?, ?)",
+                          [(int(id_product), int(m), code, le, origine) for m in dict.fromkeys(ids_modeles)])
             return c.total_changes - avant
 
     def produits_en_file(self) -> List[Dict]:
@@ -287,21 +293,27 @@ class BaseEveryParts:
                 "SUM(statut = 'attente'), SUM(statut = 'envoyee'), "
                 "SUM(statut IN ('modele_inconnu', 'erreur')), "
                 "MIN(CASE WHEN statut = 'attente' THEN ajoute_le END), MAX(traite_le), "
-                "MAX(CASE WHEN statut = 'erreur' THEN message END) "
+                "MAX(CASE WHEN statut = 'erreur' THEN message END), MIN(origine) "
                 "FROM ep_file GROUP BY id_product ORDER BY MIN(ajoute_le) DESC").fetchall()
         return [dict(id_product=r[0], code=r[1] or '', attente=r[2] or 0, envoyees=r[3] or 0,
                      refusees=r[4] or 0, ajoute_le=r[5] or '', traite_le=r[6] or '',
-                     erreur=r[7] or '') for r in rows]
+                     erreur=r[7] or '', origine=r[8] or FICHE) for r in rows]
 
-    def en_attente(self, ids_produits: Iterable[int]) -> List[Tuple[int, int]]:
+    def en_attente(self, ids_produits: Iterable[int], avec_origine: bool = False) -> List[Tuple]:
+        """(n° de produit, n° de modèle[, origine]) en attente : fiches d'abord, rattrapage ensuite."""
         ids = [int(i) for i in ids_produits]
         if not ids:
             return []
+        lignes = []
         with self.connexion() as c:
-            q = ','.join('?' * len(ids))
-            return [tuple(r) for r in c.execute(
-                f"SELECT id_product, id_modele FROM ep_file WHERE statut = 'attente' "
-                f"AND id_product IN ({q}) ORDER BY id_product, id_modele", ids)]
+            for debut in range(0, len(ids), 900):             # limite des paramètres SQLite
+                morceau = ids[debut:debut + 900]
+                q = ','.join('?' * len(morceau))
+                lignes += [tuple(r) for r in c.execute(
+                    f"SELECT id_product, id_modele, origine FROM ep_file WHERE statut = 'attente' "
+                    f"AND id_product IN ({q})", morceau)]
+        lignes.sort(key=lambda r: (r[2] != FICHE, r[0], r[1]))
+        return lignes if avec_origine else [(p, m) for p, m, _ in lignes]
 
     def marquer(self, paires: Iterable[Tuple[int, int]], statut: str, message: str = '',
                 maintenant: Optional[datetime] = None) -> None:

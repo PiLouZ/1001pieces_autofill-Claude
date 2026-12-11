@@ -9,8 +9,10 @@ du mois, file d'attente et envoi par l'API (src/utils/everyparts/).
   menu « Export SQL » : un export de la base de la boutique se charge en quelques secondes.
   Sans référentiel, rien n'entre dans la file et la fiche garde son CSV complet.
 - File : un produit par ligne (compatibilités en attente, envoyées, refusées).
-- « Envoyer la file » : produits ajoutés avant minuit, importés par EveryParts cette
-  nuit (environ 1 appel pour 1 000 compatibilités).
+- « Envoyer la file » : fiches ajoutées avant minuit, importées par EveryParts cette
+  nuit, et fiches reprises du site (rattrapage, depuis « Exporter les fiches reprises ») :
+  environ 1 appel pour 1 000 compatibilités ; les fiches d'abord, le rattrapage avec le
+  quota qui reste (réserve gardée pour les fiches du mois).
 - « Synchro forcée et envoi » : la sélection, même ajoutée aujourd'hui
   (1 appel de plus par produit).
 
@@ -33,12 +35,13 @@ from src.core.logger import app_logger
 from src.utils.boites import choisir_fichier_a_ouvrir
 from src.utils.everyparts.base import REQUETE_EXPORT, BaseEveryParts
 from src.utils.everyparts.client import ConfigAbsente, lire_config, quota_configure
-from src.utils.everyparts.envoi import a_envoyer, appels_estimes, client_compte, envoyer_file
+from src.utils.everyparts.envoi import RESERVE, a_envoyer, appels_estimes, client_compte, envoyer_file
 from src.utils.everyparts.referentiel import (QuotaInsuffisant, appels_chargement_complet,
                                               charger_complet, maj_recente, mettre_a_jour)
 from .style_manager import StyleManager
 
-_COLONNES = ("N° du produit", "Code", "En attente", "Envoyées", "Refusées", "Ajouté le", "Dernier envoi")
+_COLONNES = ("N° du produit", "Code", "Origine", "En attente", "Envoyées", "Refusées", "Ajouté le",
+             "Dernier envoi")
 _TACHES = set()
 _CHARGEMENT = {'tache': None, 'dernier': (0, 0, ''), 'arret': None}   # chargement complet en cours
 
@@ -189,7 +192,8 @@ class EveryPartsDialog(QDialog):
         self.produits = self.base.produits_en_file()
         self.table.setRowCount(len(self.produits))
         for i, p in enumerate(self.produits):
-            valeurs = (str(p['id_product']), p['code'], str(p['attente']), str(p['envoyees']),
+            valeurs = (str(p['id_product']), p['code'],
+                       "Rattrapage" if p.get('origine') == 'reprise' else "Fiche", str(p['attente']), str(p['envoyees']),
                        str(p['refusees']), _date(p['ajoute_le']), _date(p['traite_le']))
             for col, valeur in enumerate(valeurs):
                 item = QTableWidgetItem(valeur)
@@ -259,7 +263,9 @@ class EveryPartsDialog(QDialog):
                 f"appel(s) et 2 h 20, en arrière-plan (la fenêtre peut se fermer)")
         if libre:
             texte = (f"{nb} compatibilité(s) prête(s) pour {len(prets)} produit(s), environ "
-                     f"{appels_estimes(nb)} appel(s)" if nb else "Rien à envoyer pour l'instant.")
+                     f"{appels_estimes(nb, nb_produits=len(prets))} appel(s) ; le rattrapage garde "
+                     f"une réserve de {RESERVE} appels pour les fiches du mois" if nb
+                     else "Rien à envoyer pour l'instant.")
             if reportes:
                 texte += f" · {len(reportes)} produit(s) ajouté(s) depuis minuit : demain, ou synchro forcée"
             self.etat.setText(texte)
