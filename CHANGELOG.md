@@ -4,6 +4,34 @@ Toutes les modifications notables de ce projet seront documentées dans ce fichi
 
 ---
 
+## [3.114.0] - 2026-12-11 (PR #208, #209, #210)
+
+Revue UX de la fenêtre principale : réglages retenus, raccourcis complétés, ligne
+sélectionnée et panneau de droite plus lisibles.
+
+### Séparateurs retenus, boutons grisés expliqués, barre allégée (PR #208)
+- Largeur du panneau de droite et partage pièces / historique enregistrés à chaque
+  déplacement et repris au lancement (`MainWindow._memoriser_separateur`).
+- Boutons d'export grisés : l'infobulle dit quoi faire (`InfobulleSiInactif`).
+- « Sauvegarder » quitte la barre d'outils (reste dans Fichier, Cmd+S) ; pastille
+  « Connecté » retirée ; boutons du panneau en 26 px ; Rétablir aussi par Cmd+Maj+Z.
+
+### Raccourcis complétés et affichés dans les menus (PR #209)
+- Cmd+I, Cmd+E, Cmd+Maj+P, Cmd+Maj+H, Cmd+?, Cmd+Alt+F, Cmd+R ; Cmd+G / Cmd+Maj+G vers
+  la ligne à traiter la plus proche ; Cmd+Maj+N « Nouvelle pièce… ».
+- Échap en deux temps : recherche vidée, puis filtres vidés.
+- Cmd+N, Cmd+F, Cmd+Maj+L et F12 deviennent des raccourcis de menu ; relais vers la
+  fenêtre fille active (`ToolbarService._brancher`).
+- Création d'une pièce par `creer_piece_seule` partout (faux « existe déjà » corrigé
+  dans le gestionnaire).
+
+### Ligne sélectionnée bien visible, panneau de droite plus lisible (PR #210)
+- Sélection du tableau en bleu, indépendante de la surbrillance macOS
+  (`StyleManager.appliquer_selection_tableau`), colonne « Pièces » comprise ; liseré de
+  teinte des lignes auto-complétées / proposées gardé sous la sélection.
+- En-tête de l'appareil sur deux lignes, liste des pièces compacte (30 px), historique
+  repliable (état retenu dans `ui/historique_deplie`).
+
 ## [3.113.1] - 2026-12-11 (PR #211)
 
 Fiche déjà en ligne : le fabricant est repris du site et peut être mis à jour.
