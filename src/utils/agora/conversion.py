@@ -14,9 +14,10 @@ from dataclasses import dataclass, field
 from typing import Callable, Dict, Iterable, List, Optional, Tuple
 
 # En-têtes reconnus par la fenêtre d'import (détection des en-têtes du collage)
-# « Description » : 3ᵉ colonne des impressions de compatibilités d'Agora (selon les groupes :
-# désignation de l'appareil, réf. commerciale…) ; reconnue comme « Notes », modifiable au mapping
-ENTETES = ['Ref technique', 'Ref commerciale', 'Marque', 'Type', 'Description']
+# 5ᵉ colonne : la « Description » des impressions de compatibilités d'Agora (selon les
+# groupes : désignation de l'appareil, réf. commerciale…), affectée par défaut à « Autre
+# référence » (Pierre-Louis, 2026-12-11) : l'en-tête est reconnu tel quel au mapping
+ENTETES = ['Ref technique', 'Ref commerciale', 'Marque', 'Type', 'Autre référence']
 
 # Désignation du référentiel produits (français) → type de l'outil ; 1re règle qui s'applique
 _TYPES = [
