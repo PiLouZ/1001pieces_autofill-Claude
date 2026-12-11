@@ -122,6 +122,25 @@ class FlecheGabarits(QObject):
         return super().eventFilter(objet, evenement)
 
 
+class InfobulleSiInactif(QObject):
+    """Infobulle d'un bouton d'export grisé : son infobulle habituelle, plus la raison
+    pour laquelle il est grisé. Tous les boutons d'export ne s'activent qu'après une
+    recherche par pièce (update_export_buttons_state_by_search, SEOService) : une
+    seule raison à donner. Bouton actif → infobulle ordinaire, rien ne change."""
+
+    RAISON = ("Grisé : tapez d'abord une référence de pièce dans "
+              "« Recherche par pièce » (Cmd+F).")
+
+    def eventFilter(self, objet, evenement):
+        if evenement.type() == QEvent.ToolTip and not objet.isEnabled():
+            from ..utils.qt_imports import QToolTip
+            base = objet.toolTip()
+            texte = f"{base}\n\n{self.RAISON}" if base else self.RAISON
+            QToolTip.showText(evenement.globalPos(), texte, objet)
+            return True
+        return super().eventFilter(objet, evenement)
+
+
 def _poser_logo(bouton, nom: str) -> bool:
     """Logo de la plateforme (src/ui/logos/) à gauche du texte du bouton, à sa taille
     réelle, suivi d'un petit écart (Qt colle l'icône au texte). Versions 1× et « @2x »
@@ -260,7 +279,7 @@ class UIComponentService:
 
         # Méta Title, Méta Desc (Exporter CSV existe déjà)
         self._creer_boutons_seo()
-        # « Fiche 1001pieces » : ouvre la fenêtre Fiche PrestaShop et Cogilog (menu Données,
+        # « Fiche 1001pieces » : ouvre la fenêtre Fiche PrestaShop et Cogilog (menu Site,
         # src/ui/agora_fiche.py), active comme Titre après une recherche par pièce
         self.main_window.fiche_site_btn = QPushButton("Fiche 1001pieces")
         self.main_window.fiche_site_btn.setStyleSheet(
@@ -269,7 +288,7 @@ class UIComponentService:
             self.main_window.fiche_site_btn.setIcon(qta.icon('fa5s.store', color='white'))
         self.main_window.fiche_site_btn.setToolTip(
             "Fiche de la pièce recherchée : créer sur PrestaShop et/ou ajouter aux fichiers\n"
-            "d'import du jour (menu Données → Fiche PrestaShop et Cogilog)")
+            "d'import du jour (menu Site → Fiche 1001pieces…)")
         self.main_window.fiche_site_btn.clicked.connect(
             lambda: self.main_window._open_fiche_site_agora())
         self.main_window.fiche_site_btn.setEnabled(False)
@@ -310,6 +329,13 @@ class UIComponentService:
         self.main_window.exports_html_toggle.toggled.connect(self._afficher_exports_html)
         grille.addWidget(self.main_window.exports_html_toggle, 1, 0, 1, 6, Qt.AlignLeft)
         layout.addLayout(grille)
+
+        # Grisés (avant une recherche par pièce) : l'infobulle dit pourquoi
+        self._infobulle_si_inactif = InfobulleSiInactif(self.main_window)
+        for btn in (mw.fiche_site_btn, mw.export_csv_btn, mw.meta_title_btn, mw.meta_desc_btn,
+                    mw.titre_btn, mw.fiche_btn, mw.export_html_brands_btn,
+                    mw.export_html_details_btn):
+            btn.installEventFilter(self._infobulle_si_inactif)
 
         settings = getattr(self.main_window, 'settings', None)
         visible = str(settings.value(self.CLE_EXPORTS_HTML, "false")).lower() == "true" if settings else False

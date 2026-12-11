@@ -652,6 +652,14 @@ class StyleManager:
         "QPushButton:hover { background-color: #e9ecef; }"
     )
 
+    # Boutons-icônes de la fenêtre principale (Rafraîchir, + du panneau pièces, ouvrir
+    # l'historique) : cible de 26 px, plus facile à viser que PANEL_ICON_BUTTON (22×20)
+    PANEL_ICON_BUTTON_CONFORT = (
+        "QPushButton { background: transparent; border: none; border-radius: 4px;"
+        " min-width: 26px; max-width: 26px; min-height: 26px; max-height: 26px; padding: 0px; }"
+        "QPushButton:hover { background-color: #e9ecef; }"
+    )
+
     # Ligne « Réf. associée » en tête de la carte ≡ Équivalences du gestionnaire
     # de pièces (src/ui/ligne_reference_associee.py)
     REF_ASSOCIEE_TITRE = ('color: #8e44ad; font-size: 11px; font-weight: bold;'

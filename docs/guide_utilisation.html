@@ -74,7 +74,7 @@ l'application exportée, contient quelques PDF et un CSV d'exemple.</div>
 <h3>Barre d'outils</h3>
 <table>
   <tr><th>Élément</th><th>Contenu</th></tr>
-  <tr><td><b>Annuler / Rétablir</b> · <b>Sauvegarder</b></td><td>Icônes : dernière modification du tableau ; enregistre les modifications en attente (Cmd+S)</td></tr>
+  <tr><td><b>Annuler / Rétablir</b></td><td>Icônes : dernière modification du tableau. Pas de bouton Sauvegarder : chaque modification est enregistrée aussitôt (« Sauvegardé » s'affiche un instant en bas à droite) ; Cmd+S reste dans le menu Fichier</td></tr>
   <tr><td><b>Importer</b> · <b>Agora</b></td><td>Import d'un fichier PDF ou CSV (Cmd+O) ; import depuis Agora, logo Agora (Cmd+Maj+A)</td></tr>
   <tr><td><b>Pièces</b> · <b>Guide</b></td><td>Gestionnaire des pièces détachées ; ce guide</td></tr>
   <tr><td><b>Compléter</b> (à droite, vert)</td><td>Visible tant qu'il reste des lignes incomplètes. Un clic remplit d'office Type et Marque repris d'une même référence déjà renseignée, puis surligne des propositions à valider d'après des références proches ; un seul compte rendu dans l'historique</td></tr>
@@ -84,7 +84,7 @@ l'application exportée, contient quelques PDF et un CSV d'exemple.</div>
 <table>
   <tr><th>Menu</th><th>Contenu</th></tr>
   <tr><td><b>Fichier</b></td><td>Importer un fichier PDF ou CSV (Cmd+O), importer depuis Agora (Cmd+Maj+A), lire une fiche du site ; sauvegarder (Cmd+S) ; exporter l'application</td></tr>
-  <tr><td><b>Édition</b></td><td>Annuler (Cmd+Z), rétablir (Cmd+Y)</td></tr>
+  <tr><td><b>Édition</b></td><td>Annuler (Cmd+Z), rétablir (Cmd+Maj+Z ou Cmd+Y)</td></tr>
   <tr><td><b>Affichage</b></td><td>Colonnes, position de la recherche pièce, <b>hauteur des lignes</b> (compacte, normale, aérée) ; rafraîchir (F5)</td></tr>
   <tr><td><b>Données</b></td><td>Compléter le tableau (Cmd+Maj+C), nettoyer les doublons ; pièces, règles de nomenclature, historique des modifications</td></tr>
   <tr><td><b>Site</b></td><td>Fiche 1001pieces, règles des codes produit ; importer les fiches du site (lots), fiches du site à refaire, exporter les fiches reprises (EveryParts)</td></tr>
@@ -299,10 +299,10 @@ l'application exportée, contient quelques PDF et un CSV d'exemple.</div>
   <tr><td class="key">Double-clic / F2</td><td>Modifier la cellule</td></tr>
   <tr><td class="key">Cmd+N</td><td>Ajouter une nouvelle ligne, visible en tête même pendant une recherche ; si la référence filtrée ne trouve rien, l'appareil est créé avec elle</td></tr>
   <tr><td class="key">Cmd+Z</td><td>Annuler la dernière action</td></tr>
-  <tr><td class="key">Cmd+Y</td><td>Rétablir l'action annulée</td></tr>
+  <tr><td class="key">Cmd+Maj+Z / Cmd+Y</td><td>Rétablir l'action annulée</td></tr>
   <tr><td class="key">Cmd+C</td><td>Copier la sélection (collable dans Excel)</td></tr>
   <tr><td class="key">Cmd+V</td><td>Coller depuis le presse-papiers</td></tr>
-  <tr><td class="key">Cmd+S</td><td>Sauvegarder les modifications</td></tr>
+  <tr><td class="key">Cmd+S</td><td>Enregistrer tout de suite ce qui serait en attente (chaque modification l'est déjà aussitôt)</td></tr>
   <tr><td class="key">Cmd+D</td><td>Valeurs existantes de la colonne ; sur plusieurs lignes sélectionnées (Type, Fabricant), une valeur pour toutes</td></tr>
   <tr><td class="key">Suppr</td><td>Vider les cellules sélectionnées</td></tr>
 </table>
@@ -333,7 +333,7 @@ l'application exportée, contient quelques PDF et un CSV d'exemple.</div>
 <h2>Nouveautés depuis la version 3.78</h2>
 <h3>En préparation</h3>
 <ul>
-  <li>Rien pour l'instant.</li>
+  <li><b>Fenêtre principale plus confortable</b> : la largeur du panneau de droite et le partage entre pièces et historique sont retenus d'un lancement à l'autre. Un bouton d'export grisé (Fiche 1001pieces, Exporter CSV, Autres exports) dit au survol pourquoi : il faut d'abord chercher une pièce. Le bouton Sauvegarder quitte la barre d'outils (chaque modification est enregistrée aussitôt ; Cmd+S reste dans le menu Fichier) et « Sauvegardé » s'affiche en clair un instant dans la barre d'état ; la pastille « Connecté », toujours verte, disparaît. Les boutons Rafraîchir et + du panneau pièces, et l'ouverture de l'historique, sont plus grands et plus faciles à viser. Rétablir : Cmd+Maj+Z (norme Mac) ou Cmd+Y.</li>
 </ul>
 <h3>Versions livrées</h3>
 <ul>
