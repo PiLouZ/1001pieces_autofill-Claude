@@ -167,12 +167,16 @@ class ClientEveryParts:
         if mcode in CODES_SUCCES or mcode in tuple(accepter):
             meta = dict(meta, code=mcode)
             return meta, reponse
-        raise ErreurEveryParts(_message(meta, doc, mcode), mcode, meta.get('errorDetails'))
+        message = _message(meta, doc, mcode)
+        if mcode == 403:
+            message += " (droit du jeton manquant : read, create et update sont nécessaires)"
+        raise ErreurEveryParts(message, mcode, meta.get('errorDetails'))
 
     # --- Produits ------------------------------------------------------------------------
     def forcer_synchro(self, id_produit: int) -> None:
         """Comme le bouton du module : EveryParts relit le produit dans PrestaShop
-        (produits désactivés compris) et le crée ou le met à jour."""
+        (produits désactivés compris) et le crée ou le met à jour. Demande le droit
+        `update` du jeton (la documentation annonce `read`, à tort : essai du 11/12/2026)."""
         self.appel('GET', f'products/forceSyncProduct/{int(id_produit)}')
 
     def produits_absents(self, ids: List[int]) -> List[int]:
