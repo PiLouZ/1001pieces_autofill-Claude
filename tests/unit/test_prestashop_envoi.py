@@ -330,3 +330,12 @@ def test_creation_visible(qapp):
     _fini(d)
     assert d.bouton.text() == "Créée : n° 12"
     d.close()
+
+
+def test_fabricant_modifie_precoche_et_envoye(qapp, synchrone):
+    site = _Site(blocs=_blocs() + [BlocMaj('fabricant', "Fabricant", "Electrolux", "Whirlpool")])
+    d = _maj(qapp, site)
+    assert 'fabricant' in d._choisis() and not d.par_cle['fabricant'].raison
+    d._valider()
+    assert 'fabricant' in site.ecrits[0]
+    d.close()
