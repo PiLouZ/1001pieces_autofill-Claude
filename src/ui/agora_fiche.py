@@ -875,12 +875,14 @@ class FicheSiteDialog(QDialog):
         if self.cible_maj is not None:
             self._reprendre_code_du_site(self.cible_maj)
             self._reprendre_prix_du_site(self.cible_maj)
+            self._reprendre_fabricant_du_site(self.cible_maj)
             self.bouton_creer.setText(f"Mettre à jour la fiche n° {self.cible_maj.id} ({env})")
             self.apercu_statut.setText("Fiche déjà en ligne : mise à jour bloc par bloc, "
                                        "activation, images et stock inchangés")
         else:
             self._rendre_code_d_origine()
             self._rendre_prix_d_origine()
+            self._rendre_fabricant_d_origine()
             if valeur == self.CIBLE_A_CHOISIR:
                 self.bouton_creer.setText("Choisissez la fiche à mettre à jour")
                 self.apercu_statut.setText("Plusieurs fiches déjà en ligne : choisissez celle à mettre "
@@ -937,6 +939,28 @@ class FicheSiteDialog(QDialog):
             return
         self.champ_prix.setText(self._prix_d_origine)
         self._prix_repris = None
+
+    def _reprendre_fabricant_du_site(self, produit):
+        """Fiche déjà en ligne : son fabricant remplit le champ Fabricant, sauf si elle
+        n'en a pas (ou un inconnu des référentiels). Celui d'avant est gardé, comme le prix."""
+        nom = self.referentiels.nom_fabricant(produit.id_fabricant) if self.referentiels else ''
+        texte = self.champ_fabricant.currentText().strip()
+        if not nom or nom == texte:
+            return
+        if getattr(self, '_fabricant_repris', None) != texte:   # saisi ou proposé, pas repris
+            self._fabricant_d_origine = texte
+        app_logger.info(f"[Site] fabricant repris de la fiche n° {produit.id} : {texte or '—'} → {nom}")
+        self._fabricant_repris = nom
+        self.champ_fabricant.setEditText(nom)
+
+    def _rendre_fabricant_d_origine(self):
+        """Retour à « nouvelle fiche » : le fabricant d'avant la reprise revient, sauf s'il
+        a été modifié à la main depuis."""
+        repris = getattr(self, '_fabricant_repris', None)
+        if repris is None or self.champ_fabricant.currentText().strip() != repris:
+            return
+        self.champ_fabricant.setEditText(self._fabricant_d_origine)
+        self._fabricant_repris = None
 
     def _proposer_type_piece(self):
         if self.referentiels is None or self.champ_type_piece.currentText():

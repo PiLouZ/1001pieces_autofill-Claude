@@ -417,6 +417,53 @@ def test_prix_nul_sur_le_site_garde_agora(qapp, monkeypatch):
     d.close()
 
 
+def _dialogue_fabricant(monkeypatch, produits, fabricant='Beko'):
+    from PyQt5.QtWidgets import QWidget
+    from src.ui import agora_fiche
+    monkeypatch.setattr(agora_fiche.FicheSiteDialog, '_charger_site', lambda self: None)
+    monkeypatch.setattr('src.utils.prestashop.client.lire_dossier_admin', lambda *a: '')
+    fenetre = QWidget()
+    fenetre.export_config_service = _Config()
+    fiche = FicheSite(code='S13FAA2768EZ', nom='N', libelle='L', reference='AA2768EZ', prix_ttc=24.9,
+                      fabricant=fabricant)
+    d = agora_fiche.FicheSiteDialog(fenetre, fiche, {'prix_ttc': 24.9}, site=_Site())
+    d._garde = fenetre
+    d._site_lu((Referentiels(fabricants={'Beko': 6, 'Whirlpool': 3, 'Electrolux': 4}), produits), '')
+    return d
+
+
+def test_fabricant_repris_de_la_fiche_en_ligne(qapp, monkeypatch):
+    from src.utils.prestashop.site import ProduitSite
+    d = _dialogue_fabricant(monkeypatch, [ProduitSite(13022, 'NOTS136AA2768EZ', True, 'A', 20.0, 3),
+                                          ProduitSite(13013, 'NOTS136AA1871EZ', True, 'B', 20.0, 4)])
+    assert d.champ_fabricant.currentText() == 'Beko'                 # rien choisi : proposition
+    d.choix_cible.setCurrentIndex(d.choix_cible.findData(13022))
+    assert d.champ_fabricant.currentText() == 'Whirlpool' and d._relever().fabricant == 'Whirlpool'
+    d.choix_cible.setCurrentIndex(d.choix_cible.findData(13013))      # d'une fiche à l'autre
+    assert d.champ_fabricant.currentText() == 'Electrolux'
+    d.choix_cible.setCurrentIndex(d.choix_cible.findData(0))          # nouvelle fiche
+    assert d.champ_fabricant.currentText() == 'Beko'
+    d.close()
+
+
+def test_fabricant_modifie_a_la_main_garde(qapp, monkeypatch):
+    from src.utils.prestashop.site import ProduitSite
+    d = _dialogue_fabricant(monkeypatch, [ProduitSite(77, 'S13FAA2768EZ', True, 'A', 20.0, 3)])
+    assert d.champ_fabricant.currentText() == 'Whirlpool'             # même code : proposée et reprise
+    d.champ_fabricant.setEditText('Electrolux')
+    d.choix_cible.setCurrentIndex(d.choix_cible.findData(0))
+    assert d.champ_fabricant.currentText() == 'Electrolux'
+    d.close()
+
+
+def test_fiche_en_ligne_sans_fabricant_garde_la_proposition(qapp, monkeypatch):
+    from src.utils.prestashop.site import ProduitSite
+    for id_fab in (None, 99):                                          # aucun, ou inconnu du site
+        d = _dialogue_fabricant(monkeypatch, [ProduitSite(77, 'S13FAA2768EZ', True, 'A', 20.0, id_fab)])
+        assert d.cible_maj.id == 77 and d.champ_fabricant.currentText() == 'Beko'
+        d.close()
+
+
 def test_aucune_fiche_liste_cachee(dialogue):
     assert dialogue.choix_cible.isHidden() and dialogue.cible_maj is None
     assert dialogue.bouton_creer.isEnabled() and dialogue.bouton_creer.text() == 'Créer sur PrestaShop (dev)'
