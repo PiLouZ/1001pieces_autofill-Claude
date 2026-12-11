@@ -40,9 +40,17 @@ _ACTION_STYLES: Dict[str, Dict[str, str]] = {
     'prestashop': {'color': '#3A6FC0', 'label': 'PrestaShop'},
 }
 
+_COULEUR_ERREUR = _ACTION_STYLES['error']['color']
+
 # Ligne de l'entrée PrestaShop qui confirme l'export (src/ui/agora_fiche.py) :
 # affichée aux couleurs du logo everyparts (« every » sapin, « parts » vert clair)
 LIGNE_CSV_EVERYPARTS = "Fichier CSV everyparts généré"
+# Pièce sans appareil : pas de fichier everyparts (une ligne par appareil), sans échec
+LIGNE_CSV_SANS_APPAREIL = "Pas de fichier CSV everyparts : aucun appareil à exporter"
+# Export en échec : la raison affichée par la fenêtre du site remonte ici, en rouge.
+# Pas de mot « erreur » / « échec » : il ferait de la carte PrestaShop une entrée Erreur.
+LIGNE_CSV_NON_GENERE = ("Fichier CSV everyparts non généré : "
+                        "lancez « Exporter CSV » depuis la fenêtre principale")
 
 # Largeur commune des badges, pour que les titres restent alignés malgré des
 # libellés de longueurs différentes (« Pièce » / « Système »).
@@ -635,7 +643,9 @@ class UserInteractionService:
             icon = (f'<span style="background-color:{color}; color:white; '
                     f'font-size:11px;">&nbsp;{label_padded}&nbsp;</span>')
 
-            # Titre et badge
+            # Titre et badge ; une erreur s'écrit en rouge, pas seulement son badge
+            style_titre = (f' style="color:{_COULEUR_ERREUR};"'
+                           if entry['action_type'] == 'error' else '')
             safe_title = (entry['title']
                           .replace('&', '&amp;')
                           .replace('<', '&lt;')
@@ -697,6 +707,10 @@ class UserInteractionService:
                         f'<span class="detail" style="color:{Config.Colors.WARNING_TEXT};{gras}">'
                         f'{indent}{safe}</span></td>'
                     )
+                elif line == LIGNE_CSV_NON_GENERE or entry['action_type'] == 'error':
+                    # Erreur : le texte prend le rouge du badge, pas seulement la barre
+                    cellule = (f'<td><span class="detail" style="color:{_COULEUR_ERREUR};">'
+                               f'{indent}{safe}</span></td>')
                 elif line == LIGNE_CSV_EVERYPARTS:
                     from .style_manager import StyleManager
                     sapin = StyleManager.COULEURS_EXPORT_CSV[0]
@@ -755,7 +769,7 @@ class UserInteractionService:
                 f'<tr><td bgcolor="{color}" width="3"></td>'
                 f'<td width="6"></td>'
                 f'<td>'
-                f'<span class="title">{safe_title}</span>'
+                f'<span class="title"{style_titre}>{safe_title}</span>'
                 f'{badge}'
                 f'{duration_suffix}'
                 f'</td></tr>\n'

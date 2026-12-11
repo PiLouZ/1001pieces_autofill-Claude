@@ -56,7 +56,7 @@ class _Historique:
 
 
 class _Export:
-    def __init__(self, resultat=True):
+    def __init__(self, resultat='genere'):
         self.appels, self.resultat = [], resultat
 
     def exporter_csv_fiche(self, recherche, code, id_produit=None):
@@ -163,10 +163,26 @@ def test_apres_creation_export_historique_fermeture(dialogue):
 
 
 def test_export_en_echec_fenetre_reste_ouverte(dialogue):
-    dialogue._garde.export_manager.resultat = False
+    from src.ui.user_interaction_service import LIGNE_CSV_NON_GENERE
+    dialogue._garde.export_manager.resultat = 'echec'
     dialogue.champ_categorie.setEditText('Relais - Réfrigérateur')
     dialogue._cree(dialogue._relever(), (124, ''), '')
     assert dialogue.isVisible() and "Exporter CSV" in dialogue.etat.text()
+    # La raison remonte dans la carte PrestaShop de l'historique
+    texte, _ = dialogue._garde.user_interaction_service.entrees[-1]
+    assert texte.endswith(LIGNE_CSV_NON_GENERE)
+
+
+def test_piece_sans_appareil_ferme_comme_avec(dialogue):
+    """Sans appareil, pas de fichier everyparts (une ligne par appareil) : ce n'est
+    pas un échec, les fenêtres se ferment comme après un export réussi."""
+    from src.ui.user_interaction_service import LIGNE_CSV_SANS_APPAREIL
+    dialogue._garde.export_manager.resultat = 'sans_appareil'
+    dialogue.champ_categorie.setEditText('Relais - Réfrigérateur')
+    dialogue._cree(dialogue._relever(), (125, ''), '')
+    assert not dialogue.isVisible()
+    texte, _ = dialogue._garde.user_interaction_service.entrees[-1]
+    assert texte.endswith(LIGNE_CSV_SANS_APPAREIL)
 
 
 def test_creation_refusee_marque_le_champ(dialogue):
