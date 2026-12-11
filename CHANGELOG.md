@@ -4,6 +4,19 @@ Toutes les modifications notables de ce projet seront documentées dans ce fichi
 
 ---
 
+## [3.113.1] - 2026-12-11 (PR #211)
+
+Fiche déjà en ligne : le fabricant est repris du site et peut être mis à jour.
+
+### Fabricant d'une fiche déjà en ligne (PR #211)
+- Choisir la fiche à mettre à jour reprend son fabricant dans le champ Fabricant, comme
+  le code produit et le prix (`ProduitSite.id_fabricant`, lu avec `id_manufacturer` ;
+  `Referentiels.nom_fabricant`). Une fiche en ligne sans fabricant garde la proposition ;
+  « Créer une nouvelle fiche » rend celui d'avant, sauf modification à la main.
+- Fenêtre « Envoyer sur PrestaShop » : nouveau bloc « Fabricant », coché d'office s'il
+  diffère ; `appliquer_blocs` écrit `id_manufacturer`. Sans fabricant dans l'outil,
+  celui du site reste. Jusqu'ici, un fabricant corrigé était ignoré à la mise à jour.
+
 ## [3.113.0] - 2026-12-10 (PR #201, #202, #203, #204, #205, #206)
 
 Métas SEO mieux remplies et mieux rédigées ; fiche d'une pièce sans appareil ; fenêtre
