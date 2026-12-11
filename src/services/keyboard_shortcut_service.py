@@ -49,9 +49,12 @@ class KeyboardShortcutService(BaseService):
     @safe_operation("_setup_default_shortcuts")
     def _setup_default_shortcuts(self):
         """Configurer les raccourcis par défaut"""
-        # Raccourcis avec modificateur Cmd/Ctrl
+        # Raccourcis avec modificateur Cmd/Ctrl.
+        # Cmd+N, Cmd+F, Cmd+Maj+L, F5 et F12 sont des raccourcis de menu
+        # (ToolbarService, lot B de la revue UX) : une entrée de menu passe avant
+        # keyPressEvent, les garder ici n'aurait plus d'effet. Leurs actions
+        # restent ci-dessous, lancées par executer().
         self.shortcut_actions = {
-            Qt.Key.Key_N: ("new_row", "Ajouter nouvelle ligne"),
             Qt.Key.Key_Z: ("undo", "Annuler"),
             Qt.Key.Key_Y: ("redo", "Refaire"),
             Qt.Key.Key_D: ("show_column_values", "Afficher valeurs colonne"),
@@ -59,15 +62,12 @@ class KeyboardShortcutService(BaseService):
             Qt.Key.Key_Down: ("smart_navigate_down", "Cellule vide suivante ou tout en bas")
         }
 
-        # Raccourcis Cmd/Ctrl + Maj (Maj exigée : Cmd+L seul ne déclenche rien)
-        self.shift_shortcut_actions = {
-            Qt.Key.Key_L: ("edit_piece_label", "Modifier le libellé de la pièce recherchée"),
-        }
+        # Raccourcis Cmd/Ctrl + Maj (Cmd+Maj+L : menu Édition)
+        self.shift_shortcut_actions = {}
 
         # Raccourcis standard Qt (utiliser strings au lieu d'enums)
         self.standard_shortcuts = {
             "Save": ("save", "Sauvegarder"),
-            "Find": ("find", "Rechercher"),
             "Paste": ("paste", "Coller"),
             "Copy": ("copy", "Copier"),
             "Undo": ("undo", "Annuler"),
@@ -76,9 +76,9 @@ class KeyboardShortcutService(BaseService):
 
         # Raccourcis sans modificateur
         self.function_key_shortcuts = {
-            Qt.Key.Key_F5: ("refresh", "Actualiser"),
-            Qt.Key.Key_F12: ("log_viewer", "Ouvrir visualiseur de logs"),
-            Qt.Key.Key_Escape: ("clear_search", "Effacer recherche")
+            # Échap reste ici, jamais dans un menu : il fermerait sinon l'éditeur
+            # d'une cellule ou viderait un champ à la place de sa fonction propre
+            Qt.Key.Key_Escape: ("clear_search", "Effacer recherche, puis filtres")
         }
 
         # Raccourcis dépendants du focus
@@ -167,6 +167,10 @@ class KeyboardShortcutService(BaseService):
                 return current_focus != search_input
 
         return True
+
+    def executer(self, action_name: str) -> bool:
+        """Lancer une action par son nom, depuis une entrée de menu (ToolbarService)."""
+        return self._execute_shortcut_action(action_name, None, action_name)
 
     @safe_operation("_execute_shortcut_action", default_return=False)
     def _execute_shortcut_action(self, action_name: str, event: QKeyEvent, description: str) -> bool:
@@ -289,10 +293,11 @@ class KeyboardShortcutService(BaseService):
 
     @safe_operation("_handle_clear_search_shortcut")
     def _handle_clear_search_shortcut(self):
-        """Traiter le raccourci Escape (Effacer recherche)"""
+        """Échap en deux temps : vide la recherche si elle est remplie (les filtres de
+        colonne restent), sinon vide les filtres de colonne."""
         if self.parent_window:
             advanced_search_service = getattr(self.parent_window, 'advanced_search_service', None)
             if advanced_search_service:
-                advanced_search_service.clear_search_ui(self.parent_window)
+                advanced_search_service.effacer_recherche_puis_filtres(self.parent_window)
 
     # === CONFIGURATION DYNAMIQUE ===

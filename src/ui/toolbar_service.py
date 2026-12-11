@@ -11,7 +11,8 @@ Responsabilités:
 import qtawesome as qta
 from ..utils.qt_imports import QToolBar, QAction, QPushButton, QMenu, QWidget, QSizePolicy
 from ..utils.qt_imports import QSize, Qt, QIcon
-from ..utils.qt_imports import QKeySequence
+from ..utils.qt_imports import QKeySequence, QApplication
+from PyQt5.QtWidgets import QShortcut
 from .style_manager import StyleManager, logo_path
 
 class ToolbarService:
@@ -82,17 +83,19 @@ class ToolbarService:
         self.agora_action.triggered.connect(getattr(mw, '_open_agora_dialog', lambda: None))
 
         self.pieces_action = QAction(qta.icon('fa5s.puzzle-piece', color='#555555'), "Pièces", mw)
-        self.pieces_action.setToolTip("Gérer les pièces détachées")
-        self.pieces_action.triggered.connect(getattr(mw, '_open_pieces_manager', lambda: None))
+        self.pieces_action.setToolTip("Gérer les pièces détachées (Cmd+Maj+P)")
+        self._brancher(self.pieces_action, '_open_pieces_manager', "Ctrl+Shift+P")
 
         self.guide_action = QAction(qta.icon('fa5s.book', color='#555555'), "Guide d'utilisation", mw)
         self.guide_action.setIconText("Guide")
-        self.guide_action.setToolTip("Guide d'utilisation et raccourcis clavier")
-        self.guide_action.triggered.connect(getattr(mw, '_show_local_guide', lambda: None))
+        self.guide_action.setToolTip("Guide d'utilisation et raccourcis clavier (Cmd+?)")
+        self._brancher(self.guide_action, '_show_local_guide', QKeySequence.HelpContents)
 
+        # F5 et Cmd+R : même action (la touche F5 du KeyboardShortcutService ne
+        # servait plus, l'entrée de menu la recevant la première)
         self.refresh_action = QAction("Rafraîchir", mw)
-        self.refresh_action.setShortcut("F5")
-        self.refresh_action.setToolTip("Rafraîchir l'application (F5)")
+        self.refresh_action.setShortcuts([QKeySequence("F5"), QKeySequence("Ctrl+R")])
+        self.refresh_action.setToolTip("Rafraîchir l'application (F5 ou Cmd+R)")
         self.refresh_action.triggered.connect(getattr(mw, '_refresh_application', lambda: None))
 
         self.completer_action = QAction("Compléter le tableau", mw)
@@ -177,14 +180,35 @@ class ToolbarService:
                           "Importer une fiche produit du site (lien ou description), comme un PDF",
                           '_open_fiche_site_dialog')),
             (self.save_action,),
-            (self._action("Exporter l'application…",
+            (self._action("Exporter en CSV…",
+                          "Exporter les appareils de la pièce recherchée en CSV, comme le bouton "
+                          "« Exporter CSV » (Cmd+E)",
+                          '_exporter_csv_raccourci', "Ctrl+E"),
+             self._action("Exporter l'application…",
                           "Créer un dossier portable pour installation sur une autre machine",
                           '_export_application'),),
         ))
-        self._menu(barre, "Édition", ((self.main_window.undo_action, self.main_window.redo_action),))
+        executer = self._executer_raccourci
+        self._menu(barre, "Édition", (
+            (self.main_window.undo_action, self.main_window.redo_action),
+            (self._action("Nouvel appareil", "Ajouter une ligne au tableau (Cmd+N)",
+                          executer("new_row"), "Ctrl+N"),
+             self._action("Rechercher une pièce", "Curseur dans « Recherche par pièce » (Cmd+F)",
+                          executer("find"), QKeySequence.Find)),
+            # ⌘D reste au tableau (il ne vaut pas dans la recherche, ni dans Référence
+            # Modèle / Commerciale) : rappelé dans le libellé, sans raccourci de menu
+            (self._action(self._avec_touche("Valeurs de la colonne…", "Ctrl+D"),
+                          "Liste des valeurs de la colonne sélectionnée (Type, Fabricant…)",
+                          '_show_column_values_list'),
+             self._action("Libellé de la pièce recherchée…",
+                          "Compléter le libellé de la pièce tapée dans la recherche (Cmd+Maj+L)",
+                          executer("edit_piece_label"), "Ctrl+Shift+L")),
+        ))
 
         affichage = self._menu(barre, "Affichage", ())
         self._remplir_menu_affichage(affichage)
+        affichage.addSeparator()
+        self._remplir_menu_aller_a(affichage.addMenu("Aller à"), executer)
         affichage.addSeparator()
         self.refresh_action.setMenuRole(QAction.NoRole)
         affichage.addAction(self.refresh_action)
@@ -192,18 +216,23 @@ class ToolbarService:
         self._menu(barre, "Données", (
             (self.completer_action, self.clean_duplicates_action),
             (self.pieces_action,
+             self._action("Nouvelle pièce…",
+                          "Créer une pièce au catalogue, sans appareil (Cmd+Maj+N)",
+                          '_nouvelle_piece_sans_appareil', "Ctrl+Shift+N"),
              self._action("Règles de nomenclature…",
                           "Règles qui déduisent le type d'un appareil de sa référence, "
                           "et revue des types qu'elles proposent",
                           '_open_regles_nomenclature'),
              self._action("Historique des modifications…",
-                          "Consulter l'historique persistant des modifications", '_open_history_view')),
+                          "Consulter l'historique persistant des modifications (Cmd+Maj+H)",
+                          '_open_history_view', "Ctrl+Shift+H")),
         ))
         self._menu(barre, "Site", (
             (self._action("Fiche 1001pieces…",
                           "Fiche de la pièce recherchée (nom, description, métas, code, prix, catégorie) : "
-                          "création sur PrestaShop et fichiers d'import du jour (PrestaShop et Cogilog)",
-                          '_open_fiche_site_agora'),
+                          "création sur PrestaShop et fichiers d'import du jour (PrestaShop et Cogilog) "
+                          "(Cmd+I)",
+                          '_open_fiche_site_agora', "Ctrl+I"),
              self._action("Règles des codes produit…",
                           "Préfixes et règles qui proposent le code produit "
                           "(référence PrestaShop = code Cogilog) d'une fiche nouvelle",
@@ -235,7 +264,7 @@ class ToolbarService:
              self._action("Restaurer une sauvegarde…",
                           "Restaurer la base depuis une copie de data/backups/",
                           '_open_restore_backup_dialog')),
-            (self._action("Journal", "Ouvrir le visualiseur de logs", '_open_log_viewer'),),
+            (self._action("Journal", "Ouvrir le visualiseur de logs (F12)", '_open_log_viewer', "F12"),),
         ))
         self._menu(barre, "Aide", ((self.guide_action,),))
 
@@ -255,13 +284,104 @@ class ToolbarService:
                 menu.addAction(action)
         return menu
 
-    def _action(self, texte: str, infobulle: str, methode: str) -> QAction:
-        """Action de menu reliée à une méthode de la fenêtre principale (rien si absente)."""
+    def _action(self, texte: str, infobulle: str, methode, raccourci=None) -> QAction:
+        """Action de menu reliée à une méthode de la fenêtre principale (nom, rien si
+        absente) ou à une fonction ; `raccourci` éventuel, voir _brancher."""
         action = QAction(texte, self.main_window)
         action.setToolTip(infobulle)
-        cible = getattr(self.main_window, methode, None)
-        action.triggered.connect(lambda *_: cible() if cible else None)
+        if raccourci is None:
+            cible = getattr(self.main_window, methode, None) if isinstance(methode, str) else methode
+            action.triggered.connect(lambda *_: cible() if cible else None)
+        else:
+            self._brancher(action, methode, raccourci)
         return action
+
+    def _brancher(self, action: QAction, methode, raccourci):
+        """Raccourci d'une entrée de menu, sans gêner les autres fenêtres.
+
+        Sur macOS, un raccourci de la barre de menus part même quand une fenêtre fille
+        est au premier plan, et AVANT les raccourcis de cette fenêtre (vérifié en
+        frappe réelle) : ⌘I volerait celui de la fiche, ⌘F celui du gestionnaire.
+        Donc, frappé dans une autre fenêtre :
+        - cette fenêtre a un raccourci identique → c'est lui qui part ;
+        - sinon rien, comme avant (seul le keyPressEvent de la fenêtre principale
+          voyait ces touches).
+        Un clic dans le menu (sans modificateur enfoncé) agit toujours."""
+        mw = self.main_window
+        action.setShortcut(QKeySequence(raccourci))
+        cible = getattr(mw, methode, None) if isinstance(methode, str) else methode
+
+        def _declencher(*_):
+            if self._relaye_ailleurs(action):
+                return
+            if cible:
+                cible()
+        action.triggered.connect(_declencher)
+
+    def _relaye_ailleurs(self, action: QAction) -> bool:
+        """True si le raccourci, tapé dans une autre fenêtre que la principale, y a
+        été passé à son raccourci identique ou doit y rester sans effet."""
+        app = QApplication.instance()
+        actif = app.activeWindow() if app else None
+        if actif is None or actif is self.main_window:
+            return False
+        sequences = action.shortcuts()
+        focus = app.focusWidget()
+        for raccourci in actif.findChildren(QShortcut):
+            if not raccourci.isEnabled() or raccourci.key() not in sequences:
+                continue
+            parent = raccourci.parentWidget()
+            if raccourci.context() in (Qt.WindowShortcut, Qt.ApplicationShortcut) or (
+                    parent is not None and focus is not None
+                    and (focus is parent or parent.isAncestorOf(focus))):
+                raccourci.activated.emit()
+                return True
+        # Frappé au clavier (modificateur enfoncé) : la fenêtre active ne le connaît pas
+        touches = Qt.ControlModifier | Qt.MetaModifier | Qt.AltModifier
+        return bool(app.keyboardModifiers() & touches)
+
+    def _executer_raccourci(self, nom: str):
+        """Fonction qui lance l'action `nom` du KeyboardShortcutService (logique
+        inchangée, seule la touche a quitté le service pour le menu)."""
+        def _lancer():
+            service = getattr(self.main_window, 'keyboard_shortcut_service', None)
+            if service is not None:
+                service.executer(nom)
+        return _lancer
+
+    @staticmethod
+    def _avec_touche(texte: str, touche: str) -> str:
+        """Libellé suivi de la touche (⌘D sur Mac, Ctrl+D ailleurs), pour une touche
+        laissée au tableau : en vrai raccourci de menu, elle partirait aussi depuis
+        un champ texte (⌘↑ y place le curseur au début)."""
+        return f"{texte}   {QKeySequence(touche).toString(QKeySequence.NativeText)}"
+
+    def _remplir_menu_aller_a(self, menu: QMenu, executer):
+        """Affichage › Aller à : cellule vide (⌘↑ / ⌘↓, laissées au tableau) et ligne à
+        traiter tous types confondus (⌘G / ⌘⇧G)."""
+        mw = self.main_window
+        controleur = lambda: getattr(mw, 'table_controller', None)
+
+        def tous(direction):
+            return lambda: controleur() and controleur().aller_ligne_a_traiter(direction)
+        for groupe in (
+                (self._action(self._avec_touche("Cellule vide précédente", "Ctrl+Up"),
+                              "Cellule vide précédente de la colonne, ou tout en haut",
+                              executer("smart_navigate_up")),
+                 self._action(self._avec_touche("Cellule vide suivante", "Ctrl+Down"),
+                              "Cellule vide suivante de la colonne, ou tout en bas",
+                              executer("smart_navigate_down"))),
+                (self._action("Ligne à traiter précédente",
+                              "Ligne incomplète, auto-complétée ou au type proposé, la plus "
+                              "proche au-dessus (Cmd+Maj+G)", tous('up'), "Ctrl+Shift+G"),
+                 self._action("Ligne à traiter suivante",
+                              "Ligne incomplète, auto-complétée ou au type proposé, la plus "
+                              "proche au-dessous (Cmd+G)", tous('down'), "Ctrl+G"))):
+            if menu.actions():
+                menu.addSeparator()
+            for action in groupe:
+                action.setMenuRole(QAction.NoRole)
+                menu.addAction(action)
 
     def _remplir_menu_affichage(self, display_menu: QMenu):
         """Menu Affichage — tout ce qui concerne la présentation des données"""
@@ -269,6 +389,10 @@ class ToolbarService:
         columns_action.setToolTip("Configurer l'affichage des colonnes")
         columns_action.triggered.connect(getattr(self.main_window, '_configure_columns', lambda: None))
         display_menu.addAction(columns_action)
+        display_menu.addAction(self._action(
+            "Aller aux filtres de colonne",
+            "Curseur dans le filtre de la colonne sélectionnée ; les filtres s'affichent "
+            "s'ils étaient masqués (Cmd+Alt+F)", '_aller_aux_filtres', "Ctrl+Alt+F"))
 
         display_menu.addSeparator()
 

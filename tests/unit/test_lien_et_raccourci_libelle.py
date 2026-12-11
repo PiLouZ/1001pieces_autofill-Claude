@@ -85,21 +85,16 @@ def raccourcis(qapp):
 
 
 def test_cmd_maj_l_ouvre_l_edition_du_libelle(raccourcis):
-    for cmd in (Qt.ControlModifier, Qt.MetaModifier):
-        assert raccourcis.handle_key_press_event(_touche(Qt.Key_L, cmd | Qt.ShiftModifier))
-    assert raccourcis.parent_window.piece_management_service.appels == 2
+    """⌘⇧L est passé au menu Édition (lot B) ; l'action reste celle du service."""
+    assert raccourcis.executer("edit_piece_label")
+    assert raccourcis.parent_window.piece_management_service.appels == 1
 
 
-def test_cmd_l_seul_ne_declenche_rien(raccourcis):
-    assert not raccourcis.handle_key_press_event(_touche(Qt.Key_L, Qt.ControlModifier))
-    assert not raccourcis.handle_key_press_event(_touche(Qt.Key_L, Qt.ShiftModifier))
+def test_la_touche_n_est_plus_dans_le_service(raccourcis):
+    """Une entrée de menu passe avant keyPressEvent : la touche a quitté le service."""
+    for mods in (Qt.ControlModifier | Qt.ShiftModifier, Qt.ControlModifier, Qt.ShiftModifier):
+        assert not raccourcis.handle_key_press_event(_touche(Qt.Key_L, mods))
     assert raccourcis.parent_window.piece_management_service.appels == 0
-
-
-def test_raccourcis_existants_intacts(raccourcis):
-    """Cmd+N reste « nouvelle ligne », avec ou sans Maj comme avant."""
-    assert raccourcis.shortcut_actions[Qt.Key_N][0] == "new_row"
-    assert Qt.Key_N not in raccourcis.shift_shortcut_actions
 
 
 # ── Résolution de la référence tapée ──

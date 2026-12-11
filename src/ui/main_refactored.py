@@ -2616,6 +2616,46 @@ class MainWindow(QMainWindow):
         """Ouvrir la fenêtre de gestion des pièces - Phase 2.14: Délégation vers PieceManagementService"""
         self.piece_management_service.open_pieces_manager()
 
+    def _nouvelle_piece_sans_appareil(self):
+        """Données › Nouvelle pièce… (Cmd+Maj+N) : la fenêtre « Nouvelle pièce » du
+        gestionnaire, puis les messages de la carte « Pièce seule »."""
+        from .pieces_manager import ouvrir_nouvelle_piece
+        return ouvrir_nouvelle_piece(self, self.db_manager,
+                                     self.piece_management_service.annoncer_piece_seule)
+
+    def _exporter_csv_raccourci(self):
+        """Fichier › Exporter en CSV… (Cmd+E) : comme le bouton « Exporter CSV » ;
+        grisé, il dit pourquoi dans la barre d'état."""
+        bouton = getattr(self, 'export_csv_btn', None)
+        if bouton is not None and not bouton.isEnabled():
+            from .ui_component_service import InfobulleSiInactif
+            self.statusbar.showMessage("Exporter CSV : " + InfobulleSiInactif.RAISON,
+                                       Config.STATUS_MESSAGE_TIMEOUT)
+            return
+        self._export_data(ExportFormat.CSV)
+
+    def _aller_aux_filtres(self):
+        """Affichage › Aller aux filtres de colonne (Cmd+Alt+F) : les filtres
+        s'affichent s'ils sont masqués (choix retenu, comme l'entonnoir), curseur
+        dans celui de la colonne sélectionnée, sinon dans le premier."""
+        controleur = getattr(self, 'table_controller', None)
+        if controleur is None:
+            return
+        bouton = getattr(controleur, 'filters_toggle_btn', None)
+        if bouton is not None and not bouton.isChecked():
+            bouton.setChecked(True)     # toggled → _toggle_column_filters (mémorisé)
+        filtres = getattr(controleur, 'filter_widgets', {}) or {}
+        colonne = self.table.currentIndex().column() if self.table.currentIndex().isValid() else -1
+        champ = filtres.get(colonne)
+        if champ is None:
+            champ = next((filtres[c] for c in sorted(filtres) if filtres[c] is not None), None)
+        if champ is None:
+            return
+        champ.setFocus(Qt.ShortcutFocusReason)
+        saisie = champ.lineEdit() if hasattr(champ, 'lineEdit') and champ.lineEdit() else champ
+        if hasattr(saisie, 'selectAll'):
+            saisie.selectAll()
+
     def _update_incomplete_button_visibility(self):
         """Mettre à jour la visibilité du bouton incomplètes selon les données"""
         return self._safe_update_incomplete_button_visibility()
