@@ -784,5 +784,17 @@ class SEOService:
 
     @classmethod
     def _classer_fabricants(cls, poids_fabricants: Dict[str, int]) -> List[str]:
-        """Fabricants du plus grand au plus petit nombre de modèles compatibles."""
-        return cls._par_poids(poids_fabricants) if poids_fabricants else ["multi-marques"]
+        """
+        Fabricants du plus grand au plus petit nombre de modèles compatibles, les
+        marques connues en France d'abord (MarquesConnues) parmi celles qui équipent
+        au moins PART_MINIMALE des modèles de la première : « Bauknecht, Whirlpool »
+        devient « Whirlpool, Bauknecht ». Le titre de fiche suit le même ordre.
+        """
+        if not poids_fabricants:
+            return ["multi-marques"]
+        from src.core.constants import MarquesConnues
+        par_poids = cls._par_poids(poids_fabricants)
+        seuil = poids_fabricants[par_poids[0]] * MarquesConnues.PART_MINIMALE
+        connues = [m for m in par_poids
+                   if m.casefold() in MarquesConnues.MARQUES and poids_fabricants[m] >= seuil]
+        return connues + [m for m in par_poids if m not in connues]
