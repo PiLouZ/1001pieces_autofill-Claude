@@ -268,8 +268,53 @@ class SEOGenerator:
         "chauffage": "radiateur",
     }
 
+    # ── Titles courts (lot 3 de l'audit SEO + SEA du 2026-12-11) ──
+    # Sous SEUIL_ENRICHISSEMENT_PX, le title cite entre parenthèses le nom courant
+    # de la pièce quand son libellé en emploie un autre (« Joint de hublot
+    # (manchette) ») : une 2ᵉ requête réelle, sans bourrage. Au-dessus, rien n'est
+    # ajouté (remplir jusqu'à 590 px avec du générique ressemble à du bourrage).
+    # Chaque entrée : (expression du libellé, nom courant, types concernés ou None).
+    # Le nom courant n'est ajouté que s'il tient sans rien retirer d'autre.
+    SEUIL_ENRICHISSEMENT_PX = 450
+    _LINGE = ("lave-linge", "lave-linge top", "lavante-séchante")
+    SYNONYMES_PIECES = [
+        ("joint de hublot", "manchette", _LINGE),
+        ("manchette", "joint de hublot", _LINGE),
+        ("soufflet", "joint de hublot", _LINGE),
+        ("charbons moteur", "balais moteur", None),
+        ("charbons", "balais", None),
+        ("balais moteur", "charbons", None),
+        ("clayette", "étagère", ("réfrigérateur", "congélateur", "cave à vin")),
+        ("aube", "releveur", _LINGE + ("sèche-linge",)),
+        ("résistance de sole", "résistance inférieure", None),
+        ("résistance de voûte", "résistance supérieure", None),
+        ("durite", "tuyau", None),
+        ("verrou de porte", "sécurité de porte", _LINGE + ("lave-vaisselle", "sèche-linge")),
+        ("sécurité de porte", "verrou de porte", _LINGE + ("lave-vaisselle", "sèche-linge")),
+        ("bras de lavage", "bras d'aspersion", ("lave-vaisselle",)),
+        ("bras d'aspersion", "bras de lavage", ("lave-vaisselle",)),
+        ("pompe de cyclage", "pompe de circulation", ("lave-vaisselle",)),
+        ("panier à couverts", "range-couverts", ("lave-vaisselle",)),
+        ("tiroir à produits", "bac à lessive", _LINGE),
+        ("boîte à produits", "bac à lessive", _LINGE),
+        ("filtre à charbon", "filtre anti-odeurs", ("hotte",)),
+        ("ampoule", "lampe", None),
+    ]
+
     def __init__(self):
         self.last_generation_info = {}
+
+    def _avec_synonyme(self, libelle: str, type_norm: str) -> Optional[Tuple[str, str]]:
+        """Libellé avec le nom courant de la pièce entre parenthèses, juste après
+        l'expression qu'il double, et ce nom ; None si aucun ne s'applique."""
+        for expression, synonyme, types in self.SYNONYMES_PIECES:
+            if types is not None and type_norm not in types:
+                continue
+            m = re.search(rf"(?<![\w-]){re.escape(expression)}(?![\w-])", libelle, re.IGNORECASE)
+            if m is None or synonyme.lower() in libelle.lower():
+                continue
+            return libelle[:m.end()] + f" ({synonyme})" + libelle[m.end():], synonyme
+        return None
 
     def _type_des_metas(self, type_appareil: str) -> str:
         """Type normalisé, l'accessoire remplacé par l'appareil qu'il équipe."""
@@ -370,6 +415,17 @@ class SEOGenerator:
                 if title_v == complet_v:
                     appellation = choix.terme
                     title_complet, title, marques_retenues = complet_v, title_v, retenues_v
+
+        # Title court : le nom courant de la pièce, s'il tient sans rien coûter
+        synonyme = None
+        if largeur_px(title, TAILLE_TITLE_PX) < self.SEUIL_ENRICHISSEMENT_PX:
+            enrichi = self._avec_synonyme(description_clean, type_clean)
+            if enrichi is not None:
+                libelle_enrichi, nom = enrichi
+                court, retenues = self._raccourcir_title(
+                    template, reference_clean, libelle_enrichi, appellation, marques, max_length)
+                if f"({nom})" in court and " ".join(court.replace(f" ({nom})", "").split()) == title:
+                    title, marques_retenues, synonyme = court, retenues, nom
         fabricants_utilises = ", ".join(marques_retenues)
 
         generation_info = {
@@ -386,6 +442,12 @@ class SEOGenerator:
             'variante': variante % len(self.META_TITLE_TEMPLATES),
             'nb_variantes': len(self.META_TITLE_TEMPLATES),
             'appellation': appellation,
+            'synonyme': synonyme,
+            # Libellé d'un seul mot et title court : à compléter à la main, aucun
+            # ajout automatique ne le rendrait pertinent (« Support four Neff »)
+            'libelle_trop_court': (len(description_clean.split()) == 1
+                                   and largeur_px(title, TAILLE_TITLE_PX)
+                                   < self.SEUIL_ENRICHISSEMENT_PX),
         }
 
         self.last_generation_info['title'] = generation_info

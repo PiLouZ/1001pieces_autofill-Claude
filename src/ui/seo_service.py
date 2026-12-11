@@ -89,8 +89,21 @@ class SEOService:
             detailed_message += f"\n==> Fabricants inclus: {result['info']['fabricants_count']}"
         if result['info']['truncated']:
             detailed_message += "\n==> Titre raccourci (mots entiers retirés pour tenir dans la largeur)"
+        if result['info'].get('synonyme'):
+            detailed_message += f"\n==> Nom courant ajouté : « {result['info']['synonyme']} »"
+        lien = None
+        if result['info'].get('libelle_trop_court'):
+            # Libellé d'un seul mot : rien d'automatique ne rend « Support four Neff »
+            # pertinent (audit SEO + SEA 2026-12-11), seul un libellé plus précis
+            from urllib.parse import quote
+            from src.core.constants import UIConfig
+            ref = search_data['reference']
+            detailed_message += ("\n==> Libellé d'un seul mot : le préciser (« Support de "
+                                 "grille » plutôt que « Support ») rendrait le titre plus pertinent")
+            lien = (UIConfig.LIEN_HISTORIQUE_LIBELLE + quote(ref, safe=""),
+                    f"Compléter le libellé de {ref}  (⌘⇧L)")
 
-        self.main_window.user_interaction_service.add_to_history(detailed_message)
+        self.main_window.user_interaction_service.add_to_history(detailed_message, lien=lien)
         self.main_window.statusbar.showMessage(status_msg, 3000)
             
         
