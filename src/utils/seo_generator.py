@@ -246,8 +246,44 @@ class SEOGenerator:
         "lave-linge top": "lave-linge top",
     }
 
+    # « Appareils » qui sont des accessoires BSH (kit de recyclage DHZ5325, panier
+    # SMZ5100…) : les métas citent l'appareil qu'ils équipent (décision client
+    # 2026-12-11). « Kit de recyclage régénérant kit de recyclage Bosch » devient
+    # « … hotte Bosch ». La base, les titres de fiche et les appellations gardent
+    # le type tel quel.
+    APPAREILS_DES_ACCESSOIRES = {
+        "kit de recyclage": "hotte",
+        "kit d'évacuation": "hotte",
+        "kit d’évacuation": "hotte",
+        "panier à couverts": "lave-vaisselle",
+        "tiroir à couverts": "lave-vaisselle",
+    }
+
+    # Terme cité dans le méta title à la place du type en base : celui que tapent
+    # les acheteurs (audit SEO + SEA 2026-12-11, décision client le même jour,
+    # en sachant que « radiateur » est inexact pour les sèche-serviettes et
+    # accumulateurs). La méta description garde ses appellations.
+    TERMES_TITLE = {
+        "lavante-séchante": "lave-linge séchant",
+        "chauffage": "radiateur",
+    }
+
     def __init__(self):
         self.last_generation_info = {}
+
+    def _type_des_metas(self, type_appareil: str) -> str:
+        """Type normalisé, l'accessoire remplacé par l'appareil qu'il équipe."""
+        type_norm = self._normalize_type(type_appareil)
+        return self.APPAREILS_DES_ACCESSOIRES.get(type_norm, type_norm)
+
+    @staticmethod
+    def _type_dans(texte: str, type_appareil: str) -> bool:
+        """Le type figure déjà dans le libellé (« Vitre pour porte de four ») : le
+        répéter (« … de four four Juno ») se lit comme du bourrage."""
+        if not type_appareil:
+            return False
+        return re.search(rf"(?<![\w-]){re.escape(type_appareil)}(?![\w-])", texte,
+                         re.IGNORECASE) is not None
 
     def _normalize_type(self, type_appareil: str) -> str:
         return self.normaliser_type(type_appareil)
@@ -307,7 +343,8 @@ class SEOGenerator:
         """
         reference_clean = reference.strip()
         description_clean = self._adjust_first_char(description.strip(), upper=True)
-        type_clean = self._normalize_type(type_appareil)
+        type_clean = self._type_des_metas(type_appareil)
+        type_title = self.TERMES_TITLE.get(type_clean, type_clean)
         marques = self._marques_uniques(fabricants)[:self.MAX_MARQUES]
 
         template = self._choose_title_template(reference_clean, variante)
@@ -322,8 +359,8 @@ class SEOGenerator:
                 template, reference_clean, description_clean, type_rendu, marques, max_length)
             return complet, court, retenues
 
-        appellation = type_clean
-        title_complet, title, marques_retenues = _rediger(type_clean)
+        appellation = type_title
+        title_complet, title, marques_retenues = _rediger(type_title)
         if appellations is not None:
             choix = appellations.choisir(type_clean, reference_clean, 'meta_title')
             if not choix.principal:
@@ -400,7 +437,11 @@ class SEOGenerator:
     @staticmethod
     def _rendre_title(template: str, reference: str, description: str,
                       type_appareil: str, marques: List[str]) -> str:
-        # " ".join(split()) : un champ vide ne laisse pas de double espace
+        # " ".join(split()) : un champ vide ne laisse pas de double espace ; le
+        # type déjà dans le libellé n'est pas répété (ni « pour » devant lui)
+        if SEOGenerator._type_dans(description, type_appareil):
+            template = template.replace(" pour {type_appareil}", "").replace("{type_appareil}", "")
+            type_appareil = ""
         return " ".join(template.format(reference=reference, description=description,
                                         type_appareil=type_appareil,
                                         fabricants=", ".join(marques)).split())
@@ -486,8 +527,11 @@ class SEOGenerator:
         meilleur = None
         for parts, valeur_lib, nb_contr, m_lib, sens, a_pour in libelles:
             base = ajoute(ref, m_lib)
+            # Type déjà dans le libellé gardé : il compte comme cité, sans être
+            # répété ni précédé de « pour »
+            deja = self._type_dans(parts[0] if parts else "", type_appareil)
             for bonus, garde_type, garde_pour, n in options:
-                if garde_pour and a_pour:
+                if garde_pour and (a_pour or deja):
                     continue
                 cle = (valeur_lib + bonus, -nb_contr)
                 if meilleur is not None and cle < meilleur[0][:2]:
@@ -495,14 +539,14 @@ class SEOGenerator:
                 m = base
                 if garde_pour:
                     m = ajoute(m, m_pour)
-                if garde_type:
+                if garde_type and not deja:
                     m = ajoute(m, m_type)
                 m = ajoute(m, m_marques[n])
                 if m[2] > max_length or max(m[0], m[1]) > self.TITLE_MAX_PX:
                     continue
                 cle = cle + (max(m[0], m[1]),)
                 if meilleur is None or cle > meilleur[0]:
-                    meilleur = (cle, parts, sens, garde_type, garde_pour, n)
+                    meilleur = (cle, parts, sens, garde_type and not deja, garde_pour, n)
         if meilleur is None:
             return None
         _, parts, sens, garde_type, garde_pour, n = meilleur
@@ -605,7 +649,7 @@ class SEOGenerator:
         """
         reference_clean = reference.strip()
         description_clean = self._adjust_first_char(description.strip(), upper=False)
-        type_clean = self._normalize_type(type_appareil)
+        type_clean = self._type_des_metas(type_appareil)
         anciennes = [r.strip() for r in (anciennes_refs or []) if r and r.strip()]
         anciennes = anciennes[:self.MAX_ANCIENNES_REFS]
         equivs = [r.strip() for r in (equivalentes or []) if r and r.strip()]

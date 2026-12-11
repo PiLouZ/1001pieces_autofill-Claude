@@ -84,7 +84,7 @@ def test_la_marque_revient_quand_la_place_se_libere(gen, monkeypatch):
 def test_sigle_interne_jamais_repris(gen, monkeypatch):
     t = _title(gen, monkeypatch, AVEC_POUR, "S136AA3181HS", "Boitier de commande MR303 SAV N317",
                "Chauffage", ["Airélec"])
-    assert t == "S136AA3181HS Boitier de commande MR303 chauffage Airélec"
+    assert t == "S136AA3181HS Boitier de commande MR303 radiateur Airélec"
 
 
 def test_le_premier_code_vaut_mieux_que_deux_marques(gen, monkeypatch):
@@ -113,6 +113,59 @@ def test_title_qui_tient_inchange(gen, monkeypatch):
     t = _title(gen, monkeypatch, AVEC_POUR, "46001221", "Joint de hublot", "Lave-linge",
                ["Candy", "Hoover", "Otsein"])
     assert t == "46001221 Joint de hublot pour lave-linge Candy, Hoover, Otsein"
+
+
+# ── Type d'appareil (lot 2, décisions client 2026-12-11) ──
+
+def test_type_deja_dans_le_libelle_pas_repete(gen, monkeypatch):
+    t = _title(gen, monkeypatch, AVEC_POUR, "8996619268783", "Vitre intérieure pour porte de four",
+               "Four", ["Juno"])
+    assert t == "8996619268783 Vitre intérieure pour porte de four Juno"
+    t = _title(gen, monkeypatch, AVEC_POUR, "00154686", "Bougie plaque en céramique",
+               "Plaque", ["Bosch", "Siemens"])
+    assert t == "00154686 Bougie plaque en céramique Bosch, Siemens"
+
+
+def test_type_repris_si_le_mot_du_libelle_part(gen, monkeypatch):
+    """Le libellé raccourci a perdu « de four » : le type revient."""
+    t = _title(gen, monkeypatch, SANS_POUR, "488000536408",
+               "Platine de commande à programmer avec sélecteur de four et sélecteur température",
+               "Four", ["Whirlpool"])
+    assert t.endswith(" four Whirlpool") and t.count("four") == 1
+
+
+def test_type_reconnu_en_mot_entier(gen):
+    assert gen._type_dans("Joint de four", "four")
+    assert not gen._type_dans("Fourche de porte", "four")
+    assert not gen._type_dans("Joint four-vapeur", "four")
+
+
+@pytest.mark.parametrize("type_base,attendu", [
+    ("Kit de recyclage", "hotte"), ("Kit d'évacuation", "hotte"),
+    ("Panier à couverts", "lave-vaisselle"), ("Tiroir à couverts", "lave-vaisselle"),
+])
+def test_accessoire_remplace_par_l_appareil(gen, monkeypatch, type_base, attendu):
+    t = _title(gen, monkeypatch, SANS_POUR, "17002189", "Filtre", type_base, ["Bosch"])
+    assert t == f"17002189 Filtre {attendu} Bosch"
+    d = gen.generate_meta_description(reference="17002189", description="Filtre",
+                                      type_appareil=type_base, fabricants=["Bosch"])
+    assert type_base.lower() not in d['description'].lower()
+
+
+@pytest.mark.parametrize("type_base,terme", [
+    ("Lavante-séchante", "lave-linge séchant"), ("Chauffage", "radiateur"),
+])
+def test_terme_du_title(gen, monkeypatch, type_base, terme):
+    """Le title cite le terme que tapent les acheteurs ; la description garde
+    ses appellations (son gabarit suit le type en base)."""
+    t = _title(gen, monkeypatch, SANS_POUR, "R1", "Pompe", type_base, ["Candy"])
+    assert t == f"R1 Pompe {terme} Candy"
+
+
+def test_titre_de_fiche_garde_le_type_en_base(gen):
+    """Les titres de fiche (bouton Titre) ne sont pas concernés."""
+    assert gen._normalize_type("Kit de recyclage") == "kit de recyclage"
+    assert gen._normalize_type("Chauffage") == "chauffage"
 
 
 # ── Découpage du libellé ──
