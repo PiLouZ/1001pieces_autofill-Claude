@@ -27,7 +27,9 @@ _METHODES = ('_undo', '_redo', '_import_file', '_clean_data', '_open_agora_dialo
              '_open_export_fiches_reprises', '_export_supersession_chains', '_open_export_config',
              '_open_regles_codes', '_open_history_view', '_open_log_viewer', '_open_fts5_manager',
              '_open_restore_backup_dialog', '_export_application', '_open_pieces_manager',
-             '_show_local_guide', '_refresh_application', '_configure_columns')
+             '_show_local_guide', '_refresh_application', '_configure_columns',
+             '_exporter_csv_raccourci', '_nouvelle_piece_sans_appareil', '_aller_aux_filtres',
+             '_show_column_values_list')
 
 
 @pytest.fixture
@@ -54,11 +56,14 @@ def test_barre_de_menus(barre):
     menus = _menus(fen)
     assert list(menus) == ["Fichier", "Édition", "Affichage", "Données", "Site", "Outils", "Aide"]
     assert menus["Fichier"] == ["Importer un fichier PDF ou CSV…", "Importer depuis Agora…",
-                                "Lire une fiche du site…", "Sauvegarder", "Exporter l'application…"]
-    assert menus["Édition"] == ["Annuler", "Rétablir"]
+                                "Lire une fiche du site…", "Sauvegarder", "Exporter en CSV…",
+                                "Exporter l'application…"]
+    assert menus["Édition"][:4] == ["Annuler", "Rétablir", "Nouvel appareil", "Rechercher une pièce"]
+    assert menus["Édition"][4].startswith("Valeurs de la colonne…")
+    assert menus["Édition"][5] == "Libellé de la pièce recherchée…"
     assert menus["Affichage"][-1] == "Rafraîchir" and "Colonnes" in menus["Affichage"]
     assert menus["Données"] == ["Compléter le tableau", "Nettoyer les doublons", "Pièces",
-                                "Règles de nomenclature…", "Historique des modifications…"]
+                                "Nouvelle pièce…", "Règles de nomenclature…", "Historique des modifications…"]
     assert menus["Site"] == ["Fiche 1001pieces…", "Règles des codes produit…", "Importer les fiches du site…",
                              "Fiches du site à refaire…", "Exporter les fiches reprises (EveryParts)…"]
     assert menus["Outils"] == ["Configuration des exports…", "Configuration du collage", "Index de recherche FTS5",

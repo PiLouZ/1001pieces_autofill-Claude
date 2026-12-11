@@ -143,8 +143,13 @@ class PieceManagementService:
             True si la pièce a été créée (ou une réf. fantôme promue) ;
             False si elle existait déjà ou en cas d'erreur (la carte reste ouverte).
         """
-        uis = self.main_window.user_interaction_service
         resultat = self.main_window.db_manager.creer_piece_seule(ref_piece, libelle_piece)
+        return self.annoncer_piece_seule(ref_piece, resultat)
+
+    def annoncer_piece_seule(self, ref_piece: str, resultat) -> bool:
+        """Messages après creer_piece_seule (carte « Pièce seule » et fenêtre
+        « Nouvelle pièce » de la fenêtre principale). True si créée ou promue."""
+        uis = self.main_window.user_interaction_service
         if resultat == 'existante':
             uis.show_info(f"La référence « {ref_piece} » existe déjà dans le catalogue.")
             return False

@@ -117,12 +117,13 @@ class TestKeyboardShortcutService:
         assert shortcut_service._detect_cmd_modifier(event) is False
 
     def test_handle_new_row_shortcut(self, shortcut_service, mock_key_event):
-        """Test du raccourci Cmd+N (nouvelle ligne)"""
+        """Cmd+N est au menu Édition (lot B) : la touche a quitté le service,
+        l'action « new_row » reste lancée par executer()."""
         event = mock_key_event(Qt.Key.Key_N, Qt.ControlModifier)
+        assert shortcut_service.handle_key_press_event(event) is False
+        shortcut_service.parent_window._add_new_row.assert_not_called()
 
-        result = shortcut_service.handle_key_press_event(event)
-
-        assert result is True
+        assert shortcut_service.executer("new_row") is True
         shortcut_service.parent_window._add_new_row.assert_called_once()
 
     def test_handle_save_shortcut(self, shortcut_service, mock_key_event):
@@ -137,13 +138,12 @@ class TestKeyboardShortcutService:
         shortcut_service.parent_window._manual_save.assert_called_once()
 
     def test_handle_find_shortcut(self, shortcut_service, mock_key_event):
-        """Test du raccourci Cmd+F (rechercher)"""
+        """Cmd+F est au menu Édition : executer("find") place le curseur dans la recherche"""
         event = mock_key_event(Qt.Key.Key_F, Qt.ControlModifier)
         event.matches = Mock(side_effect=lambda key: key == QKeySequence.StandardKey.Find)
+        assert shortcut_service.handle_key_press_event(event) is False
 
-        result = shortcut_service.handle_key_press_event(event)
-
-        assert result is True
+        assert shortcut_service.executer("find") is True
         shortcut_service.parent_window.search_input.setFocus.assert_called_once()
         shortcut_service.parent_window.search_input.selectAll.assert_called_once()
 
@@ -228,8 +228,9 @@ class TestKeyboardShortcutService:
     def test_handle_f5_refresh_shortcut(self, shortcut_service, mock_key_event):
         """Test du raccourci F5 (actualiser)"""
         event = mock_key_event(Qt.Key.Key_F5)
-
-        result = shortcut_service.handle_key_press_event(event)
+        # F5 et Cmd+R : menu Affichage › Rafraîchir ; l'action du service reste appelable
+        assert shortcut_service.handle_key_press_event(event) is False
+        result = shortcut_service.executer("refresh")
 
         assert result is True
         shortcut_service.parent_window.advanced_search_service.get_current_search_term_with_fallback.assert_called_once()
@@ -239,8 +240,9 @@ class TestKeyboardShortcutService:
     def test_handle_f12_log_viewer_shortcut(self, shortcut_service, mock_key_event):
         """Test du raccourci F12 (visualiseur de logs)"""
         event = mock_key_event(Qt.Key.Key_F12)
-
-        result = shortcut_service.handle_key_press_event(event)
+        # F12 : menu Outils › Journal
+        assert shortcut_service.handle_key_press_event(event) is False
+        result = shortcut_service.executer("log_viewer")
 
         assert result is True
         shortcut_service.parent_window._open_log_viewer.assert_called_once()
@@ -252,7 +254,7 @@ class TestKeyboardShortcutService:
         result = shortcut_service.handle_key_press_event(event)
 
         assert result is True
-        shortcut_service.parent_window.advanced_search_service.clear_search_ui.assert_called_once()
+        shortcut_service.parent_window.advanced_search_service.effacer_recherche_puis_filtres.assert_called_once()
 
     def test_unhandled_shortcut(self, shortcut_service, mock_key_event):
         """Test d'un raccourci non géré"""
@@ -274,16 +276,16 @@ class TestKeyboardShortcutService:
         """Test que les signaux sont émis correctement"""
         # On ne peut pas mocker directement les signaux PyQt5
         # On vérifie plutôt que les méthodes qui émettent les signaux fonctionnent
-        event = mock_key_event(Qt.Key.Key_N, Qt.ControlModifier)
+        event = mock_key_event(Qt.Key.Key_Z, Qt.ControlModifier)
         result = shortcut_service.handle_key_press_event(event)
 
         assert result is True
-        shortcut_service.parent_window._add_new_row.assert_called_once()
+        shortcut_service.parent_window._undo.assert_called_once()
 
     def test_modifier_detection_signal(self, shortcut_service, mock_key_event):
         """Test que le signal de détection de modificateur fonctionne"""
         # Test que la détection de modificateur fonctionne correctement
-        event = mock_key_event(Qt.Key.Key_N, Qt.ControlModifier)
+        event = mock_key_event(Qt.Key.Key_Z, Qt.ControlModifier)
         result = shortcut_service.handle_key_press_event(event)
 
         assert result is True
@@ -291,7 +293,7 @@ class TestKeyboardShortcutService:
     def test_error_handling_no_parent(self, mock_key_event):
         """Test de la gestion d'erreur sans parent"""
         service = KeyboardShortcutService(parent=None)
-        event = mock_key_event(Qt.Key.Key_N, Qt.ControlModifier)
+        event = mock_key_event(Qt.Key.Key_Z, Qt.ControlModifier)
 
         result = service.handle_key_press_event(event)
 
@@ -300,9 +302,9 @@ class TestKeyboardShortcutService:
     def test_error_handling_missing_method(self, shortcut_service, mock_key_event):
         """Test de la gestion d'erreur pour une méthode manquante"""
         # Supprimer une méthode du parent
-        del shortcut_service.parent_window._add_new_row
+        del shortcut_service.parent_window._undo
 
-        event = mock_key_event(Qt.Key.Key_N, Qt.ControlModifier)
+        event = mock_key_event(Qt.Key.Key_Z, Qt.ControlModifier)
         result = shortcut_service.handle_key_press_event(event)
 
         assert result is False
@@ -316,11 +318,18 @@ class TestKeyboardShortcutService:
     def test_setup_default_shortcuts(self, shortcut_service):
         """Test que les raccourcis par défaut sont correctement configurés"""
         # Vérifier quelques raccourcis clés
-        assert Qt.Key.Key_N in shortcut_service.shortcut_actions
         assert Qt.Key.Key_Z in shortcut_service.shortcut_actions
         assert "Save" in shortcut_service.standard_shortcuts
-        assert Qt.Key.Key_F5 in shortcut_service.function_key_shortcuts
         assert Qt.Key.Key_Escape in shortcut_service.function_key_shortcuts
+        # Passées aux menus (lot B) : plus dans le service
+        assert Qt.Key.Key_N not in shortcut_service.shortcut_actions
+        assert "Find" not in shortcut_service.standard_shortcuts
+        assert Qt.Key.Key_F5 not in shortcut_service.function_key_shortcuts
+        assert Qt.Key.Key_F12 not in shortcut_service.function_key_shortcuts
+        assert not shortcut_service.shift_shortcut_actions
+        # Laissées au service / au tableau (un menu les volerait aux champs texte)
+        for touche in (Qt.Key.Key_D, Qt.Key.Key_Up, Qt.Key.Key_Down):
+            assert touche in shortcut_service.shortcut_actions
 
 
 if __name__ == '__main__':

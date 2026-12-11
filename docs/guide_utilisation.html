@@ -83,13 +83,13 @@ l'application exportée, contient quelques PDF et un CSV d'exemple.</div>
 <p>Tout le reste est dans la <b>barre de menus</b> (en haut de l'écran sur Mac, en haut de la fenêtre sur Windows) :</p>
 <table>
   <tr><th>Menu</th><th>Contenu</th></tr>
-  <tr><td><b>Fichier</b></td><td>Importer un fichier PDF ou CSV (Cmd+O), importer depuis Agora (Cmd+Maj+A), lire une fiche du site ; sauvegarder (Cmd+S) ; exporter l'application</td></tr>
-  <tr><td><b>Édition</b></td><td>Annuler (Cmd+Z), rétablir (Cmd+Maj+Z ou Cmd+Y)</td></tr>
-  <tr><td><b>Affichage</b></td><td>Colonnes, position de la recherche pièce, <b>hauteur des lignes</b> (compacte, normale, aérée) ; rafraîchir (F5)</td></tr>
-  <tr><td><b>Données</b></td><td>Compléter le tableau (Cmd+Maj+C), nettoyer les doublons ; pièces, règles de nomenclature, historique des modifications</td></tr>
-  <tr><td><b>Site</b></td><td>Fiche 1001pieces, règles des codes produit ; importer les fiches du site (lots), fiches du site à refaire, exporter les fiches reprises (EveryParts)</td></tr>
-  <tr><td><b>Outils</b></td><td>Configuration des exports, configuration du collage ; index de recherche FTS5, chaînes de supersession (CSV), restaurer une sauvegarde ; journal (logs)</td></tr>
-  <tr><td><b>Aide</b></td><td>Guide d'utilisation</td></tr>
+  <tr><td><b>Fichier</b></td><td>Importer un fichier PDF ou CSV (Cmd+O), importer depuis Agora (Cmd+Maj+A), lire une fiche du site ; sauvegarder (Cmd+S) ; exporter en CSV (Cmd+E), exporter l'application</td></tr>
+  <tr><td><b>Édition</b></td><td>Annuler (Cmd+Z), rétablir (Cmd+Maj+Z ou Cmd+Y) ; nouvel appareil (Cmd+N), rechercher une pièce (Cmd+F) ; valeurs de la colonne (Cmd+D), libellé de la pièce recherchée (Cmd+Maj+L)</td></tr>
+  <tr><td><b>Affichage</b></td><td>Colonnes, aller aux filtres de colonne (Cmd+Alt+F), position de la recherche pièce, <b>hauteur des lignes</b> (compacte, normale, aérée) ; <b>Aller à</b> : cellule vide précédente / suivante (Cmd+Haut / Cmd+Bas), ligne à traiter précédente / suivante (Cmd+Maj+G / Cmd+G) ; rafraîchir (F5 ou Cmd+R)</td></tr>
+  <tr><td><b>Données</b></td><td>Compléter le tableau (Cmd+Maj+C), nettoyer les doublons ; pièces (Cmd+Maj+P), nouvelle pièce (Cmd+Maj+N), règles de nomenclature, historique des modifications (Cmd+Maj+H)</td></tr>
+  <tr><td><b>Site</b></td><td>Fiche 1001pieces (Cmd+I), règles des codes produit ; importer les fiches du site (lots), fiches du site à refaire, exporter les fiches reprises (EveryParts)</td></tr>
+  <tr><td><b>Outils</b></td><td>Configuration des exports, configuration du collage ; index de recherche FTS5, chaînes de supersession (CSV), restaurer une sauvegarde ; journal (logs, F12)</td></tr>
+  <tr><td><b>Aide</b></td><td>Guide d'utilisation (Cmd+?)</td></tr>
 </table>
 
 <h3>Filtres au-dessus du tableau</h3>
@@ -304,6 +304,7 @@ l'application exportée, contient quelques PDF et un CSV d'exemple.</div>
   <tr><td class="key">Cmd+V</td><td>Coller depuis le presse-papiers</td></tr>
   <tr><td class="key">Cmd+S</td><td>Enregistrer tout de suite ce qui serait en attente (chaque modification l'est déjà aussitôt)</td></tr>
   <tr><td class="key">Cmd+D</td><td>Valeurs existantes de la colonne ; sur plusieurs lignes sélectionnées (Type, Fabricant), une valeur pour toutes</td></tr>
+  <tr><td class="key">Cmd+Maj+N</td><td>Nouvelle pièce au catalogue, sans appareil (même fenêtre que « + Nouvelle pièce » du gestionnaire)</td></tr>
   <tr><td class="key">Suppr</td><td>Vider les cellules sélectionnées</td></tr>
 </table>
 
@@ -311,7 +312,9 @@ l'application exportée, contient quelques PDF et un CSV d'exemple.</div>
 <table>
   <tr><th>Raccourci</th><th>Action</th></tr>
   <tr><td class="key">Entrée</td><td>Ligne suivante, même colonne</td></tr>
-  <tr><td class="key">Cmd+Haut / Cmd+Bas</td><td>Cellule vide précédente / suivante (ou tout en haut / en bas)</td></tr>
+  <tr><td class="key">Cmd+Haut / Cmd+Bas</td><td>Cellule vide précédente / suivante (ou tout en haut / en bas) ; dans un champ texte, le curseur va au début / à la fin</td></tr>
+  <tr><td class="key">Cmd+G / Cmd+Maj+G</td><td>Ligne à traiter suivante / précédente, tous types confondus : incomplète, auto-complétée ou au type proposé, la plus proche, même sur une autre page</td></tr>
+  <tr><td class="key">Cmd+Alt+Haut / Bas</td><td>Ligne incomplète précédente / suivante (Maj en plus : auto-complétée ; Cmd+Alt+Maj+Page préc. / suiv. : type proposé)</td></tr>
   <tr><td class="key">Cmd+Espace</td><td>Sélectionner la colonne</td></tr>
   <tr><td class="key">Maj+Espace</td><td>Sélectionner la ligne</td></tr>
   <tr><td class="key">Cmd+Maj+flèche</td><td>Étendre la sélection jusqu'au bord</td></tr>
@@ -322,8 +325,14 @@ l'application exportée, contient quelques PDF et un CSV d'exemple.</div>
 <table>
   <tr><th>Raccourci</th><th>Action</th></tr>
   <tr><td class="key">Cmd+F</td><td>Aller à la recherche</td></tr>
-  <tr><td class="key">Échap</td><td>Effacer la recherche</td></tr>
-  <tr><td class="key">F5</td><td>Actualiser l'affichage</td></tr>
+  <tr><td class="key">Échap</td><td>Effacer la recherche ; une 2e fois (recherche vide), vider les filtres de colonne</td></tr>
+  <tr><td class="key">Cmd+Alt+F</td><td>Aller aux filtres de colonne (affichés s'ils étaient masqués), dans celui de la colonne sélectionnée</td></tr>
+  <tr><td class="key">F5 / Cmd+R</td><td>Actualiser l'affichage</td></tr>
+  <tr><td class="key">Cmd+E</td><td>Exporter en CSV (comme le bouton Exporter CSV)</td></tr>
+  <tr><td class="key">Cmd+I</td><td>Fiche 1001pieces de la pièce recherchée</td></tr>
+  <tr><td class="key">Cmd+Maj+P</td><td>Gestionnaire de pièces</td></tr>
+  <tr><td class="key">Cmd+Maj+H</td><td>Historique des modifications</td></tr>
+  <tr><td class="key">Cmd+?</td><td>Guide d'utilisation</td></tr>
   <tr><td class="key">F12</td><td>Ouvrir le visualiseur de logs</td></tr>
   <tr><td class="key">Cmd+Maj+L</td><td>Modifier le libellé de la pièce tapée dans la recherche (utile quand les boutons Méta signalent un libellé manquant)</td></tr>
 </table>
@@ -334,6 +343,7 @@ l'application exportée, contient quelques PDF et un CSV d'exemple.</div>
 <h3>En préparation</h3>
 <ul>
   <li><b>Fenêtre principale plus confortable</b> : la largeur du panneau de droite et le partage entre pièces et historique sont retenus d'un lancement à l'autre. Un bouton d'export grisé (Fiche 1001pieces, Exporter CSV, Autres exports) dit au survol pourquoi : il faut d'abord chercher une pièce. Le bouton Sauvegarder quitte la barre d'outils (chaque modification est enregistrée aussitôt ; Cmd+S reste dans le menu Fichier) et « Sauvegardé » s'affiche en clair un instant dans la barre d'état ; la pastille « Connecté », toujours verte, disparaît. Les boutons Rafraîchir et + du panneau pièces, et l'ouverture de l'historique, sont plus grands et plus faciles à viser. Rétablir : Cmd+Maj+Z (norme Mac) ou Cmd+Y.</li>
+  <li><b>Nouveaux raccourcis de la fenêtre principale</b> : Cmd+I (Fiche 1001pieces), Cmd+E (Exporter CSV), Cmd+Maj+P (Pièces), Cmd+Maj+H (historique des modifications), Cmd+? (Guide), Cmd+Alt+F (filtres de colonne, affichés s'ils étaient masqués), Cmd+R en plus de F5. <b>Échap</b> efface d'abord la recherche en gardant les filtres ; une 2e fois, il vide les filtres. <b>Cmd+G / Cmd+Maj+G</b> mènent à la ligne à traiter la plus proche, tous types confondus (incomplète, auto-complétée, type proposé) ; les flèches de chaque type restent. <b>Cmd+Maj+N</b> (Données › Nouvelle pièce…) crée une pièce sans appareil avec la fenêtre du gestionnaire. Les raccourcis Cmd+N, Cmd+F, Cmd+D, Cmd+Maj+L, Cmd+Haut / Bas et F12 apparaissent maintenant dans les menus Édition, Affichage › Aller à et Outils. Un raccourci tapé dans une autre fenêtre (fiche, gestionnaire) y garde son effet : Cmd+I de la fiche, Cmd+F du gestionnaire. Correctif : « Nouvelle pièce » du gestionnaire répondait à tort « existe déjà » pour une référence connue seulement par une succession ; elle devient maintenant une vraie pièce.</li>
 </ul>
 <h3>Versions livrées</h3>
 <ul>

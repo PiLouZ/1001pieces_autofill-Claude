@@ -1499,59 +1499,26 @@ class PiecesManagerWindow(QDialog):
         menu.exec_(QCursor.pos())
 
     def _show_new_piece_dialog(self):
-        """Ouvrir le dialogue de création d'une nouvelle référence de pièce."""
-        dlg = QDialog(self)
-        dlg.setWindowTitle("Nouvelle pièce")
-        dlg.setModal(True)
-        dlg.resize(420, 140)
+        """« + Nouvelle pièce » : fenêtre partagée avec la fenêtre principale
+        (ouvrir_nouvelle_piece), puis la liste s'ouvre sur la pièce."""
+        ouvrir_nouvelle_piece(self, self.db_manager, self._apres_nouvelle_piece)
 
-        form_layout = QVBoxLayout(dlg)
-        form_layout.setSpacing(12)
-        form_layout.setContentsMargins(16, 14, 16, 12)
-
-        champs, ref_input, lib_input = _formulaire_piece()
-        form_layout.addLayout(champs)
-
-        btn_row = QHBoxLayout()
-        btn_row.addStretch()
-        btn_cancel = QPushButton("Annuler")
-        btn_cancel.setAutoDefault(False)
-        btn_ok = QPushButton("Créer")
-        btn_ok.setDefault(True)
-        btn_ok.setStyleSheet(StyleManager.PRIMARY_ACTION_BUTTON)
-        btn_row.addWidget(btn_cancel)
-        btn_row.addWidget(btn_ok)
-        form_layout.addLayout(btn_row)
-
-        def _on_create():
-            ref = ref_input.text().strip()
-            libelle = lib_input.text().strip() or None
-            if not ref:
-                ref_input.setFocus()
-                return
-            if any(c in ref for c in ['||', '&&']):
-                QMessageBox.warning(dlg, "Référence invalide",
-                                    "La référence ne peut pas contenir '||' ou '&&'.")
-                return
-            success = self.db_manager.create_piece_standalone(ref, libelle)
-            dlg.close()
-            if success:
-                app_logger.info(f"Nouvelle pièce créée : {ref}")
-                self._load_pieces_data()
-                QTimer.singleShot(300, lambda: self.open_on_piece(ref))
-            else:
-                # Ref existante : ouvrir directement dessus
-                QMessageBox.information(
-                    self, "Référence existante",
-                    f"La référence « {ref} » existe déjà dans le catalogue."
-                )
-                self.open_on_piece(ref)
-
-        btn_ok.clicked.connect(_on_create)
-        btn_cancel.clicked.connect(dlg.close)
-        ref_input.returnPressed.connect(_on_create)
-        dlg.show()
-        ref_input.setFocus()
+    def _apres_nouvelle_piece(self, ref: str, resultat):
+        """Suite de « Nouvelle pièce » dans le gestionnaire."""
+        if resultat in ('creee', 'promue'):
+            app_logger.info(f"Nouvelle pièce créée : {ref}")
+            self._load_pieces_data()
+            QTimer.singleShot(300, lambda: self.open_on_piece(ref))
+        elif resultat == 'existante':
+            # Ref existante : ouvrir directement dessus
+            QMessageBox.information(
+                self, "Référence existante",
+                f"La référence « {ref} » existe déjà dans le catalogue."
+            )
+            self.open_on_piece(ref)
+        else:
+            QMessageBox.warning(self, "Nouvelle pièce",
+                                f"La pièce « {ref} » n'a pas pu être créée.")
 
     def _delete_at_row_or_selection(self, row: int):
         """Supprimer la pièce à la ligne, ou toute la sélection sticky si la ligne
@@ -2970,6 +2937,59 @@ class PiecesManagerWindow(QDialog):
 
 # Comptages du gestionnaire de pièces (nb d'appareils, types) :
 # REQUETE_COMPTAGES_PIECES dans src/data/_db_mixins/pieces.py
+
+
+def ouvrir_nouvelle_piece(parent, db_manager, apres_creation):
+    """Fenêtre « Nouvelle pièce » : une pièce au catalogue, sans appareil.
+
+    Partagée par le gestionnaire (« + Nouvelle pièce ») et la fenêtre principale
+    (Données › Nouvelle pièce…, Cmd+Maj+N). Création par creer_piece_seule : une
+    réf. fantôme (connue seulement par une succession) devient une vraie pièce.
+    `apres_creation(ref, resultat)` reçoit 'creee', 'promue', 'existante' ou None
+    (erreur). Non bloquante (show(), jamais exec_())."""
+    dlg = QDialog(parent)
+    dlg.setWindowTitle("Nouvelle pièce")
+    dlg.setModal(True)
+    dlg.resize(420, 140)
+
+    form_layout = QVBoxLayout(dlg)
+    form_layout.setSpacing(12)
+    form_layout.setContentsMargins(16, 14, 16, 12)
+
+    champs, ref_input, lib_input = _formulaire_piece()
+    form_layout.addLayout(champs)
+
+    btn_row = QHBoxLayout()
+    btn_row.addStretch()
+    btn_cancel = QPushButton("Annuler")
+    btn_cancel.setAutoDefault(False)
+    btn_ok = QPushButton("Créer")
+    btn_ok.setDefault(True)
+    btn_ok.setStyleSheet(StyleManager.PRIMARY_ACTION_BUTTON)
+    btn_row.addWidget(btn_cancel)
+    btn_row.addWidget(btn_ok)
+    form_layout.addLayout(btn_row)
+
+    def _on_create():
+        ref = ref_input.text().strip()
+        libelle = lib_input.text().strip() or None
+        if not ref:
+            ref_input.setFocus()
+            return
+        if any(c in ref for c in ['||', '&&']):
+            QMessageBox.warning(dlg, "Référence invalide",
+                                "La référence ne peut pas contenir '||' ou '&&'.")
+            return
+        resultat = db_manager.creer_piece_seule(ref, libelle)
+        dlg.close()
+        apres_creation(ref, resultat)
+
+    btn_ok.clicked.connect(_on_create)
+    btn_cancel.clicked.connect(dlg.close)
+    ref_input.returnPressed.connect(_on_create)
+    dlg.show()
+    ref_input.setFocus()
+    return dlg
 
 
 def _formulaire_piece(ref: str = "", libelle: str = ""):
