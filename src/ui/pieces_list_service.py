@@ -472,6 +472,8 @@ class PieceItemWidget(QWidget):
 class PiecesListWidget(QListWidget):
     """QListWidget utilisant setItemWidget pour les items 2 lignes."""
 
+    HAUTEUR_LIGNE = 30   # pièce sans ligne supplémentaire (remplace, équivalentes…)
+
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setMouseTracking(True)
@@ -479,6 +481,9 @@ class PiecesListWidget(QListWidget):
         self.setUniformItemSizes(False)
         # Message centré affiché quand la liste est vide (cf. paintEvent)
         self._placeholder_text = ""
+        # Lignes compactes : sans la marge verticale du style global (8 px)
+        from .style_manager import StyleManager
+        self.setStyleSheet(StyleManager.LISTE_PIECES_COMPACTE)
 
     def set_placeholder_text(self, text: str):
         """Définir le message affiché, centré et estompé, quand la liste est vide."""
@@ -540,8 +545,9 @@ class PiecesListWidget(QListWidget):
         self.addItem(item)
         widget = PieceItemWidget(ref_piece, description, status_info, item, self)
         # Jamais plus petit que ce que le widget demande : protège contre un texte
-        # rogné si la police des lignes supplémentaires grandit (10 → 11 px en v3.78.0)
-        height = max(40 + widget._extra_lines * 12, widget.sizeHint().height())
+        # rogné si la police des lignes supplémentaires grandit (10 → 11 px en v3.78.0).
+        # Base 30 px (40 avant le lot C) : la marge des items est retirée (LISTE_PIECES_COMPACTE).
+        height = max(self.HAUTEUR_LIGNE + widget._extra_lines * 12, widget.sizeHint().height())
         item.setSizeHint(QSize(0, height))
         self.setItemWidget(item, widget)
         return item

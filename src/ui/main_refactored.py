@@ -28,6 +28,7 @@ from ..utils.qt_imports import (
     QFrame,
     QSize
 )
+from PyQt5.QtWidgets import QToolButton, QWIDGETSIZE_MAX
 
 # Imports Python standard consolidés
 import os
@@ -389,6 +390,43 @@ class MainWindow(QMainWindow):
         main_layout = QVBoxLayout(central_widget)
         main_layout.addWidget(main_splitter)
 
+    # Historique des opérations déplié ou replié, retenu par poste
+    CLE_HISTORIQUE_DEPLIE = "ui/historique_deplie"
+
+    def _historique_deplie_au_lancement(self) -> bool:
+        """Déplié par défaut (premier lancement, réglage absent)."""
+        settings = getattr(self, 'settings', None)
+        if settings is None:
+            return True
+        return str(settings.value(self.CLE_HISTORIQUE_DEPLIE, "true")).lower() == "true"
+
+    def _afficher_historique(self, deplie: bool) -> None:
+        """Déplier / replier l'historique sous la liste des pièces.
+
+        Replié : seule la ligne de titre reste, la liste prend la place. Les
+        tailles du séparateur d'avant le repli sont reprises au dépli (elles ne
+        sont pas réécrites dans les réglages : le repli ne déplace pas la poignée
+        à la main, donc splitterMoved ne part pas)."""
+        self.history_toggle.setArrowType(Qt.DownArrow if deplie else Qt.RightArrow)
+        splitter = self._pieces_splitter
+        if deplie:
+            self._history_widget.setMaximumHeight(QWIDGETSIZE_MAX)
+            self.history_list.setVisible(True)
+            tailles = self._tailles_avant_repli
+            if tailles and len(tailles) == 2 and tailles[1] > 0:
+                splitter.setSizes(tailles)
+            elif sum(splitter.sizes()) > 0:
+                total = sum(splitter.sizes())
+                splitter.setSizes([total // 2, total - total // 2])
+        else:
+            if not self.history_list.isHidden() or self._tailles_avant_repli is None:
+                self._tailles_avant_repli = splitter.sizes()
+            self.history_list.setVisible(False)
+            self._history_widget.setMaximumHeight(self._history_header_widget.sizeHint().height())
+        settings = getattr(self, 'settings', None)
+        if settings is not None:
+            settings.setValue(self.CLE_HISTORIQUE_DEPLIE, "true" if deplie else "false")
+
     def _memoriser_separateur(self, splitter, cle: str) -> None:
         """Position d'un séparateur reprise au lancement et retenue à chaque déplacement.
 
@@ -527,25 +565,23 @@ class MainWindow(QMainWindow):
         top_layout.setSpacing(2)
         
         # ── En-tête : nom appareil + bouton rafraîchir ──────────────────────
+        # Deux lignes : références en avant, puis type et marque en pastilles
+        # (StyleManager.entete_appareil_html, posé par PiecesPanelService).
         header_widget = QWidget()
-        header_widget.setFixedHeight(30)
+        header_widget.setFixedHeight(48)
         header_layout = QHBoxLayout(header_widget)
-        header_layout.setContentsMargins(4, 2, 4, 2)
+        header_layout.setContentsMargins(2, 2, 0, 2)  # gauche/droite alignées sur la liste
         header_layout.setSpacing(4)
 
         self.pieces_header_label = QLabel("")
-        self.pieces_header_label.setStyleSheet(
-            "color: #343a40; font-size: 11px;"
-        )
+        self.pieces_header_label.setTextFormat(Qt.RichText)
         self.pieces_header_label.setWordWrap(False)
         self.pieces_header_label.setMinimumWidth(0)
         self.pieces_header_label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         header_layout.addWidget(self.pieces_header_label, 1)
 
         self.pieces_count_label = QLabel("")
-        self.pieces_count_label.setStyleSheet(
-            StyleManager.TEXTE_SECONDAIRE
-        )
+        self.pieces_count_label.setStyleSheet(StyleManager.ENTETE_APPAREIL_COMPTEUR)
         header_layout.addWidget(self.pieces_count_label)
 
         refresh_btn = QPushButton()
@@ -586,8 +622,10 @@ class MainWindow(QMainWindow):
         history_widget = QWidget()
         history_layout = QVBoxLayout(history_widget)
         
-        # Titre avec séparateurs latéraux : ───── Historique des opérations ─────
-        history_header_layout = QHBoxLayout()
+        # Titre avec séparateurs latéraux : ───── ▾ Historique des opérations ─────
+        # Le titre replie / déplie l'historique (état retenu : CLE_HISTORIQUE_DEPLIE).
+        history_header_widget = QWidget()
+        history_header_layout = QHBoxLayout(history_header_widget)
         history_header_layout.setContentsMargins(0, 4, 0, 4)
         history_header_layout.setSpacing(6)
 
@@ -600,11 +638,15 @@ class MainWindow(QMainWindow):
 
         history_header_layout.addWidget(_make_separator(), 1)
 
-        history_label = QLabel("Historique des opérations")
-        history_label.setObjectName("historyTitle")
-        history_label.setAlignment(Qt.AlignCenter)
-        history_label.setSizePolicy(QSizePolicy.Minimum, QSizePolicy.Fixed)
-        history_header_layout.addWidget(history_label)
+        self.history_toggle = QToolButton()
+        self.history_toggle.setObjectName("historyTitle")
+        self.history_toggle.setText("Historique des opérations")
+        self.history_toggle.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        self.history_toggle.setCheckable(True)
+        self.history_toggle.setToolTip("Replier ou déplier l'historique des opérations")
+        self.history_toggle.setStyleSheet(StyleManager.TITRE_HISTORIQUE_REPLIABLE)
+        self.history_toggle.setSizePolicy(QSizePolicy.Minimum, QSizePolicy.Fixed)
+        history_header_layout.addWidget(self.history_toggle)
 
         history_open_btn = QPushButton()
         history_open_btn.setIcon(qta.icon('fa5s.external-link-alt', color='#999'))
@@ -617,8 +659,10 @@ class MainWindow(QMainWindow):
 
         history_header_layout.addWidget(_make_separator(), 1)
 
-        history_layout.addLayout(history_header_layout)
-        history_layout.setContentsMargins(8, 0, 8, 0)  # haut : l'espace est la poignée (8 px)
+        history_layout.addWidget(history_header_widget)
+        # Bords alignés sur la liste des pièces ; haut : l'espace est la poignée (8 px)
+        history_layout.setContentsMargins(0, 0, 0, 0)
+        history_layout.setSpacing(0)
         
         self.history_list = QTextBrowser()
         self.history_list.setOpenExternalLinks(False)  # Gérer les liens nous-mêmes
@@ -661,6 +705,16 @@ class MainWindow(QMainWindow):
         # Permettre au widget historique de grandir plus facilement
         pieces_splitter.setStretchFactor(1, 1)  # Historique peut grandir
         self._memoriser_separateur(pieces_splitter, "ui/separateur_pieces_historique")
+
+        # Historique repliable : replié, la liste des pièces prend toute la hauteur
+        self._pieces_splitter = pieces_splitter
+        self._history_widget = history_widget
+        self._history_header_widget = history_header_widget
+        self._tailles_avant_repli = None
+        deplie = self._historique_deplie_au_lancement()
+        self.history_toggle.setChecked(deplie)
+        self._afficher_historique(deplie)
+        self.history_toggle.toggled.connect(self._afficher_historique)
         
         layout.addWidget(pieces_splitter)
 

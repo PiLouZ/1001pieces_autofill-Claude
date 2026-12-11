@@ -14,7 +14,7 @@ from typing import Optional, Tuple
 
 import qtawesome as qta
 from PyQt5.QtCore import Qt, QAbstractTableModel, QEvent, QModelIndex, QRect, QRectF, QSize, pyqtSignal
-from PyQt5.QtGui import QBrush, QColor, QFont, QPainter
+from PyQt5.QtGui import QBrush, QColor, QFont, QPainter, QPalette
 from PyQt5.QtWidgets import QStyle, QStyledItemDelegate
 
 from src.core.config import Config, pluralize
@@ -616,7 +616,10 @@ class PiecesCountDelegate(QStyledItemDelegate):
 
         # Fond : couleur sélection ou gris très clair (même que BackgroundRole)
         if option.state & QStyle.State_Selected:
-            painter.fillRect(option.rect, option.palette.highlight())
+            # Groupe de couleurs selon la fenêtre (active ou non), comme le reste
+            # de la ligne : option.palette reste sur le groupe actif par défaut.
+            groupe = QPalette.Active if option.state & QStyle.State_Active else QPalette.Inactive
+            painter.fillRect(option.rect, option.palette.brush(groupe, QPalette.Highlight))
         else:
             painter.fillRect(option.rect, self._COLOR_BG)
 
@@ -670,6 +673,7 @@ class SuggestionCellDelegate(QStyledItemDelegate):
 
     _ICON_SIZE = 16
     _GHOST_COLOR = QColor('#9e9e9e')
+    _GHOST_COLOR_SELECTION = QColor('#dbe4ff')   # lisible sur le bleu de la sélection
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -677,16 +681,41 @@ class SuggestionCellDelegate(QStyledItemDelegate):
         self.verify_handler = None      # callable(index) -> None (coche « vérifié »)
         self._icon = None               # qta.icon, créé paresseusement
         self._icon_verifier = None
+        self._icon_sel = None           # variantes blanches, sur la ligne sélectionnée
+        self._icon_verifier_sel = None
 
-    def _get_icon(self):
+    def _get_icon(self, selectionne=False):
+        if selectionne:
+            if self._icon_sel is None:
+                self._icon_sel = qta.icon('fa5s.magic', color='white')
+            return self._icon_sel
         if self._icon is None:
             self._icon = qta.icon('fa5s.magic', color='#f39c12')
         return self._icon
 
-    def _get_icon_verifier(self):
+    def _get_icon_verifier(self, selectionne=False):
+        if selectionne:
+            if self._icon_verifier_sel is None:
+                self._icon_verifier_sel = qta.icon('fa5s.check-circle', color='white')
+            return self._icon_verifier_sel
         if self._icon_verifier is None:
             self._icon_verifier = qta.icon('fa5s.check-circle', color='#5c6bc0')
         return self._icon_verifier
+
+    _HAUTEUR_LISERE = 3
+
+    def _peindre_lisere(self, painter, option, index):
+        """Cellule teintée (auto-complétée, type proposé, suggestion) sous la
+        sélection : sa teinte reste en liseré au bas de la case, pour que le
+        bleu de la sélection n'efface pas l'information."""
+        teinte = index.data(Qt.BackgroundRole)
+        if teinte is None:
+            return
+        r = option.rect
+        h = self._HAUTEUR_LISERE
+        # Filet blanc au-dessus : détache la teinte (pâle) du bleu de la sélection
+        painter.fillRect(QRect(r.left(), r.bottom() - h, r.width(), 1), QColor('white'))
+        painter.fillRect(QRect(r.left(), r.bottom() - h + 1, r.width(), h), teinte)
 
     @staticmethod
     def _a_verifier(index):
@@ -717,25 +746,30 @@ class SuggestionCellDelegate(QStyledItemDelegate):
     def paint(self, painter, option, index):
         # Fond (BackgroundRole), sélection et texte réel (vide ici) : rendu standard.
         super().paint(painter, option, index)
+        selectionne = bool(option.state & QStyle.State_Selected)
+        if selectionne:
+            painter.save()
+            self._peindre_lisere(painter, option, index)
+            painter.restore()
 
         cand = self._top_candidate(index)
         if cand is None:
             # Pas de suggestion : coche « Marquer comme vérifié » si auto-complétée.
             if self._a_verifier(index):
                 painter.save()
-                self._get_icon_verifier().paint(painter, self._icon_rect(option.rect))
+                self._get_icon_verifier(selectionne).paint(painter, self._icon_rect(option.rect))
                 painter.restore()
             return
 
         painter.save()
         # Icône d'action à droite
-        self._get_icon().paint(painter, self._icon_rect(option.rect))
+        self._get_icon(selectionne).paint(painter, self._icon_rect(option.rect))
 
         # Texte fantôme (valeur suggérée) uniquement si la case est réellement vide
         if not (index.data(Qt.DisplayRole) or ''):
             ghost = cand.get('type', '') if index.column() == 0 else cand.get('manufacturer', '')
             if ghost:
-                painter.setPen(self._GHOST_COLOR)
+                painter.setPen(self._GHOST_COLOR_SELECTION if selectionne else self._GHOST_COLOR)
                 f = painter.font()
                 f.setItalic(True)
                 painter.setFont(f)

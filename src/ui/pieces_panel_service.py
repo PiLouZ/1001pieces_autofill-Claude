@@ -71,7 +71,8 @@ class PiecesPanelService:
 
         # En-tête : nom de l'appareil
         device_label = self._get_device_label(db_id)
-        self._update_header(label=device_label, count=len(pieces))
+        self._update_header(label=device_label, count=len(pieces),
+                            html=self._get_device_header_html(db_id))
 
     # ── Sélection multiple ─────────────────────────────────────────────────
 
@@ -181,15 +182,35 @@ class PiecesPanelService:
 
     # ── En-tête et titre d'onglet ──────────────────────────────────────────
 
-    def _update_header(self, label: str, count: int) -> None:
-        """Mettre à jour le label d'en-tête et le compteur."""
+    def _update_header(self, label: str, count: int, html: str = "") -> None:
+        """Mettre à jour l'en-tête et le compteur.
+
+        `html` : en-tête riche d'un appareil (références, type et marque en
+        pastilles) ; à défaut, `label` en gras sur une ligne. Le libellé brut
+        reste en infobulle, utile quand l'en-tête est rogné."""
         if hasattr(self.main_window, 'pieces_header_label'):
-            self.main_window.pieces_header_label.setText(label)
+            from .style_manager import StyleManager
+            entete = self.main_window.pieces_header_label
+            entete.setText(html or (StyleManager.entete_titre_html(label) if label else ""))
+            entete.setToolTip(label)
 
         if hasattr(self.main_window, 'pieces_count_label'):
             self.main_window.pieces_count_label.setText(
                 f"{count} pièce{'s' if count > 1 else ''}" if count else ""
             )
+
+    def _get_device_header_html(self, db_id: int) -> str:
+        """En-tête riche de l'appareil ; chaîne vide si l'appareil est introuvable."""
+        try:
+            info = self.main_window.db_manager.get_device_info(db_id)
+            if info:
+                from .style_manager import StyleManager
+                return StyleManager.entete_appareil_html(
+                    info.get('ref_modele') or '', info.get('commercial_ref') or '',
+                    info.get('type') or '', info.get('manufacturer') or '')
+        except Exception as exc:
+            app_logger.debug(f"En-tête de l'appareil {db_id} non construit : {exc}")
+        return ""
 
     def _get_device_label(self, db_id: int) -> str:
         """Retourner 'Type · Fabricant  [ref_modele – ref_commercial]' pour l'appareil donné."""

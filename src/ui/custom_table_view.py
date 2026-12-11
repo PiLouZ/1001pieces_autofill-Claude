@@ -96,6 +96,9 @@ class CustomTableView(QTableView):
         entete.setSectionsClickable(True)
         entete.setHighlightSections(True)
         self.setVerticalHeader(entete)
+        # Ligne sélectionnée lisible quel que soit le réglage de surbrillance de macOS
+        from .style_manager import StyleManager
+        StyleManager.appliquer_selection_tableau(self)
         # Menu contextuel sur l'en-tête horizontal : « Sélectionner la colonne »
         # (repli souris du raccourci clavier Ctrl/Cmd+Espace). Le clic GAUCHE
         # sur l'en-tête reste réservé au tri (géré par table_controller).
@@ -119,6 +122,8 @@ class CustomTableView(QTableView):
         frozen = QTableView(self)
         frozen.setModel(self.model())
         frozen.setSelectionModel(self.selectionModel())
+        from .style_manager import StyleManager
+        StyleManager.appliquer_selection_tableau(frozen)
 
         frozen.setFocusPolicy(Qt.NoFocus)
         frozen.setEditTriggers(QAbstractItemView.NoEditTriggers)
