@@ -15,7 +15,7 @@ from PyQt5.QtWidgets import (
     QMenu, QMenuBar, QCompleter, QFrame, QScrollArea,
     QGroupBox, QButtonGroup, QRadioButton, QSpinBox,
     QProgressBar, QSizePolicy, QStackedWidget, QWidgetAction,
-    QStyledItemDelegate, QStyleOptionViewItem
+    QStyledItemDelegate, QStyleOptionViewItem, QToolTip
 )
 
 # Core Qt
@@ -49,7 +49,7 @@ __all__ = [
     'QInputDialog', 'QMessageBox', 'QFileDialog', 'QProgressDialog', 'QDialogButtonBox',
     'QToolBar', 'QToolButton', 'QAction', 'QActionGroup', 'QStatusBar', 'QSplitter', 'QTabWidget',
     'QMenu', 'QMenuBar', 'QCompleter', 'QFrame', 'QScrollArea', 'QSizePolicy', 'QStackedWidget', 'QWidgetAction',
-    'QStyledItemDelegate', 'QStyleOptionViewItem',
+    'QStyledItemDelegate', 'QStyleOptionViewItem', 'QToolTip',
     'QGroupBox', 'QButtonGroup', 'QRadioButton', 'QSpinBox', 'QProgressBar',
     
     # Core

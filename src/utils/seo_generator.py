@@ -4,6 +4,7 @@ Inspiré du script.js pour e-commerce pièces détachées électroménager
 """
 
 import random
+import re
 import zlib
 from typing import List, Dict, Tuple, Optional
 from .error_handler import handle_seo_generation_errors
@@ -13,45 +14,49 @@ from .appellations_appareils import Appellation, MASCULIN
 class SEOGenerator:
     """Générateur de métadonnées SEO pour pièces détachées électroménager"""
     
-    # Pool unique de méta descriptions (25 templates — angles variés)
+    # Pool unique de méta descriptions (25 templates, angles variés).
+    # {description} porte toujours « votre »/« vos » : aucun gabarit n'en ajoute un
+    # second (« Réparez votre aspirateur … avec votre moteur », 15 % des fiches
+    # avant l'audit 2026-12-09). Réécrire un gabarit sur place ne change pas celui
+    # qu'utilise chaque fiche (l'ordre se tire par position, voir _ordre_deterministe).
     META_DESCRIPTION_TEMPLATES = [
         # Achat direct
-        "Commandez {description} {reference} pour {type_appareil} {fabricants} chez votre spécialiste pièces détachées",
-        "Achetez {description} {reference} pour {type_appareil} {fabricants} — livraison à domicile ou retrait en magasin",
+        "Commandez {description} {reference} pour {type_appareil} {fabricants} chez un spécialiste des pièces détachées",
+        "Achetez {description} {reference} pour {type_appareil} {fabricants}, livraison à domicile ou retrait en magasin",
         "Trouvez {description} {reference} pour {type_appareil} {fabricants} chez un expert de la réparation électroménager",
         "Découvrez {description} {reference} pour {type_appareil} {fabricants} chez le spécialiste de la pièce détachée",
         # Réparation
-        "Réparez votre {type_appareil} {fabricants} avec {description} {reference} — commandez en ligne, livraison rapide",
-        "Retrouvez {description} {reference} pour {type_appareil} {fabricants} et réparez votre appareil vous-même",
-        "Redonnez vie à {un_type_appareil} {fabricants} avec {description} {reference} — commande en ligne, expédition rapide",
+        "{type_appareil_cap} {fabricants} à réparer ? Commandez {description} {reference}, livraison rapide",
+        "Retrouvez {description} {reference} pour {type_appareil} {fabricants} et réparez l'appareil vous-même",
+        "Redonnez vie à {un_type_appareil} {fabricants} avec {description} {reference}, commande en ligne, expédition rapide",
         # Expédition / qualité (aucune donnée de stock : jamais « en stock » ni « disponible »)
-        "{description_cap} {reference} pour {type_appareil} {fabricants} — d'origine ou de qualité équivalente, expédition rapide",
-        "{description_cap} {reference} pour {type_appareil} {fabricants} — commandez chez votre spécialiste électroménager",
-        "{description_cap} {reference} — pièce détachée pour {type_appareil} {fabricants}, expédition rapide",
+        "{description_cap} {reference} pour {type_appareil} {fabricants}, d'origine ou de qualité équivalente, expédition rapide",
+        "{description_cap} {reference} pour {type_appareil} {fabricants}, commandez chez un spécialiste électroménager",
+        "{description_cap} {reference}, pièce détachée pour {type_appareil} {fabricants}, expédition rapide",
         # Question / besoin
-        "En panne ? {description_cap} {reference} pour {type_appareil} {fabricants} — livraison ou retrait en magasin",
-        "Besoin de {description} {reference} pour {type_appareil} {fabricants} ? Trouvez cette pièce chez votre spécialiste",
-        "Votre {type_appareil} {fabricants} en panne ? Commandez {description} {reference} — la bonne pièce, livrée rapidement",
-        "Panne sur votre {type_appareil} {fabricants} ? Commandez {description} {reference} — expédition rapide",
+        "En panne ? {description_cap} {reference} pour {type_appareil} {fabricants}, livraison ou retrait en magasin",
+        "Besoin de {description} {reference} pour {type_appareil} {fabricants} ? Trouvez cette pièce chez un spécialiste",
+        "{type_appareil_cap} {fabricants} en panne ? Commandez {description} {reference} : la bonne pièce, livrée rapidement",
+        "Panne de {type_appareil} {fabricants} ? Commandez {description} {reference}, expédition rapide",
         # Réparer plutôt que remplacer
-        "Évitez le remplacement — commandez {description} {reference} pour {type_appareil} {fabricants} chez votre spécialiste",
-        "Réparer plutôt que jeter : {description} {reference} pour {type_appareil} {fabricants} chez votre expert pièces détachées",
+        "Évitez le remplacement : commandez {description} {reference} pour {type_appareil} {fabricants} chez un spécialiste",
+        "Réparer plutôt que jeter : {description} {reference} pour {type_appareil} {fabricants} chez un expert en pièces détachées",
         # DIY
-        "{description_cap} {reference} pour {type_appareil} {fabricants} — commandez la pièce, réparez votre appareil",
+        "{description_cap} {reference} pour {type_appareil} {fabricants}, commandez la pièce et réparez vous-même",
         "Faites-le vous-même : {description} {reference} pour {type_appareil} {fabricants}, la réparation à portée de main",
         # Qualité pièce : d'origine OU équivalente, jamais « d'origine » seul (pas de donnée par pièce),
         # jamais « OEM » (jargon), pas de mention de garantie
-        "{description_cap} {reference} pour {type_appareil} {fabricants} — pièce d'origine ou de qualité équivalente",
+        "{description_cap} {reference} pour {type_appareil} {fabricants}, pièce d'origine ou de qualité équivalente",
         # Retour (21 jours après réception, frais à la charge du client → wording factuel)
-        "Commandez {description} {reference} pour {type_appareil} {fabricants} — retour possible sous 21 jours après réception",
+        "Commandez {description} {reference} pour {type_appareil} {fabricants}, retour possible sous 21 jours après réception",
         # Expédition le jour même (commande validée avant 15h en jour ouvré)
-        "En panne ? {description_cap} {reference} pour {type_appareil} {fabricants} — commande avant 15h, expédition le jour même",
+        "En panne ? {description_cap} {reference} pour {type_appareil} {fabricants}, commande avant 15h, expédition le jour même",
         # Livraison express Chronopost (le lendemain avant 13h)
-        "{description_cap} {reference} pour {type_appareil} {fabricants} — livraison Chronopost dès le lendemain avant 13h",
+        "{description_cap} {reference} pour {type_appareil} {fabricants}, livraison Chronopost dès le lendemain avant 13h",
         # Retrait en magasin (immédiat après validation de la commande)
-        "{description_cap} {reference} pour {type_appareil} {fabricants} — à retirer en magasin dès la commande validée",
+        "{description_cap} {reference} pour {type_appareil} {fabricants}, à retirer en magasin dès la commande validée",
         # Livraison standard (La Poste, 48 à 72h en métropole)
-        "Trouvez {description} {reference} pour {type_appareil} {fabricants} — livraison à domicile en 48 à 72h en métropole",
+        "Trouvez {description} {reference} pour {type_appareil} {fabricants}, livraison à domicile en 48 à 72h en métropole",
         # Écologie / économie (réparer plutôt que remplacer)
         "Économique et écologique : {description} {reference} pour {type_appareil} {fabricants}, réparez au lieu de remplacer",
     ]
@@ -63,7 +68,7 @@ class SEOGenerator:
     # pour publier un chiffre). Remplace « compatible avec de nombreux {type} », qui
     # ne s'accordait pas (« de nombreux plaque ») dans 98 % des cas.
     META_DESCRIPTION_TEMPLATES_COMPAT = [
-        "{description_cap} {reference} pour {type_appareil} {fabricants} — compatible avec plus de {nb_modeles} modèles",
+        "{description_cap} {reference} pour {type_appareil} {fabricants}, compatible avec plus de {nb_modeles} modèles",
         "Pièce multi-modèles : {description} {reference} pour {type_appareil} {fabricants}, compatible avec plus de {nb_modeles} modèles",
     ]
     # Supersession : la référence remplace d'anciennes références, que les clients
@@ -74,12 +79,12 @@ class SEOGenerator:
     # Depuis la 3.77.0, il porte aussi les réfs équivalentes (« réf. équivalente Z »,
     # cf. _formuler_refs_liees) : mêmes gabarits, toujours cités eux aussi.
     META_DESCRIPTION_TEMPLATES_SUPERSESSION = [
-        "{description_cap} {reference} pour {type_appareil} {fabricants} — {anciennes_refs}",
+        "{description_cap} {reference} pour {type_appareil} {fabricants}, {anciennes_refs}",
         "{description_cap} {reference} ({anciennes_refs}) pour {type_appareil} {fabricants}",
-        "{description_cap} {reference} pour {type_appareil} {fabricants}, {anciennes_refs} — Chronopost J+1 avant 13h",
-        "{description_cap} {reference} ({anciennes_refs}) pour {type_appareil} {fabricants} — commande avant 15h, expédition le jour même",
+        "{description_cap} {reference} pour {type_appareil} {fabricants}, {anciennes_refs}. Chronopost J+1 avant 13h",
+        "{description_cap} {reference} ({anciennes_refs}) pour {type_appareil} {fabricants}, commande avant 15h, expédition le jour même",
         "Pièce détachée {type_appareil} {fabricants} : {description} {reference}, {anciennes_refs}",
-        "{description_cap} {reference} ({anciennes_refs}) pour {type_appareil} {fabricants} — retrait en magasin possible",
+        "{description_cap} {reference} ({anciennes_refs}) pour {type_appareil} {fabricants}, retrait en magasin possible",
     ]
     # Anciennes références citées au plus (les plus compatibles, choisies par seo_service)
     MAX_ANCIENNES_REFS = 2
@@ -91,6 +96,29 @@ class SEOGenerator:
     # du pool générique reste possible).
     COMPAT_MODELS_THRESHOLD = 20
     CONTEXT_TEMPLATE_WEIGHT = 6.0
+
+    # ── Remplissage des descriptions courtes (audit des longueurs 2026-12-09) ──
+    # Une description rédigée en entier mais plus étroite que SEUIL_REMPLISSAGE_PX
+    # laisse de la place vide dans le résultat Google (jusqu'à la moitié pour
+    # « Four Neff : votre ventilateur …, Chronopost J+1 avant 13h »). On y ajoute,
+    # à la fin, des arguments vrais (CGV), MAX_COMPLEMENTS au plus, tant qu'ils
+    # tiennent. Chaque complément : (formulations de la plus longue à la plus
+    # courte, la courte servant quand la longue ne tient pas ; mots qui l'excluent
+    # s'ils sont déjà dans la phrase, poids du tirage). Toutes restent vraies : pas
+    # de forme courte pour l'expédition du jour même, qui suppose la commande avant
+    # 15h. Les descriptions déjà assez larges ne changent pas.
+    SEUIL_REMPLISSAGE_PX = 800
+    MAX_COMPLEMENTS = 2
+    COMPLEMENTS_DESCRIPTION = [
+        (("commande avant 15h, expédition le jour même",), ("15h", "jour même", "expédition"), 1.0),
+        (("Chronopost J+1 avant 13h", "Chronopost J+1"), ("Chronopost", "J+1", "lendemain"), 1.0),
+        (("retrait en magasin possible", "retrait en magasin"), ("magasin",), 1.0),
+        (("retour possible sous 21 jours", "retour sous 21 jours"), ("21 jours", "retour"), 1.0),
+        (("pièce d'origine ou de qualité équivalente",), ("d'origine",), 1.0),
+    ]
+    # Rejoint les compléments seulement si la pièce équipe au moins
+    # COMPAT_MODELS_THRESHOLD modèles : propre à la fiche, donc favorisé
+    COMPLEMENT_COMPAT = (("compatible avec plus de {nb_modeles} modèles",), ("modèles",), 3.0)
 
     # ── L3 : templates par segment d'appareil ──
     # L'appareil et ses marques en tête (« Lave-linge Candy : … »), comme dans les
@@ -104,41 +132,41 @@ class SEOGenerator:
     # Fallback systématique sur le pool générique si le type n'a pas d'entrée.
     SEGMENT_DESCRIPTION_TEMPLATES = {
         "lave-linge": [
-            "Lave-linge {fabricants} : {description} {reference} — Chronopost J+1 avant 13h",
+            "Lave-linge {fabricants} : {description} {reference}, Chronopost J+1 avant 13h",
             "Pièce détachée {type_appareil} {fabricants} : {description} {reference}, commande avant 15h, expédition le jour même",
         ],
         "lave-vaisselle": [
-            "Lave-vaisselle {fabricants} : {description} {reference} — commande avant 15h, expédition le jour même",
+            "Lave-vaisselle {fabricants} : {description} {reference}, commande avant 15h, expédition le jour même",
             "Pièce détachée {type_appareil} {fabricants} : {description} {reference}, retrait en magasin possible",
         ],
         "réfrigérateur": [
-            "Réfrigérateur {fabricants} : {description} {reference} — Chronopost J+1 avant 13h",
+            "Réfrigérateur {fabricants} : {description} {reference}, Chronopost J+1 avant 13h",
             "Pièce détachée {type_appareil} {fabricants} : {description} {reference}, La Poste 48-72h en métropole",
         ],
         "sèche-linge": [
-            "Sèche-linge {fabricants} : {description} {reference} — commande avant 15h, expédition le jour même",
+            "Sèche-linge {fabricants} : {description} {reference}, commande avant 15h, expédition le jour même",
             "Pièce détachée {type_appareil} {fabricants} : {description} {reference}, retour possible sous 21 jours",
         ],
         "four": [
-            "Four {fabricants} : {description} {reference} — Chronopost J+1 avant 13h",
+            "Four {fabricants} : {description} {reference}, Chronopost J+1 avant 13h",
             "Pièce détachée {type_appareil} {fabricants} : {description} {reference}, retrait en magasin possible",
         ],
         "hotte": [
-            "Hotte {fabricants} : {description} {reference} — retrait en magasin possible",
+            "Hotte {fabricants} : {description} {reference}, retrait en magasin possible",
             "Pièce détachée {type_appareil} {fabricants} : {description} {reference}, commande avant 15h, expédition le jour même",
         ],
         "congélateur": [
-            "Congélateur {fabricants} : {description} {reference} — La Poste 48-72h en métropole",
+            "Congélateur {fabricants} : {description} {reference}, La Poste 48-72h en métropole",
             "Pièce détachée {type_appareil} {fabricants} : {description} {reference}, Chronopost J+1 avant 13h",
         ],
         "micro-ondes": [
-            "Micro-ondes {fabricants} : {description} {reference} — commande avant 15h, expédition le jour même",
+            "Micro-ondes {fabricants} : {description} {reference}, commande avant 15h, expédition le jour même",
             "Pièce détachée {type_appareil} {fabricants} : {description} {reference}, Chronopost J+1 avant 13h",
         ],
         # Clé plus longue que « micro-ondes » et « four », qu'elle contient : sans elle,
         # le four combiné tombait sur le segment micro-ondes (« Micro-ondes Bosch : … »)
         "four combiné micro-ondes": [
-            "Four combiné micro-ondes {fabricants} : {description} {reference} — Chronopost J+1 avant 13h",
+            "Four combiné micro-ondes {fabricants} : {description} {reference}, Chronopost J+1 avant 13h",
             "Pièce détachée {type_appareil} {fabricants} : {description} {reference}, commande avant 15h, expédition le jour même",
         ],
     }
@@ -167,10 +195,14 @@ class SEOGenerator:
     }
 
     # Limites de l'affichage Google sur ordinateur (décision client : régler sur
-    # l'ordinateur ; sur mobile, seule la fin — l'argument commercial — est coupée).
-    # Google coupe à la largeur en pixels (≈ 580 px / 920 px) : une marge de 5 et
-    # 10 px absorbe les écarts de rendu. Le plafond en caractères reste un garde-fou.
-    TITLE_MAX_PX = 575
+    # l'ordinateur ; sur mobile, seule la fin, l'argument commercial, est coupée).
+    # Google coupe à la largeur en pixels (cadre d'environ 600 px pour le title,
+    # 920 px pour la description) : une marge de 10 px absorbe les écarts de rendu.
+    # Le thème du site n'ajoute aucun suffixe au <title> quand la méta title est
+    # saisie (vérifié en ligne le 2026-12-09). Title à 590 px plutôt que 575
+    # (décision client, 2026-12-09) : sur 600 fiches, 45 regagnent une marque.
+    # Le plafond en caractères reste un garde-fou.
+    TITLE_MAX_PX = 590
     TITLE_MAX_CARACTERES = 65
     DESCRIPTION_MAX_PX = 910
     DESCRIPTION_MAX_CARACTERES = 155
@@ -518,6 +550,11 @@ class SEOGenerator:
                 if self._redaction_au_moins_aussi_complete(variante_redigee, redaction, fabricants):
                     appellation, redaction = choix, variante_redigee
         template, description_text, fabricants_str, anciennes, equivs, final_description = redaction
+        complements = []
+        if final_description == description_text:
+            final_description, complements = self._completer_description(
+                final_description, reference_clean, n_modeles, max_length)
+            description_text = final_description
 
         generation_info = {
             'template_used': template,
@@ -535,6 +572,7 @@ class SEOGenerator:
             'variante': variante % nb_variantes,
             'nb_variantes': nb_variantes,
             'appellation': appellation.terme,
+            'complements': complements,
         }
 
         self.last_generation_info['description'] = generation_info
@@ -545,6 +583,53 @@ class SEOGenerator:
             'info': generation_info
         }
     
+    def _completer_description(self, texte: str, reference: str, n_modeles: int,
+                               max_length: int) -> Tuple[str, List[str]]:
+        """
+        Description complétée d'arguments si elle est plus étroite que
+        SEUIL_REMPLISSAGE_PX : (texte, compléments ajoutés).
+
+        Compléments dans un ordre propre à la référence (même tirage pondéré que
+        les gabarits, graine distincte) : une référence donne toujours le même
+        résultat. Un complément est écarté si la phrase dit déjà la même chose
+        (mots exclusifs) ; sinon sa formulation la plus longue qui tient est
+        retenue. Introduit par une virgule, sauf derrière des références
+        (« anciennes réf. X et Y, Chronopost J+1 » se lirait comme une référence
+        de plus) : la phrase se termine alors, et le complément commence la
+        suivante par une majuscule. Jamais de tiret long (décision client
+        2026-12-09).
+        """
+        candidats = list(self.COMPLEMENTS_DESCRIPTION)
+        if n_modeles >= self.COMPAT_MODELS_THRESHOLD:
+            formulations, exclus, poids = self.COMPLEMENT_COMPAT
+            nb = self._formuler_nb_modeles(n_modeles)
+            candidats.append((tuple(f.format(nb_modeles=nb) for f in formulations), exclus, poids))
+        par_cle = {c[0][0]: c for c in candidats}
+        ordre = self._ordre_deterministe(list(par_cle), [c[2] for c in candidats],
+                                         f"{reference}#complements")
+
+        ajoutes: List[str] = []
+        while (len(ajoutes) < self.MAX_COMPLEMENTS
+               and largeur_px(texte, TAILLE_DESCRIPTION_PX) < self.SEUIL_REMPLISSAGE_PX):
+            derriere_des_refs = "réf." in re.split(r", |\) | : ", texte)[-1]
+            liaison = ". " if derriere_des_refs else ", "
+            retenu = None
+            for cle in ordre:
+                formulations, exclus, _ = par_cle[cle]
+                if any(mot.lower() in texte.lower() for mot in exclus):
+                    continue
+                if derriere_des_refs:
+                    formulations = tuple(f[0].upper() + f[1:] for f in formulations)
+                retenu = next((f for f in formulations
+                               if self._tient_description(f"{texte}{liaison}{f}", max_length)), None)
+                if retenu:
+                    break
+            if not retenu:
+                break
+            texte = f"{texte}{liaison}{retenu}"
+            ajoutes.append(retenu)
+        return texte, ajoutes
+
     def _remplir_description(self, template: str, fabricants: List[str], anciennes: List[str],
                              reference: str, description_with_article: str, type_appareil: str,
                              n_modeles: int, max_length: int,
@@ -577,6 +662,7 @@ class SEOGenerator:
             description_cap=self._adjust_first_char(description_with_article, upper=True),
             reference=reference,
             type_appareil=type_appareil,
+            type_appareil_cap=self._adjust_first_char(type_appareil, upper=True),
             un_type_appareil=Appellation(type_appareil, 'f' if feminin else MASCULIN,
                                          True).avec_article_indefini(),
             fabricants=fabricants_str,
@@ -674,6 +760,7 @@ class SEOGenerator:
             description_cap=description_cap,
             reference=reference,
             type_appareil=type_appareil,
+            type_appareil_cap=self._adjust_first_char(type_appareil, upper=True),
             un_type_appareil=Appellation(type_appareil, 'f' if feminin else MASCULIN,
                                          True).avec_article_indefini(),
             fabricants="",
@@ -737,31 +824,45 @@ class SEOGenerator:
     def _smart_truncate_description(self, description: str, max_length: int) -> str:
         """
         Retire des mots entiers à la fin jusqu'à tenir (pixels et caractères), sans
-        ellipse ni ponctuation pendante (« … pour lave-linge — »).
+        ellipse ni ponctuation pendante (« … pour lave-linge , »).
         """
         while not self._tient_description(description, max_length) and " " in description:
             description = description.rsplit(" ", 1)[0].rstrip(" —–-,:;")
         return description
 
+    # Mots qui commencent le libellé au pluriel sans en être un : finir par -s/-x
+    # ne suffit pas (« votre bras de lavage », « votre corps de chauffe »). « clips »
+    # reste pluriel (« vos clips de fixation »).
+    SINGULIERS_EN_S_X = frozenset({
+        "avis", "bras", "châssis", "chassis", "choix", "circlips", "corps", "dessous",
+        "dessus", "ens", "ens.", "flux", "gaz", "gros", "index", "jus", "mors", "os",
+        "pas", "poids", "prix", "puits", "relais", "tamis", "tapis", "vis",
+    })
+    # Premiers mots qui annoncent un pluriel
+    DETERMINANTS_PLURIELS = frozenset({"des", "les", "deux", "trois", "quatre", "cinq", "six"})
+
     def _get_article(self, description: str) -> str:
         """
-        Détermine l'article possessif (votre/vos) selon la description.
-        Détecte le pluriel via des signaux explicites uniquement — évite les faux positifs
-        sur les mots singuliers finissant par 's' ou 'x' (sonde, soupape, flux, corps…).
+        Article possessif (votre/vos) accordé au PREMIER mot du libellé, le nom de
+        la pièce : « vos charbons moteur », « votre lot de 2 filtres », « votre
+        évaporateur à plaques ». Pluriel si ce mot est un déterminant pluriel
+        (« des », « deux »…), un nombre de 2 à 99 (« 2 filtres », mais « 1/2 cuve »)
+        ou finit par -s/-x sans être un singulier connu (SINGULIERS_EN_S_X).
+        Avant l'audit 2026-12-09, un mot pluriel n'importe où dans le libellé
+        suffisait (« vos lot de 2 filtres »), et « charbons », « balais »,
+        « supports » restaient au singulier.
         """
-        if not description:
+        mots = description.lower().split() if description else []
+        if not mots:
             return 'votre'
-        desc_lower = description.lower()
-        first_word = desc_lower.split()[0]
-
-        is_plural = (
-            desc_lower.startswith('des ') or              # article indéfini pluriel explicite
-            first_word[0].isdigit() or                    # "3 joints", "2 filtres"
-            any(w in desc_lower for w in [                # mots spécifiquement pluriels
-                'pompes', 'joints', 'filtres', 'pièces',
-                'écrous', 'roulements', 'ressorts', 'brosses',
-                'clips', 'courroies', 'lames', 'plaques',
-            ])
-        )
-
-        return 'vos' if is_plural else 'votre'
+        premier = mots[0].strip(",;:()")
+        if not premier:
+            return 'votre'
+        if premier in self.DETERMINANTS_PLURIELS:
+            return 'vos'
+        if premier.isdigit():
+            return 'vos' if 1 < int(premier) < 100 else 'votre'
+        if (len(premier) > 2 and premier[-1] in "sx"
+                and premier not in self.SINGULIERS_EN_S_X):
+            return 'vos'
+        return 'votre'

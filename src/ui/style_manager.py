@@ -9,6 +9,21 @@ import tempfile
 _combo_arrow_path: str = ""
 
 
+def _pixmap_png(icone, largeur: int, hauteur: int):
+    """Image de l'icône à exactement largeur × hauteur PIXELS, quel que soit l'écran.
+
+    Avec AA_UseHighDpiPixmaps (main_refactored.main), QIcon.pixmap() rend sur Retina
+    une image deux fois plus grande en pixels ; enregistrée en PNG pour une feuille de
+    style (`image: url(...)`), elle s'afficherait deux fois plus grande. Ces PNG gardent
+    donc leur taille en pixels d'avant le réglage."""
+    from PyQt5.QtCore import Qt
+    pixmap = icone.pixmap(largeur, hauteur)
+    if pixmap.width() != largeur or pixmap.height() != hauteur:
+        pixmap = pixmap.scaled(largeur, hauteur, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+    pixmap.setDevicePixelRatio(1)
+    return pixmap
+
+
 def _generate_combo_arrow() -> str:
     """Génère une icône chevron-down via qtawesome, la sauve en PNG et retourne son chemin."""
     global _combo_arrow_path
@@ -17,7 +32,7 @@ def _generate_combo_arrow() -> str:
     try:
         import qtawesome as qta
         icon = qta.icon('fa5s.chevron-down', color='#6c757d')
-        pixmap = icon.pixmap(10, 10)
+        pixmap = _pixmap_png(icon, 10, 10)
         path = os.path.join(tempfile.gettempdir(), '1001pieces_combo_arrow.png')
         pixmap.save(path)
         _combo_arrow_path = path
@@ -35,7 +50,7 @@ def _generate_spin_arrow(sens: str) -> str:
         return _spin_arrow_paths[sens]
     try:
         import qtawesome as qta
-        pixmap = qta.icon(f'fa5s.chevron-{sens}', color='#6c757d').pixmap(8, 8)
+        pixmap = _pixmap_png(qta.icon(f'fa5s.chevron-{sens}', color='#6c757d'), 8, 8)
         path = os.path.join(tempfile.gettempdir(), f'1001pieces_spin_{sens}.png')
         pixmap.save(path)
         _spin_arrow_paths[sens] = path
@@ -54,7 +69,7 @@ def _generate_check_mark() -> str:
         return _check_mark_path
     try:
         import qtawesome as qta
-        pixmap = qta.icon('fa5s.check', color='#ffffff').pixmap(12, 12)
+        pixmap = _pixmap_png(qta.icon('fa5s.check', color='#ffffff'), 12, 12)
         path = os.path.join(tempfile.gettempdir(), '1001pieces_check_mark.png')
         pixmap.save(path)
         _check_mark_path = path
@@ -75,7 +90,7 @@ def icon_png_path(icon_name: str, color: str, size: int = 11) -> str:
     if path is None:
         try:
             import qtawesome as qta
-            pixmap = qta.icon(icon_name, color=color).pixmap(size * 2, size * 2)
+            pixmap = _pixmap_png(qta.icon(icon_name, color=color), size * 2, size * 2)
             safe = f"{icon_name}_{color}_{size}".replace('.', '_').replace('#', '')
             path = os.path.join(tempfile.gettempdir(), f'1001pieces_icone_{safe}.png')
             pixmap.save(path)
@@ -83,6 +98,14 @@ def icon_png_path(icon_name: str, color: str, size: int = 11) -> str:
             path = ""
         _inline_icon_paths[key] = path
     return path
+
+
+def logo_path(nom: str) -> str:
+    """Chemin du logo d'une plateforme (src/ui/logos/logo_<nom>.png : '1001pieces', 'agora' ou
+    'everyparts') ; "" s'il manque. Qt prend seul la version « @2x » sur écran Retina,
+    pour une QIcon comme pour un `<img>` de texte riche."""
+    chemin = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'logos', f'logo_{nom}.png')
+    return chemin if os.path.isfile(chemin) else ""
 
 
 def inline_icon_html(icon_name: str, color: str, size: int = 11) -> str:
@@ -234,6 +257,13 @@ class StyleManager:
         " border: 2px solid #e55a2b; border-radius: 4px; padding: 3px 9px; font-size: 11px; }"
         "QPushButton:hover { background-color: #e55a2b; }"
     )
+    # « Compléter » (à droite de la barre, à côté des doublons) : même géométrie, vert
+    HEALTH_BTN_COMPLETER = (
+        "QPushButton {"
+        " background-color: #2f9e5b; color: white; font-weight: bold;"
+        " border: 2px solid #268a4e; border-radius: 4px; padding: 3px 9px; font-size: 11px; }"
+        "QPushButton:hover { background-color: #268a4e; }"
+    )
 
     # « Auto-complétés à vérifier (N) | Tout valider » (v3.89.2) : deux moitiés
     # accolées, même géométrie que le cluster ci-dessus (même hauteur dans la barre
@@ -300,11 +330,23 @@ class StyleManager:
 
     # ── Boutons d'export de la barre (CSV, Méta, HTML, Titre, Fiche) ──────────
     # Couleurs (fond, survol[, appui]) des boutons à fond plein.
-    COULEURS_EXPORT_CSV = ("#134c4d", "#11403f")
+    # Couleurs des plateformes, relevées sur leurs logos (src/ui/logos/) :
+    # everyparts = vert sapin du logo (hexagone vert clair en icône),
+    # 1001pieces = bleu du « 1001 », assombri pour le texte blanc (survol : marine de « pièces »).
+    COULEURS_EXPORT_CSV = ("#054c4b", "#043b3a")           # everyparts
+    COULEURS_1001PIECES = ("#3a6fc0", "#09376e")
+    COULEUR_EVERYPARTS_CLAIR = "#01be83"                   # « parts » du logo
+    COULEUR_BACK_OFFICE = "#34495e"                         # gris-bleu neutre (pas de logo PrestaShop)
+    # Boutons des liens de l'historique, par genre de lien (3e élément du tuple) :
+    # (fond, logo de src/ui/logos/ ou icône qtawesome « fa5s.… » en blanc)
+    BOUTONS_LIEN_HISTORIQUE = {
+        'back_office': (COULEUR_BACK_OFFICE, 'fa5s.cog'),
+        'site_1001pieces': (COULEURS_1001PIECES[0], '1001pieces'),
+    }
     COULEURS_META_TITLE = ("#fd7e14", "#e5711f")
     COULEURS_META_DESC = ("#ffc107", "#e5a801")
     COULEURS_TITRE = ("#6f42c1", "#5e37a6", "#512f8f")    # violet
-    COULEURS_FICHE_SITE = ("#1f3a93", "#1a3180")           # bleu marine : Fiche PrestaShop et Cogilog
+    COULEURS_FICHE_SITE = COULEURS_1001PIECES               # bouton « Fiche 1001pieces »
     COULEURS_FICHE = ("#0b5ed7", "#0a53be", "#094ba8")    # bleu
 
     # ── Fenêtre « Fiche PrestaShop et Cogilog » ───────────────────────────────
@@ -359,6 +401,71 @@ class StyleManager:
     # Jauges de longueur des métas : couleurs (état → couleur) et repères (mini, maxi idéal, échelle)
     COULEURS_JAUGE = {'ok': "#2f9e44", 'court': "#f08c00", 'long': "#e03131", 'vide': "#adb5bd",
                       'piste': "#eef0f2", 'zone': "#d3f9d8", 'texte_vide': "#6c757d"}
+
+    # Fenêtre « Envoyer sur PrestaShop » (src/ui/prestashop_envoi.py) : une carte par champ,
+    # bordure verte = sera envoyé, grisée = reste tel quel sur le site
+    FOND_ENVOI = "QDialog#envoiFiche { background: #f4f5f7; }"
+    ENTETE_ENVOI = "QFrame#enteteEnvoi { background: white; border-bottom: 1px solid #e3e6ea; }"
+    RESUME_ENVOI = "QFrame#resumeEnvoi { background: #f8f9fa; border-bottom: 1px solid #e3e6ea; }"
+    PIED_ENVOI = "QFrame#piedEnvoi { background: white; border-top: 1px solid #e3e6ea; }"
+    CARTES_ENVOI = {
+        'on': ("QFrame#carteEnvoi { background: white; border: 1px solid #75b798;"
+               " border-left: 4px solid #198754; border-radius: 8px; }"),
+        'off': ("QFrame#carteEnvoi { background: #f8f9fa; border: 1px solid #e3e6ea;"
+                " border-left: 4px solid #dee2e6; border-radius: 8px; }"),
+        'fixe': ("QFrame#carteEnvoi { background: white; border: 1px solid #e3e6ea;"
+                 " border-left: 4px solid #0d6efd; border-radius: 8px; }"),
+        'envoye': ("QFrame#carteEnvoi { background: #f3faf6; border: 1px solid #75b798;"
+                   " border-left: 4px solid #198754; border-radius: 8px; }"),
+    }
+    GROUPE_IDENTIQUES = ("QFrame#groupeIdentiques { background: transparent; border: 1px dashed #ced4da;"
+                         " border-radius: 8px; }")
+    _PASTILLE = "border-radius: 9px; padding: 1px 9px; font-size: 11px; font-weight: 600;"
+    PASTILLES_BLOC = {
+        'modifie': "color: #146c43; background: #e6f3ec; " + _PASTILLE,
+        'identique': "color: #6c757d; background: #f1f3f5; " + _PASTILLE,
+        'nouveau': "color: #0a58ca; background: #e7f1ff; " + _PASTILLE,
+        'conserve': "color: #495057; background: #e9ecef; " + _PASTILLE,
+        'sans_prix': "color: #8a5300; background: #fff7e6; border: 1px solid #f5d9a8; " + _PASTILLE,
+        'envoye': "color: white; background: #198754; " + _PASTILLE,
+        'mode': "color: #0a58ca; background: #e7f1ff; " + _PASTILLE,
+        'compte': "color: #343a40; background: white; border: 1px solid #dee2e6; " + _PASTILLE,
+        'compte_modifie': "color: #146c43; background: #e6f3ec; border: 1px solid #a3cfbb; " + _PASTILLE,
+        'compte_alerte': "color: #8a5300; background: #fff7e6; border: 1px solid #f5d9a8; " + _PASTILLE,
+    }
+    TITRE_CARTE_ENVOI = "color: #212529; font-size: 13px; font-weight: 600; background: transparent;"
+    SORT_BLOC = "color: #6c757d; font-size: 11px; background: transparent;"
+    SORT_BLOC_ENVOYE = "color: #198754; font-size: 11px; font-weight: 600; background: transparent;"
+    VALEUR_ENVOI = "color: #212529; font-size: 13px; background: transparent;"
+    LEGENDE_PANNEAU = ("color: #6c757d; font-size: 10px; font-weight: 600; letter-spacing: 1px;"
+                       " background: transparent;")
+    PANNEAU_AVANT = ("QTextBrowser { background: #fcfcfd; border: 1px solid #dee2e6;"
+                     " border-radius: 6px; padding: 2px; }")
+    PANNEAU_APRES = ("QTextBrowser { background: #f6fbf8; border: 1px solid #cde6d6;"
+                     " border-radius: 6px; padding: 2px; }")
+    AVIS_ENVOI = ("color: #8a5300; background: #fff7e6; border: 1px solid #f5d9a8; border-radius: 6px;"
+                  " padding: 6px 10px; font-size: 12px;")
+    AVIS_NEUTRE = ("color: #495057; background: #f1f3f5; border: 1px solid #e3e6ea; border-radius: 6px;"
+                   " padding: 6px 10px; font-size: 12px;")
+    LIEN_ACTION = ("QPushButton { border: none; background: transparent; color: #0a58ca; font-size: 12px;"
+                   " padding: 2px 4px; } QPushButton:hover { text-decoration: underline; }"
+                   " QPushButton:disabled { color: #adb5bd; }")
+    # Écrire en production : même bouton que PRIMARY_ACTION_BUTTON, en rouge plein
+    PRODUCTION_ACTION_BUTTON = (
+        "QPushButton { background-color: #b02a37; color: white; border: 1px solid #b02a37;"
+        " padding: 5px 16px; border-radius: 4px; font-size: 12px; font-weight: bold; }"
+        "QPushButton:hover { background-color: #962330; border-color: #962330; }"
+        "QPushButton:disabled { background-color: #f1f3f5; color: #adb5bd; border-color: #e9ecef; }"
+    )
+    PRODUCTION_ACTION_BUTTON_EN_COURS = (
+        "QPushButton, QPushButton:disabled { background-color: #962330; color: white;"
+        " border: 1px solid #962330; padding: 5px 16px; border-radius: 4px;"
+        " font-size: 12px; font-weight: bold; }"
+    )
+    # Différences mot à mot (src/utils/diff_mots.py), dans un <span style=…>
+    DIFF_AJOUT = "background-color:#d3f9d8; color:#1b5e20;"
+    DIFF_RETRAIT = "background-color:#ffe3e3; color:#a61e1e; text-decoration:line-through;"
+    CODE_HTML_ENVOI = "white-space:pre-wrap; font-family:Menlo,monospace; font-size:11px;"
 
     @staticmethod
     def bandeau_etat(niveau: str) -> str:
@@ -489,6 +596,13 @@ class StyleManager:
         "QPushButton:hover { background-color: #157347; border-color: #157347; }"
         "QPushButton:disabled { background-color: #f1f3f5; color: #adb5bd; border-color: #e9ecef; }"
     )
+    # Même bouton pendant un traitement (src/ui/indicateur_traitement.py) : inactif mais
+    # gardant sa couleur, pour se lire « en cours » et non « indisponible »
+    PRIMARY_ACTION_BUTTON_EN_COURS = (
+        "QPushButton, QPushButton:disabled { background-color: #157347; color: white;"
+        " border: 1px solid #157347; padding: 5px 16px; border-radius: 4px;"
+        " font-size: 12px; font-weight: bold; }"
+    )
     SECONDARY_ACTION_BUTTON = (
         "QPushButton { background: white; color: #343a40; border: 1px solid #ced4da;"
         " padding: 5px 14px; border-radius: 4px; font-size: 12px; font-weight: normal; }"
@@ -537,6 +651,79 @@ class StyleManager:
         " min-width: 22px; max-width: 22px; min-height: 20px; max-height: 20px; padding: 0px; }"
         "QPushButton:hover { background-color: #e9ecef; }"
     )
+
+    # Boutons-icônes de la fenêtre principale (Rafraîchir, + du panneau pièces, ouvrir
+    # l'historique) : cible de 26 px, plus facile à viser que PANEL_ICON_BUTTON (22×20)
+    PANEL_ICON_BUTTON_CONFORT = (
+        "QPushButton { background: transparent; border: none; border-radius: 4px;"
+        " min-width: 26px; max-width: 26px; min-height: 26px; max-height: 26px; padding: 0px; }"
+        "QPushButton:hover { background-color: #e9ecef; }"
+    )
+
+    # Ligne sélectionnée du tableau principal : couleurs propres à l'application,
+    # indépendantes de la couleur de surbrillance de macOS (jaune pâle chez
+    # l'utilisateur, confondu avec les suggestions et les lignes épinglées ; gris
+    # #dcdcdc fenêtre inactive, confondu avec une ligne sur deux).
+    SELECTION_TABLEAU_ACTIVE = '#2563eb'
+    SELECTION_TABLEAU_INACTIVE = '#5f7fc4'
+    SELECTION_TABLEAU_TEXTE = '#ffffff'
+
+    @staticmethod
+    def appliquer_selection_tableau(vue) -> None:
+        """Couleurs de sélection du tableau principal, par la palette de la vue.
+
+        Pas par la feuille de style : `selection-background-color` ne distingue
+        pas la fenêtre inactive, et les délégués peints à la main (pastille des
+        pièces) lisent `option.palette`."""
+        from PyQt5.QtGui import QColor, QPalette
+        palette = vue.palette()
+        for groupe, fond in ((QPalette.Active, StyleManager.SELECTION_TABLEAU_ACTIVE),
+                             (QPalette.Inactive, StyleManager.SELECTION_TABLEAU_INACTIVE)):
+            palette.setColor(groupe, QPalette.Highlight, QColor(fond))
+            palette.setColor(groupe, QPalette.HighlightedText,
+                             QColor(StyleManager.SELECTION_TABLEAU_TEXTE))
+        vue.setPalette(palette)
+
+    # En-tête de l'appareil sélectionné (panneau des pièces)
+    ENTETE_APPAREIL_COMPTEUR = "color: #495057; font-size: 12px; font-weight: 600;"
+    # Liste des pièces : lignes compactes (le style global met 8 px de marge
+    # verticale à chaque QListWidget::item, soit 4 pièces visibles au lieu de 6)
+    LISTE_PIECES_COMPACTE = (
+        "QListWidget::item { padding: 0px 4px; border-bottom: 1px solid #f1f3f5; }"
+    )
+    # Titre cliquable « Historique des opérations » (repliable)
+    TITRE_HISTORIQUE_REPLIABLE = (
+        "QToolButton { background: transparent; border: none; padding: 2px 4px;"
+        " color: #343a40; font-size: 13px; }"
+        "QToolButton:hover { color: #0d6efd; }"
+    )
+
+    @staticmethod
+    def entete_appareil_html(ref_modele: str, ref_commerciale: str,
+                             type_: str, marque: str) -> str:
+        """En-tête sur deux lignes : références en avant, type et marque en pastilles."""
+        from html import escape
+        ligne1 = (f"<span style='font-size:15px;font-weight:600;color:#212529'>"
+                  f"{escape(ref_modele or '(sans référence)')}</span>")
+        if ref_commerciale:
+            ligne1 += (f"&nbsp;&nbsp;<span style='font-size:12px;color:#6c757d'>"
+                       f"{escape(ref_commerciale)}</span>")
+        pastilles = []
+        if type_:
+            pastilles.append(f"<span style='font-size:12px;color:#0b5ed7;background:#e7f1ff'>"
+                             f"&nbsp;{escape(type_)}&nbsp;</span>")
+        if marque:
+            pastilles.append(f"<span style='font-size:12px;color:#495057;background:#eef0f2'>"
+                             f"&nbsp;{escape(marque)}&nbsp;</span>")
+        ligne2 = "&nbsp;".join(pastilles) or (
+            "<span style='font-size:12px;color:#adb5bd;font-style:italic'>Type et marque à renseigner</span>")
+        return f"{ligne1}<br>{ligne2}"
+
+    @staticmethod
+    def entete_titre_html(texte: str) -> str:
+        """En-tête d'une ligne (sélection multiple, pièce cherchée…), en gras."""
+        from html import escape
+        return f"<span style='font-size:13px;font-weight:600;color:#212529'>{escape(texte)}</span>"
 
     # Ligne « Réf. associée » en tête de la carte ≡ Équivalences du gestionnaire
     # de pièces (src/ui/ligne_reference_associee.py)

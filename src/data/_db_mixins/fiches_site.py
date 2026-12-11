@@ -150,6 +150,7 @@ class DatabaseFichesSiteMixin:
         except Exception as e:
             app_logger.error(f"Erreur création des tables des fiches du site : {e}")
         self._reparer_jumelles_d_equivalentes()
+        self._retirer_remplacements_entre_jumelles()
         self.charger_origines_declarees()
 
     def _reparer_jumelles_d_equivalentes(self) -> int:
@@ -180,6 +181,51 @@ class DatabaseFichesSiteMixin:
             return len(fausses)
         except Exception as e:
             app_logger.error(f"Réparation des réf. associées d'équivalentes impossible : {e}")
+            return 0
+
+    def _retirer_remplacements_entre_jumelles(self, refs: Optional[Iterable[str]] = None) -> int:
+        """Deux réf. associées sont la même pièce sous deux numérotations : l'une ne
+        remplace pas l'autre. L'import « Remplacée par » ignore les réf. associées et
+        a pu inscrire une jumelle comme ancienne référence de sa jumelle (481241738026
+        « remplacée par » C00308019). Le remplacement est retiré ; l'ancienne
+        référence qui la remplaçait éventuellement passe à sa jumelle (la chaîne
+        continue), et elle reprend l'obsolescence de sa jumelle.
+        `refs` : seulement les paires qui touchent ces références (None = toutes,
+        à l'ouverture). Retourne le nombre de remplacements retirés."""
+        filtre, params = "", []
+        if refs is not None:
+            refs = [r for r in dict.fromkeys(refs) if r]
+            if not refs:
+                return 0
+            q = ','.join('?' * len(refs))
+            filtre, params = f" AND (ra.ref_piece IN ({q}) OR ra.associee IN ({q}))", refs + refs
+        try:
+            with self._query_lock:
+                fausses = self.cursor.execute(f"""
+                    SELECT s.ref_old, s.ref_new FROM piece_supersessions s
+                    JOIN references_associees ra
+                      ON (s.ref_old = ra.ref_piece AND s.ref_new = ra.associee)
+                      OR (s.ref_old = ra.associee AND s.ref_new = ra.ref_piece)
+                    WHERE ra.associee IS NOT NULL{filtre}""", params).fetchall()
+                if not fausses:
+                    return 0
+                for ancienne, jumelle in fausses:
+                    self.cursor.execute("DELETE FROM piece_supersessions WHERE ref_old = ?",
+                                        [ancienne])
+                    self.cursor.execute(
+                        "UPDATE piece_supersessions SET ref_new = ? WHERE ref_new = ?",
+                        [jumelle, ancienne])
+                    self.cursor.execute(
+                        "UPDATE pieces SET is_obsolete = COALESCE((SELECT is_obsolete FROM "
+                        "pieces WHERE ref_piece = ?), 0) WHERE ref_piece = ?",
+                        [jumelle, ancienne])
+                self.conn.commit()
+            app_logger.info(
+                f"Réparation : {len(fausses)} remplacement(s) entre réf. associées retiré(s) "
+                f"({', '.join(f'{a} → {b}' for a, b in fausses[:10])})")
+            return len(fausses)
+        except Exception as e:
+            app_logger.error(f"Retrait des remplacements entre réf. associées impossible : {e}")
             return 0
 
     # --- Export EveryParts des fiches reprises (§ 10.19) ---------------------------
@@ -302,6 +348,9 @@ class DatabaseFichesSiteMixin:
                     "INSERT OR REPLACE INTO references_associees (ref_piece, associee, decide_le) "
                     "VALUES (?, ?, ?)", [ref, associee, le])
                 if associee:
+                    # Avant la ligne de la jumelle : `ref` n'est plus l'ancienne
+                    # référence de sa propre jumelle
+                    self._retirer_remplacements_entre_jumelles([ref])
                     ligne = self._ligne_de_la_jumelle(ref)
                     self.cursor.execute(
                         "UPDATE piece_equivalence_groups SET "
@@ -358,6 +407,7 @@ class DatabaseFichesSiteMixin:
                     "INSERT OR IGNORE INTO references_associees (ref_piece, associee, decide_le) "
                     "VALUES (?, ?, ?)", [principale, associee, le])
                 self.conn.commit()
+            self._retirer_remplacements_entre_jumelles([principale])
             n += 1
         return n
 
@@ -412,17 +462,23 @@ class DatabaseFichesSiteMixin:
     def motif_refus_associee(self, principale: str, associee: str,
                              origine_associee: str = '') -> str:
         """Motif du refus de lier `associee` comme réf. associée de `principale`
-        ('' = possible) : l'une n'existe pas, n'est pas Whirlpool / Indesit / Beko,
-        les deux sont du même groupe ou l'une a déjà une autre jumelle. Sans écrire.
-        `origine_associee` : groupe que l'associée de forme inconnue va recevoir
-        (déclaré juste après, § 10.17 bis)."""
+        ('' = possible) : la principale n'existe pas, l'une n'est pas Whirlpool /
+        Indesit / Beko, les deux sont du même groupe ou l'une a déjà une autre
+        jumelle. Sans écrire. Une associée absente des pièces est acceptée : le
+        lien la crée (`lier_reference_associee`), sauf si elle y est sous une autre
+        casse. `origine_associee` : groupe que l'associée de forme inconnue va
+        recevoir (déclaré juste après, § 10.17 bis)."""
         from src.utils.rapprochement_fiche.associee import autres_origines, origine_associable
         principale, associee = (principale or '').strip(), (associee or '').strip()
         if not principale or not associee or principale == associee:
             return "Choisissez deux références différentes."
-        for ref in (principale, associee):
-            if not self.lire_piece_exacte(ref):
-                return f"{ref} n'existe pas dans les pièces. Créez-la d'abord (Nouvelle pièce)."
+        if not self.lire_piece_exacte(principale):
+            return f"{principale} n'existe pas dans les pièces. Créez-la d'abord (Nouvelle pièce)."
+        if not self.lire_piece_exacte(associee):
+            homonymes = self.lire_piece_sans_casse(associee)
+            if homonymes:
+                return (f"{associee} existe déjà sous la forme {homonymes[0][0]} : "
+                        f"choisissez-la dans la liste.")
         origine_p = origine_associable(principale)
         origine_a = origine_associable(associee) or origine_associee
         for ref, origine in ((principale, origine_p), (associee, origine_a)):
@@ -443,12 +499,17 @@ class DatabaseFichesSiteMixin:
         """Lien posé à la main (gestionnaire de pièces) : mêmes effets que la réponse
         de l'import (équivalence, ligne 0 sauf ancienne réf.). Refusé, avec le motif
         (`motif_refus_associee`). Une réponse « aucune » de l'une ou l'autre est
-        remplacée : le lien explicite l'emporte."""
+        remplacée : le lien explicite l'emporte. Une associée absente des pièces
+        est d'abord créée (pièce réelle, avec le libellé de la principale)."""
         from src.utils.rapprochement_fiche.associee import origine_associable
         motif = self.motif_refus_associee(principale, associee)
         if motif:
             return False, motif
         principale, associee = principale.strip(), associee.strip()
+        if not self.lire_piece_exacte(associee):
+            libelle = self.lire_piece_exacte(principale)[0][1]
+            if self.creer_piece_seule(associee, libelle) is None:
+                return False, f"{associee} n'a pas pu être créée dans les pièces."
         if principale in self.references_associees_de(associee):
             return True, ""                          # déjà jumelles : rien à faire
         with self._query_lock:

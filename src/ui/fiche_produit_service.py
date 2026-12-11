@@ -63,14 +63,9 @@ class FicheProduitService:
         donnees, ref_obsolete = preparees
         reference = donnees['reference']
 
-        appareils = self.main_window.export_manager.donnees_tableau()
-        if not appareils:
-            raison = "Aucun appareil affiché dans le tableau"
-            if interactif:
-                seo._signaler_refus("fiche", reference, raison)
-            else:
-                seo.raison_refus = raison
-            return None
+        # Pièce sans appareil associé : fiche quand même (titre, « Remplace »,
+        # équivalentes), sans liens de marques ni liste d'appareils
+        appareils = self.main_window.export_manager.donnees_tableau() or []
 
         refs = self.references_fiche(reference)
         return {'donnees': donnees, 'ref_obsolete': ref_obsolete, 'reference': reference,
@@ -190,7 +185,8 @@ class FicheProduitService:
           d'une pièce vendue sur le site rejoint le code produit ; ses anciennes
           références rejoignent « Remplace » ;
         - la référence associée Whirlpool / Indesit / Beko retenue à l'import
-          (§ 10.17) rejoint aussi le code produit ; la référence **principale**
+          (§ 10.17) rejoint aussi le code produit, même inscrite à tort comme
+          ancienne référence de la pièce (elle quitte alors « Remplace ») ; la référence **principale**
           vient toujours en premier, quelle que soit la référence recherchée ;
         - les autres lignées sont regroupées par marque d'origine, puis par
           ligne mémorisée (`lignes_par_origine`) ;
@@ -230,7 +226,12 @@ class FicheProduitService:
             ligne_0, {reference, principale, *associees, *ligne_0})
 
         code, autres = [reference], []
-        remplace = list(remplace)
+        # Jumelle du code produit inscrite comme ancienne référence (piège de
+        # l'import « Remplacée par », qui ignore les réf. associées) : elle revient
+        # dans le code produit, à la suite de sa principale, et quitte « Remplace »
+        jumelles_du_code = {principale, *associees} - {None, reference}
+        code += [r for r in remplace if r in jumelles_du_code]
+        remplace = [r for r in remplace if r not in jumelles_du_code]
         for lignee in lignees:
             tete = lignee[0]
             if tete in associees or tete in ligne_0:
@@ -254,6 +255,11 @@ class FicheProduitService:
             # Sans position mémorisée de la fiche du site, l'ordre d'une paire de
             # « Remplace » est libre : la principale passe devant sa jumelle
             libres = {r for r in remplace if r not in rangs}
+            # Jumelle d'une ancienne référence inscrite seulement comme équivalente
+            # (C00912671, jumelle de 1888150100) : elle rejoint « Remplace » sans
+            # position mémorisée, l'ordre de la paire y est donc libre aussi
+            libres |= {j for p, a in paires for r, j in ((p, a), (a, p))
+                       if r in libres and j not in remplace}
             remplace, *lignes = self.jumelles_a_la_suite([remplace, *lignes], paires, libres)
             lignes = [l for l in lignes if l]
             dans_remplace = set(remplace)

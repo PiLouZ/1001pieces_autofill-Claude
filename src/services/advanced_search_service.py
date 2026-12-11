@@ -142,22 +142,18 @@ class AdvancedSearchService(QObject):
         self.current_search_term = None
         self._last_processed_term = None
         
-    def clear_search_ui(self, main_window):
-        """Effacer le champ de recherche principal et tous les filtres"""
-        # Nettoyer l'état de recherche interne
-        self.clear_search()
-        
-        # Nettoyer l'interface utilisateur
-        if hasattr(main_window, 'search_input') and main_window.search_input:
-            main_window.search_input.clear()
-            
-        # Effacer aussi tous les filtres de colonnes via TableController
-        # Déléguer à _clear_all_column_filters qui gère correctement les listes Type/Marque (vider_saisie)
-        # et QLineEdit (clear()) — évite le bug QComboBox.clear() qui détruit tous les items
-        if hasattr(main_window, 'table_controller'):
-            tc = main_window.table_controller
-            if hasattr(tc, '_clear_all_column_filters'):
-                tc._clear_all_column_filters()
-                return  # _clear_all_column_filters appelle déjà load_data()
-            # Fallback si méthode absente
-            main_window.table_controller.load_data()
+    def effacer_recherche_puis_filtres(self, main_window) -> str:
+        """Échap : 1er appui, recherche remplie → la vider (filtres gardés) ;
+        appui suivant, recherche vide → vider les filtres de colonne.
+
+        Returns: 'recherche', 'filtres' ou '' (rien à vider)."""
+        champ = getattr(main_window, 'search_input', None)
+        if champ is not None and champ.text().strip():
+            self.clear_search()
+            champ.clear()       # textChanged → recherche vide → tout s'affiche
+            return 'recherche'
+        controleur = getattr(main_window, 'table_controller', None)
+        if controleur is not None and controleur._live_column_filters():
+            controleur._clear_all_column_filters()
+            return 'filtres'
+        return ''

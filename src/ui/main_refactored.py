@@ -28,6 +28,7 @@ from ..utils.qt_imports import (
     QFrame,
     QSize
 )
+from PyQt5.QtWidgets import QToolButton, QWIDGETSIZE_MAX
 
 # Imports Python standard consolidés
 import os
@@ -383,11 +384,66 @@ class MainWindow(QMainWindow):
         main_splitter.addWidget(left_widget)
         main_splitter.addWidget(right_widget)
         main_splitter.setSizes([800, 400])
-        
+        self._memoriser_separateur(main_splitter, "ui/separateur_tableau_panneau")
+
         # Layout principal
         main_layout = QVBoxLayout(central_widget)
         main_layout.addWidget(main_splitter)
-    
+
+    # Historique des opérations déplié ou replié, retenu par poste
+    CLE_HISTORIQUE_DEPLIE = "ui/historique_deplie"
+
+    def _historique_deplie_au_lancement(self) -> bool:
+        """Déplié par défaut (premier lancement, réglage absent)."""
+        settings = getattr(self, 'settings', None)
+        if settings is None:
+            return True
+        return str(settings.value(self.CLE_HISTORIQUE_DEPLIE, "true")).lower() == "true"
+
+    def _afficher_historique(self, deplie: bool) -> None:
+        """Déplier / replier l'historique sous la liste des pièces.
+
+        Replié : seule la ligne de titre reste, la liste prend la place. Les
+        tailles du séparateur d'avant le repli sont reprises au dépli (elles ne
+        sont pas réécrites dans les réglages : le repli ne déplace pas la poignée
+        à la main, donc splitterMoved ne part pas)."""
+        self.history_toggle.setArrowType(Qt.DownArrow if deplie else Qt.RightArrow)
+        splitter = self._pieces_splitter
+        if deplie:
+            self._history_widget.setMaximumHeight(QWIDGETSIZE_MAX)
+            self.history_list.setVisible(True)
+            tailles = self._tailles_avant_repli
+            if tailles and len(tailles) == 2 and tailles[1] > 0:
+                splitter.setSizes(tailles)
+            elif sum(splitter.sizes()) > 0:
+                total = sum(splitter.sizes())
+                splitter.setSizes([total // 2, total - total // 2])
+        else:
+            if not self.history_list.isHidden() or self._tailles_avant_repli is None:
+                self._tailles_avant_repli = splitter.sizes()
+            self.history_list.setVisible(False)
+            self._history_widget.setMaximumHeight(self._history_header_widget.sizeHint().height())
+        settings = getattr(self, 'settings', None)
+        if settings is not None:
+            settings.setValue(self.CLE_HISTORIQUE_DEPLIE, "true" if deplie else "false")
+
+    def _memoriser_separateur(self, splitter, cle: str) -> None:
+        """Position d'un séparateur reprise au lancement et retenue à chaque déplacement.
+
+        Retenue au déplacement, pas à la fermeture : sur macOS, Cmd+Q ne passe pas
+        toujours par closeEvent. Valeur illisible (autre version de Qt) → tailles par défaut."""
+        settings = getattr(self, 'settings', None)
+        if settings is None:
+            return
+        etat = settings.value(cle)
+        if etat:
+            try:
+                splitter.restoreState(etat)
+            except TypeError:
+                app_logger.debug(f"Position du séparateur {cle} illisible, tailles par défaut")
+        splitter.splitterMoved.connect(
+            lambda *_: settings.setValue(cle, splitter.saveState()))
+
     def _setup_service_events(self):
         """Phase 4+5: Configuration des événements des services"""
         # Événements d'export
@@ -509,40 +565,38 @@ class MainWindow(QMainWindow):
         top_layout.setSpacing(2)
         
         # ── En-tête : nom appareil + bouton rafraîchir ──────────────────────
+        # Deux lignes : références en avant, puis type et marque en pastilles
+        # (StyleManager.entete_appareil_html, posé par PiecesPanelService).
         header_widget = QWidget()
-        header_widget.setFixedHeight(30)
+        header_widget.setFixedHeight(48)
         header_layout = QHBoxLayout(header_widget)
-        header_layout.setContentsMargins(4, 2, 4, 2)
+        header_layout.setContentsMargins(2, 2, 0, 2)  # gauche/droite alignées sur la liste
         header_layout.setSpacing(4)
 
         self.pieces_header_label = QLabel("")
-        self.pieces_header_label.setStyleSheet(
-            "color: #343a40; font-size: 11px;"
-        )
+        self.pieces_header_label.setTextFormat(Qt.RichText)
         self.pieces_header_label.setWordWrap(False)
         self.pieces_header_label.setMinimumWidth(0)
         self.pieces_header_label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         header_layout.addWidget(self.pieces_header_label, 1)
 
         self.pieces_count_label = QLabel("")
-        self.pieces_count_label.setStyleSheet(
-            StyleManager.TEXTE_SECONDAIRE
-        )
+        self.pieces_count_label.setStyleSheet(StyleManager.ENTETE_APPAREIL_COMPTEUR)
         header_layout.addWidget(self.pieces_count_label)
 
         refresh_btn = QPushButton()
         refresh_btn.setIcon(qta.icon('fa5s.sync-alt', color='#6c757d'))
-        refresh_btn.setIconSize(QSize(11, 11))
+        refresh_btn.setIconSize(QSize(13, 13))
         refresh_btn.setToolTip("Rafraîchir la liste des pièces")
-        refresh_btn.setStyleSheet(StyleManager.PANEL_ICON_BUTTON)
+        refresh_btn.setStyleSheet(StyleManager.PANEL_ICON_BUTTON_CONFORT)
         refresh_btn.clicked.connect(lambda: self.pieces_panel_service.update_pieces_panel())
         header_layout.addWidget(refresh_btn)
 
         add_toggle_btn = QPushButton()
         add_toggle_btn.setIcon(qta.icon('fa5s.plus', color='#6c757d'))
-        add_toggle_btn.setIconSize(QSize(11, 11))
+        add_toggle_btn.setIconSize(QSize(13, 13))
         add_toggle_btn.setToolTip("Ajouter une pièce")
-        add_toggle_btn.setStyleSheet(StyleManager.PANEL_ICON_BUTTON)
+        add_toggle_btn.setStyleSheet(StyleManager.PANEL_ICON_BUTTON_CONFORT)
         header_layout.addWidget(add_toggle_btn)
 
         top_layout.addWidget(header_widget)
@@ -568,8 +622,10 @@ class MainWindow(QMainWindow):
         history_widget = QWidget()
         history_layout = QVBoxLayout(history_widget)
         
-        # Titre avec séparateurs latéraux : ───── Historique des opérations ─────
-        history_header_layout = QHBoxLayout()
+        # Titre avec séparateurs latéraux : ───── ▾ Historique des opérations ─────
+        # Le titre replie / déplie l'historique (état retenu : CLE_HISTORIQUE_DEPLIE).
+        history_header_widget = QWidget()
+        history_header_layout = QHBoxLayout(history_header_widget)
         history_header_layout.setContentsMargins(0, 4, 0, 4)
         history_header_layout.setSpacing(6)
 
@@ -582,26 +638,31 @@ class MainWindow(QMainWindow):
 
         history_header_layout.addWidget(_make_separator(), 1)
 
-        history_label = QLabel("Historique des opérations")
-        history_label.setObjectName("historyTitle")
-        history_label.setAlignment(Qt.AlignCenter)
-        history_label.setSizePolicy(QSizePolicy.Minimum, QSizePolicy.Fixed)
-        history_header_layout.addWidget(history_label)
+        self.history_toggle = QToolButton()
+        self.history_toggle.setObjectName("historyTitle")
+        self.history_toggle.setText("Historique des opérations")
+        self.history_toggle.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        self.history_toggle.setCheckable(True)
+        self.history_toggle.setToolTip("Replier ou déplier l'historique des opérations")
+        self.history_toggle.setStyleSheet(StyleManager.TITRE_HISTORIQUE_REPLIABLE)
+        self.history_toggle.setSizePolicy(QSizePolicy.Minimum, QSizePolicy.Fixed)
+        history_header_layout.addWidget(self.history_toggle)
 
         history_open_btn = QPushButton()
         history_open_btn.setIcon(qta.icon('fa5s.external-link-alt', color='#999'))
-        history_open_btn.setIconSize(QSize(10, 10))
-        history_open_btn.setFixedSize(18, 18)
+        history_open_btn.setIconSize(QSize(12, 12))
         history_open_btn.setToolTip("Ouvrir l'historique persistant")
         history_open_btn.setFlat(True)
-        history_open_btn.setStyleSheet(StyleManager.FLAT_TRANSPARENT_BUTTON)
+        history_open_btn.setStyleSheet(StyleManager.PANEL_ICON_BUTTON_CONFORT)
         history_open_btn.clicked.connect(self._open_history_view)
         history_header_layout.addWidget(history_open_btn, 0, Qt.AlignVCenter)
 
         history_header_layout.addWidget(_make_separator(), 1)
 
-        history_layout.addLayout(history_header_layout)
-        history_layout.setContentsMargins(8, 0, 8, 0)  # haut : l'espace est la poignée (8 px)
+        history_layout.addWidget(history_header_widget)
+        # Bords alignés sur la liste des pièces ; haut : l'espace est la poignée (8 px)
+        history_layout.setContentsMargins(0, 0, 0, 0)
+        history_layout.setSpacing(0)
         
         self.history_list = QTextBrowser()
         self.history_list.setOpenExternalLinks(False)  # Gérer les liens nous-mêmes
@@ -643,6 +704,17 @@ class MainWindow(QMainWindow):
         
         # Permettre au widget historique de grandir plus facilement
         pieces_splitter.setStretchFactor(1, 1)  # Historique peut grandir
+        self._memoriser_separateur(pieces_splitter, "ui/separateur_pieces_historique")
+
+        # Historique repliable : replié, la liste des pièces prend toute la hauteur
+        self._pieces_splitter = pieces_splitter
+        self._history_widget = history_widget
+        self._history_header_widget = history_header_widget
+        self._tailles_avant_repli = None
+        deplie = self._historique_deplie_au_lancement()
+        self.history_toggle.setChecked(deplie)
+        self._afficher_historique(deplie)
+        self.history_toggle.toggled.connect(self._afficher_historique)
         
         layout.addWidget(pieces_splitter)
 
@@ -675,6 +747,9 @@ class MainWindow(QMainWindow):
                 self.toolbar_service.clean_duplicates_btn,
                 self.toolbar_service.clean_duplicates_action
             )
+            # Bouton à droite de la barre, visible seulement s'il y a des doublons
+            self.duplicate_indicator_service.afficher_bouton = \
+                self.toolbar_service.afficher_nettoyer_doublons
             from ..core.logger import app_logger
             app_logger.info("✅ Service d'indication des doublons connecté aux boutons")
 
@@ -763,17 +838,17 @@ class MainWindow(QMainWindow):
         self.statusbar.insertWidget(3, self.revue_nomenclature.creer_groupe_barre_etat())
         self.revue_nomenclature.rafraichir()
         
-        self.save_indicator = StatusLabel('fa5s.save', Config.get_message('save_success'), color='green',
-                                          icone_seule=True)
+        # Indicateur de sauvegarde : « Sauvegarde… » puis « Sauvegardé » en clair à chaque
+        # écriture, effacé 2 s après (EventDrivenSaveService) ; au repos, l'icône seule
+        self.save_indicator = StatusLabel('fa5s.save', "", color='green')
+        self.save_indicator.setToolTip("Chaque modification est enregistrée aussitôt")
         self.statusbar.addPermanentWidget(self.save_indicator)
 
         # Connecter l'indicateur au service de sauvegarde événementielle (créé avant la statusbar)
         if hasattr(self, 'event_driven_save_service') and self.event_driven_save_service:
             self.event_driven_save_service.save_indicator = self.save_indicator
 
-        self.connection_indicator = StatusLabel('fa5s.circle', Config.get_message('connected'), color='green',
-                                                icone_seule=True)
-        self.statusbar.addPermanentWidget(self.connection_indicator)
+        # Plus de pastille « Connecté » : toujours verte (base locale, jamais mise à jour)
 
         # Version en clair, en gris : une information, pas un état (v3.97.3)
         self.version_label = QLabel(f"v{Config.VERSION}")
@@ -800,6 +875,10 @@ class MainWindow(QMainWindow):
                 # apparaissent actives, pas seulement au chargement suivant)
                 self.incomplete_button_service.count_changed.connect(
                     self.table_controller.on_incomplete_count_changed)
+            # « Compléter », à droite de la barre : visible tant qu'il reste des lignes incomplètes
+            if hasattr(self, 'toolbar_service'):
+                self.incomplete_button_service.count_changed.connect(
+                    self.toolbar_service.afficher_completer)
             self.incomplete_button_service.set_filter_active(self.show_incomplete_only)
         self._update_incomplete_button_visibility()
 
@@ -2010,11 +2089,39 @@ class MainWindow(QMainWindow):
     @handle_ui_operation_errors(return_value=None, log_prefix="Erreur complétion champs vides")
     def _safe_fill_empty_fields(self):
         """Helper sécurisé pour compléter les champs vides"""
-        total_rows = self.table.rowCount()
-
-        if total_rows == 0:
+        if self.table.rowCount() == 0:
             self.user_interaction_service.show_info("Aucune donnée à compléter")
             return
+        result = self._executer_autocompletion()
+
+        # Afficher le résultat
+        if result.errors:
+            error_msg = "Erreurs lors de l'auto-complétion:\n" + "\n".join(result.errors[:5])
+            if len(result.errors) > 5:
+                error_msg += f"\n... et {len(result.errors) - 5} autres erreurs"
+            self.user_interaction_service.show_error(error_msg)
+
+        if result.completed_count > 0:
+            self.user_interaction_service.show_info(
+                f"Auto-complétion réussie !\n\n"
+                f"{pluralize(result.completed_count, 'ligne complétée', 'lignes complétées')}\n"
+                f"{pluralize(result.total_rows_processed, 'ligne traitée', 'lignes traitées')}")
+            self.user_interaction_service.add_to_history(
+                f"Autocomplétion: "
+                f"{pluralize(result.completed_count, 'appareil complété', 'appareils complétés')} "
+                f"sur {result.total_rows_processed} traité{'s' if result.total_rows_processed > 1 else ''}"
+            )
+            self._auto_save()
+        else:
+            self.user_interaction_service.show_info("Aucun champ à compléter automatiquement.\n\n"
+                           "Tous les appareils ont déjà un Type et un Fabricant, "
+                           "ou aucune référence similaire n'a été trouvée.")
+
+    def _executer_autocompletion(self):
+        """Cœur de l'autocomplétion (Type et Fabricant vides repris d'une même référence
+        déjà renseignée) sur les lignes du tableau, sans message : écrit en base,
+        recharge le tableau et le compteur, renvoie le FieldCompletionResult."""
+        total_rows = self.table.rowCount()
 
         # Préparer les données pour le service
         table_data = []
@@ -2058,29 +2165,40 @@ class MainWindow(QMainWindow):
         # « X incomplète(s) » doit être recalculé, sinon il reste figé sur l'ancienne
         # valeur et donne l'impression que rien ne s'est passé.
         self._update_incomplete_button_visibility()
+        return result
 
-        # Afficher le résultat
+    def _completer_tableau(self):
+        """Bouton « Compléter » : d'abord l'autocomplétion (sûre, écrite d'office), puis
+        les propositions par similarité sur les lignes encore incomplètes (surlignées,
+        à valider). Un seul compte rendu dans l'historique, qui garde la différence
+        entre ce qui est écrit et ce qui reste à valider."""
+        return self._safe_completer_tableau()
+
+    @handle_ui_operation_errors(return_value=None, log_prefix="Erreur Compléter le tableau")
+    def _safe_completer_tableau(self):
+        if self.table.rowCount() == 0:
+            self.user_interaction_service.add_to_history(
+                "Compléter le tableau : aucune ligne affichée.")
+            return
+        result = self._executer_autocompletion()
         if result.errors:
-            error_msg = "Erreurs lors de l'auto-complétion:\n" + "\n".join(result.errors[:5])
+            error_msg = "Erreurs lors de la complétion :\n" + "\n".join(result.errors[:5])
             if len(result.errors) > 5:
                 error_msg += f"\n... et {len(result.errors) - 5} autres erreurs"
             self.user_interaction_service.show_error(error_msg)
-
         if result.completed_count > 0:
-            self.user_interaction_service.show_info(
-                f"Auto-complétion réussie !\n\n"
-                f"{pluralize(result.completed_count, 'ligne complétée', 'lignes complétées')}\n"
-                f"{pluralize(result.total_rows_processed, 'ligne traitée', 'lignes traitées')}")
-            self.user_interaction_service.add_to_history(
-                f"Autocomplétion: "
-                f"{pluralize(result.completed_count, 'appareil complété', 'appareils complétés')} "
-                f"sur {result.total_rows_processed} traité{'s' if result.total_rows_processed > 1 else ''}"
-            )
             self._auto_save()
-        else:
-            self.user_interaction_service.show_info("Aucun champ à compléter automatiquement.\n\n"
-                           "Tous les appareils ont déjà un Type et un Fabricant, "
-                           "ou aucune référence similaire n'a été trouvée.")
+        incomplete, found = self._chercher_suggestions_affichage()
+        lignes = [f"==> {pluralize(result.completed_count, 'ligne complétée', 'lignes complétées')}"
+                  " d'office (même référence déjà renseignée)"]
+        if found:
+            lignes.append(f"==> {pluralize(len(found), 'ligne', 'lignes')} avec des propositions à valider"
+                          " (références proches) : cellules surlignées")
+        reste = len(incomplete) - len(found)
+        if reste > 0:
+            lignes.append(f"==> {pluralize(reste, 'ligne incomplète', 'lignes incomplètes')} sans proposition")
+        self.user_interaction_service.add_to_history(
+            "Compléter le tableau :\n" + "\n".join(lignes))
 
     def _clean_data(self):
         """Nettoyer les données avec prévisualisation détaillée - Version refactorisée Phase 2.5c"""
@@ -2551,6 +2669,46 @@ class MainWindow(QMainWindow):
     def _open_pieces_manager(self):
         """Ouvrir la fenêtre de gestion des pièces - Phase 2.14: Délégation vers PieceManagementService"""
         self.piece_management_service.open_pieces_manager()
+
+    def _nouvelle_piece_sans_appareil(self):
+        """Données › Nouvelle pièce… (Cmd+Maj+N) : la fenêtre « Nouvelle pièce » du
+        gestionnaire, puis les messages de la carte « Pièce seule »."""
+        from .pieces_manager import ouvrir_nouvelle_piece
+        return ouvrir_nouvelle_piece(self, self.db_manager,
+                                     self.piece_management_service.annoncer_piece_seule)
+
+    def _exporter_csv_raccourci(self):
+        """Fichier › Exporter en CSV… (Cmd+E) : comme le bouton « Exporter CSV » ;
+        grisé, il dit pourquoi dans la barre d'état."""
+        bouton = getattr(self, 'export_csv_btn', None)
+        if bouton is not None and not bouton.isEnabled():
+            from .ui_component_service import InfobulleSiInactif
+            self.statusbar.showMessage("Exporter CSV : " + InfobulleSiInactif.RAISON,
+                                       Config.STATUS_MESSAGE_TIMEOUT)
+            return
+        self._export_data(ExportFormat.CSV)
+
+    def _aller_aux_filtres(self):
+        """Affichage › Aller aux filtres de colonne (Cmd+Alt+F) : les filtres
+        s'affichent s'ils sont masqués (choix retenu, comme l'entonnoir), curseur
+        dans celui de la colonne sélectionnée, sinon dans le premier."""
+        controleur = getattr(self, 'table_controller', None)
+        if controleur is None:
+            return
+        bouton = getattr(controleur, 'filters_toggle_btn', None)
+        if bouton is not None and not bouton.isChecked():
+            bouton.setChecked(True)     # toggled → _toggle_column_filters (mémorisé)
+        filtres = getattr(controleur, 'filter_widgets', {}) or {}
+        colonne = self.table.currentIndex().column() if self.table.currentIndex().isValid() else -1
+        champ = filtres.get(colonne)
+        if champ is None:
+            champ = next((filtres[c] for c in sorted(filtres) if filtres[c] is not None), None)
+        if champ is None:
+            return
+        champ.setFocus(Qt.ShortcutFocusReason)
+        saisie = champ.lineEdit() if hasattr(champ, 'lineEdit') and champ.lineEdit() else champ
+        if hasattr(saisie, 'selectAll'):
+            saisie.selectAll()
 
     def _update_incomplete_button_visibility(self):
         """Mettre à jour la visibilité du bouton incomplètes selon les données"""
@@ -3505,13 +3663,13 @@ class MainWindow(QMainWindow):
             app_logger.error(f"Suggestions « Autre référence » hors import échouées (non bloquant) : {e}")
         return found
 
-    def _scan_all_for_suggestions(self):
-        """Action menu Données : re-scanne TOUTES les lignes incomplètes chargées
-        et propose des suggestions Type/Marque (utile après avoir complété des
-        références de comparaison, ou pour des lignes hors période d'import)."""
+    def _chercher_suggestions_affichage(self):
+        """Propositions Type/Marque par similarité pour les lignes incomplètes chargées,
+        posées en attente (cellules surlignées) ; sans message. Renvoie
+        (lignes incomplètes, {db_id: candidats})."""
         model = self.table_controller.model
         if not model:
-            return
+            return [], {}
         incomplete = model.incomplete_records()
         prefixes = set()
         for _, ref_modele, commercial_ref in incomplete:
@@ -3519,19 +3677,34 @@ class MainWindow(QMainWindow):
                 if len(ref) >= 3:
                     prefixes.add(ref[:3].lower())
         if not incomplete or not prefixes:
-            self.user_interaction_service.add_to_history(
-                "Suggestions similarité (scan global) : aucune ligne incomplète dans l'affichage courant.")
-            return
+            return incomplete, {}
 
         QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
             found = self._compute_similarity_suggestions(incomplete, prefixes)
         finally:
             QApplication.restoreOverrideCursor()
-
         if found:
             model.add_pending_suggestions(found)
             self.table_controller._update_similarity_indicator()
+        return incomplete, found
+
+    def _scan_all_for_suggestions(self):
+        """Re-scanne TOUTES les lignes incomplètes chargées et propose des suggestions
+        Type/Marque (utile après avoir complété des références de comparaison, ou
+        pour des lignes hors période d'import). Le bouton « Compléter » l'enchaîne
+        après l'autocomplétion."""
+        if not self.table_controller.model:
+            return
+        incomplete, found = self._chercher_suggestions_affichage()
+        # Rien à comparer : aucune ligne incomplète, ou aucune référence d'au moins 3 caractères
+        rien_a_comparer = not any(len(ref) >= 3 for _, a, b in incomplete for ref in (a, b))
+        if rien_a_comparer:
+            self.user_interaction_service.add_to_history(
+                "Suggestions similarité (scan global) : aucune ligne incomplète dans l'affichage courant.")
+            return
+
+        if found:
             self.user_interaction_service.add_to_history(
                 f"Suggestions similarité (scan global) : {pluralize(len(found), 'proposition')} sur "
                 f"{pluralize(len(incomplete), 'ligne incomplète', 'lignes incomplètes')} — cellules surlignées.")
@@ -3840,6 +4013,10 @@ class MainWindow(QMainWindow):
 
 def main():
     """Point d'entrée de l'application"""
+    # Écran Retina : icônes et logos rendus à la résolution de l'écran (versions « @2x »
+    # des logos, icônes qtawesome nettes). Les PNG des feuilles de style gardent leur
+    # taille en pixels (style_manager._pixmap_png). À poser avant la QApplication.
+    QApplication.setAttribute(Qt.AA_UseHighDpiPixmaps)
     app = QApplication(sys.argv)
 
     # Supprimer les warnings macOS inutiles

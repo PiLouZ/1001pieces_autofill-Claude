@@ -12,6 +12,33 @@ from ..core.logger import app_logger
 from .base_service import BaseService, service_operation, safe_operation
 from ..utils.boites import choisir_fichier_a_ouvrir
 
+_CLE_DOSSIER_IMPORT = 'import/dernier_dossier'
+
+
+def _reglages():
+    """Réglages de l'application (fichier à part pendant les tests)."""
+    from PyQt5.QtCore import QSettings
+    fichier = os.environ.get('AUTOFILL_REGLAGES_INI')
+    if fichier:
+        return QSettings(fichier, QSettings.IniFormat)
+    return QSettings("1001pieces", "autofill")
+
+
+def dossier_import_initial() -> str:
+    """Dossier où s'ouvre le sélecteur d'import : le dernier utilisé s'il existe
+    encore (comme le faisait le sélecteur natif), sinon le Bureau."""
+    dossier = _reglages().value(_CLE_DOSSIER_IMPORT, '') or ''
+    if dossier and os.path.isdir(dossier):
+        return dossier
+    bureau = os.path.expanduser('~/Desktop')
+    return bureau if os.path.isdir(bureau) else os.path.expanduser('~')
+
+
+def memoriser_dossier_import(chemin: str):
+    dossier = os.path.dirname(chemin or '')
+    if dossier:
+        _reglages().setValue(_CLE_DOSSIER_IMPORT, dossier)
+
 class ImportExportService(BaseService):
     """Service centralisé pour les opérations d'import et d'export"""
 
@@ -65,6 +92,7 @@ class ImportExportService(BaseService):
             # Même garde que @safe_operation("import_file_dialog") de la méthode
             # (le décorateur, écrit pour une méthode, ne s'applique pas à ce rappel)
             try:
+                memoriser_dossier_import(file_path)
                 # Déléguer au système d'import approprié
                 if file_path.lower().endswith('.pdf'):
                     self.import_pdf_from_path(file_path)
@@ -73,7 +101,11 @@ class ImportExportService(BaseService):
             except Exception as e:
                 app_logger.error(f"{self._service_name}.Erreur import_file_dialog: {e}")
 
-        choisir_fichier_a_ouvrir(self.parent_window, 'Importer un fichier', '', 'Fichiers supportés (*.csv *.xlsx *.json *.pdf);;Fichiers CSV (*.csv);;Fichiers Excel (*.xlsx);;Fichiers JSON (*.json);;Fichiers PDF (*.pdf)', _suite)
+        # Sélecteur dessiné par Qt (natif=False) : le natif macOS, ouvert depuis la
+        # barre d'outils ou la barre de menus, pouvait rester invisible tout en
+        # bloquant la fenêtre (même remède qu'Agora et l'export de l'application)
+        choisir_fichier_a_ouvrir(self.parent_window, 'Importer un fichier', dossier_import_initial(), 'Fichiers supportés (*.csv *.xlsx *.json *.pdf);;Fichiers CSV (*.csv);;Fichiers Excel (*.xlsx);;Fichiers JSON (*.json);;Fichiers PDF (*.pdf)', _suite,
+                                 natif=False)
 
     def import_csv_from_path(self, file_path: str):
         """Import CSV par glisser/déposer avec fallback legacy"""

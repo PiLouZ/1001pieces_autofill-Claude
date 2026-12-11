@@ -46,13 +46,25 @@ def test_client_entetes_et_erreur():
 
 def test_anti_doublon():
     t = _Transport({'products': (200, {'products': [
-        {'id': 19917, 'reference': 'GAU748045', 'active': '1', 'name': 'Balconnet'},
+        {'id': 19917, 'reference': 'GAU748045', 'active': '1', 'name': 'Balconnet', 'price': '22.916667',
+         'id_manufacturer': '12'},
         {'id': 5, 'reference': 'GAU7480451', 'active': '1', 'name': 'Autre'}]})})
     site = SitePrestaShop(ClientPrestaShop('https://dev.1001pieces.com', 'x', t))
     trouves = site.produits_existants(['748045', '748045', 'ABC'])
     assert [(p.id, p.reference, p.actif) for p in trouves] == [(19917, 'GAU748045', True)]
     assert len(t.appels) == 1                       # doublons et références trop courtes écartés
+    assert trouves[0].prix_ht == pytest.approx(22.916667) and trouves[0].prix_ttc == 27.5
+    assert 'price' in t.appels[0][1] and 'id_manufacturer' in t.appels[0][1]
+    assert trouves[0].id_fabricant == 12
     assert 'filter%5Breference%5D=%[748045]%' in t.appels[0][1] or 'filter[reference]=%[748045]%' in t.appels[0][1]
+
+
+def test_prix_du_produit_en_ligne():
+    from src.utils.prestashop.site import ProduitSite, _nombre
+    assert ProduitSite(1, 'A', True).prix_ttc is None
+    assert ProduitSite(1, 'A', True, '', 0.0).prix_ttc is None
+    assert ProduitSite(1, 'A', True, '', 10.0).prix_ttc == 12.0
+    assert _nombre('abc') is None and _nombre('') is None and _nombre('3.5') == 3.5
 
 
 def test_type_appareil_du_site():
@@ -112,7 +124,7 @@ from src.utils.prestashop.site import appliquer_blocs, comparer  # noqa: E402
 
 _XML_PRODUIT = """<?xml version="1.0" encoding="UTF-8"?>
 <prestashop xmlns:xlink="http://www.w3.org/1999/xlink"><product>
-<id><![CDATA[19923]]></id><manufacturer_name><![CDATA[Electrolux]]></manufacturer_name>
+<id><![CDATA[19923]]></id><id_manufacturer><![CDATA[3]]></id_manufacturer><manufacturer_name><![CDATA[Electrolux]]></manufacturer_name>
 <quantity><![CDATA[0]]></quantity><id_category_default><![CDATA[105]]></id_category_default>
 <price><![CDATA[36.250000]]></price><active><![CDATA[1]]></active>
 <name><language id="1"><![CDATA[Ancien nom]]></language></name>
@@ -151,6 +163,47 @@ def test_appliquer_blocs_choisis_seulement():
     assert p.findtext('price') == '37.500000' and p.findtext('active') == '1'
     assert p.findtext('id_category_default') == '109'
     assert [c.findtext('id') for c in p.find('associations/categories')] == ['2', '109']
+
+
+def test_fabricant_du_produit_en_ligne():
+    from src.utils.prestashop.site import ProduitSite
+    r = Referentiels(fabricants={'Beko': 6, 'Electrolux': 3})
+    assert ProduitSite(1, 'A', True).id_fabricant is None
+    assert r.nom_fabricant(3) == 'Electrolux' and r.nom_fabricant('6') == 'Beko'
+    assert r.nom_fabricant(0) == '' and r.nom_fabricant(None) == '' and r.nom_fabricant(99) == ''
+
+
+def test_comparer_bloc_fabricant():
+    f = _fiche_maj()
+    f.fabricant = 'Beko'
+    blocs = {b.cle: b for b in comparer({}, f, '', 'Electrolux')}
+    assert blocs['fabricant'].different and blocs['fabricant'].avant == 'Electrolux'
+    f.fabricant = ''                                   # rien dans l'outil : celui du site reste
+    assert not {b.cle: b for b in comparer({}, f, '', 'Electrolux')}['fabricant'].different
+    assert [b.cle for b in comparer({}, f, '')][-1] == 'fabricant'      # après les blocs existants
+
+
+def test_appliquer_bloc_fabricant():
+    racine = ET.fromstring(_XML_PRODUIT)
+    appliquer_blocs(racine, _fiche_maj(), ['nom'], None, 6)            # bloc non coché
+    assert racine.find('product').findtext('id_manufacturer') == '3'
+    appliquer_blocs(racine, _fiche_maj(), ['fabricant'], None, None)   # fabricant inconnu : rien
+    assert racine.find('product').findtext('id_manufacturer') == '3'
+    appliquer_blocs(racine, _fiche_maj(), ['fabricant'], None, 6)
+    assert racine.find('product').findtext('id_manufacturer') == '6'
+
+
+def test_mise_a_jour_envoie_le_fabricant():
+    xml = _XML_PRODUIT.encode()
+    t = _Transport({'manufacturers': (200, {'manufacturers': [{'id': 6, 'name': 'Beko'}]}),
+                    'products/19923': (200, xml)})
+    site = SitePrestaShop(ClientPrestaShop('https://dev.1001pieces.com', 'x', t))
+    site._referentiels = Referentiels(fabricants={'Beko': 6, 'Electrolux': 3})
+    f = _fiche_maj()
+    f.fabricant = 'beko'
+    assert site.mettre_a_jour_fiche(19923, f, ['fabricant'], None) == ['fabricant']
+    corps = [c for m, _u, _e, c in t.appels if m == 'PUT'][0]
+    assert ET.fromstring(corps).find('product').findtext('id_manufacturer') == '6'
 
 
 def test_modifier_retire_les_champs_en_lecture_seule():

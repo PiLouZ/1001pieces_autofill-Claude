@@ -14,6 +14,8 @@ from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
 from xml.sax.saxutils import escape
 
+from src.utils.agora.fiche import TVA
+
 from .client import ClientPrestaShop
 
 ID_LANGUE = 1                 # français, seule langue du site
@@ -41,6 +43,13 @@ class ProduitSite:
     reference: str
     actif: bool
     nom: str = ''
+    prix_ht: Optional[float] = None         # prix HT en ligne (None : absent ou illisible)
+    id_fabricant: Optional[int] = None      # fabricant en ligne (None : aucun)
+
+    @property
+    def prix_ttc(self) -> Optional[float]:
+        """Prix TTC au centime, comme le champ Prix TTC de la fiche (None si nul)."""
+        return (round(self.prix_ht * TVA, 2) or None) if self.prix_ht else None
 
 
 @dataclass
@@ -58,6 +67,14 @@ class Referentiels:
     def id_fabricant(self, nom: str) -> Optional[int]:
         return self.fabricants.get(nom) or next(
             (i for n, i in self.fabricants.items() if cle(n) == cle(nom)), None)
+
+    def nom_fabricant(self, id_fabricant) -> str:
+        """Nom du fabricant du site pour son numéro ('' : aucun ou inconnu)."""
+        try:
+            ident = int(id_fabricant or 0)
+        except (TypeError, ValueError):
+            return ''
+        return next((n for n, i in self.fabricants.items() if ident and i == ident), '')
 
     def fabricant_correspondant(self, proposition: str, marques: Optional[List[str]] = None) -> str:
         """Fabricant du site pour la fiche : la proposition (constructeur Agora, préfixe du
@@ -132,11 +149,13 @@ class SitePrestaShop:
         EMG = préfixe + référence) : l'anti-doublon avant de créer une fiche."""
         trouves: Dict[int, ProduitSite] = {}
         for ref in [r for r in dict.fromkeys(cle(x).upper() for x in references) if len(r) >= 5][:MAX_REFS_DOUBLON]:
-            for p in self.client.lister('products', '[id,reference,active,name]', {'reference': f'%[{ref}]%'},
-                                        limite='20'):
+            for p in self.client.lister('products', '[id,reference,active,name,price,id_manufacturer]',
+                                        {'reference': f'%[{ref}]%'}, limite='20'):
                 if re.search(rf'{re.escape(ref)}$', cle(p.get('reference')).upper()):
                     trouves[int(p['id'])] = ProduitSite(int(p['id']), p.get('reference', ''),
-                                                       str(p.get('active')) == '1', _texte(p.get('name')))
+                                                       str(p.get('active')) == '1', _texte(p.get('name')),
+                                                       _nombre(p.get('price')),
+                                                       int(_nombre(p.get('id_manufacturer')) or 0) or None)
         return list(trouves.values())
 
     def type_piece_propose(self, id_categorie: int) -> Optional[str]:
@@ -180,7 +199,8 @@ class SitePrestaShop:
     def comparer_fiche(self, id_produit: int, fiche) -> List['BlocMaj']:
         produit = self.client.lire('products', id_produit)
         noms = {i: n for n, i in self.referentiels().categories.items()}
-        return comparer(produit, fiche, noms.get(int(produit.get('id_category_default') or 0), ''))
+        return comparer(produit, fiche, noms.get(int(produit.get('id_category_default') or 0), ''),
+                        self.referentiels().nom_fabricant(produit.get('id_manufacturer')))
 
     def mettre_a_jour_fiche(self, id_produit: int, fiche, blocs, id_categorie: Optional[int]) -> List[str]:
         """Met à jour les blocs choisis d'une fiche en ligne (relue juste avant) ; ne
@@ -191,7 +211,8 @@ class SitePrestaShop:
         if not blocs:
             return []
         racine = self.client.lire_xml('products', id_produit)
-        appliquer_blocs(racine, fiche, blocs, id_categorie)
+        id_fabricant = self.referentiels().id_fabricant(getattr(fiche, 'fabricant', '') or '')
+        appliquer_blocs(racine, fiche, blocs, id_categorie, id_fabricant)
         self.client.modifier('products', id_produit, racine)
         logging.getLogger('1001pieces').info(
             f"[Site] produit n° {id_produit} ({fiche.code}) mis à jour : {', '.join(blocs)}")
@@ -203,10 +224,11 @@ class SitePrestaShop:
 
 # --- Mise à jour d'une fiche en ligne ------------------------------------------------------
 
-# Blocs modifiables : nom, description, métas, prix, catégorie. Jamais l'URL (le nom
+# Blocs modifiables : nom, description, métas, prix, catégorie, fabricant. Jamais l'URL (le nom
 # réécrit garde l'ancienne adresse, référencée), ni l'activation, ni le stock (Cogilog).
 BLOCS = (('nom', "Nom"), ('description', "Description"), ('metas', "Méta title et description"),
-         ('prix', "Prix"), ('poids', "Poids"), ('ean', "Code EAN"), ('categorie', "Catégorie"))
+         ('prix', "Prix"), ('poids', "Poids"), ('ean', "Code EAN"), ('categorie', "Catégorie"),
+         ('fabricant', "Fabricant"))
 
 
 @dataclass
@@ -240,8 +262,9 @@ def _kg(poids) -> str:
     return f"{poids:.3f}".rstrip('0').rstrip('.').replace('.', ',') + ' kg' if poids else ''
 
 
-def comparer(produit: dict, fiche, categorie_actuelle: str) -> List[BlocMaj]:
-    """Avant (fiche en ligne, lue en JSON) / après (fiche préparée par l'outil), bloc par bloc."""
+def comparer(produit: dict, fiche, categorie_actuelle: str, fabricant_actuel: str = '') -> List[BlocMaj]:
+    """Avant (fiche en ligne, lue en JSON) / après (fiche préparée par l'outil), bloc par bloc.
+    `fabricant_actuel` : nom du fabricant en ligne (id_manufacturer traduit par le site)."""
     metas_avant = f"{_texte(produit.get('meta_title'))}\n{_texte(produit.get('meta_description'))}"
     return [
         BlocMaj('nom', "Nom", _texte(produit.get('name')), fiche.nom),
@@ -256,6 +279,9 @@ def comparer(produit: dict, fiche, categorie_actuelle: str) -> List[BlocMaj]:
         BlocMaj('ean', "Code EAN", _texte(produit.get('ean13')),
                 getattr(fiche, 'ean', '') or _texte(produit.get('ean13'))),
         BlocMaj('categorie', "Catégorie", categorie_actuelle, fiche.categorie),
+        # Sans fabricant dans l'outil, celui du site reste (bloc identique)
+        BlocMaj('fabricant', "Fabricant", fabricant_actuel,
+                getattr(fiche, 'fabricant', '') or fabricant_actuel),
     ]
 
 
@@ -267,7 +293,8 @@ def _langue_xml(objet, balise: str, texte: str) -> None:
         noeud.text = texte
 
 
-def appliquer_blocs(racine, fiche, blocs, id_categorie: Optional[int]) -> None:
+def appliquer_blocs(racine, fiche, blocs, id_categorie: Optional[int],
+                    id_fabricant: Optional[int] = None) -> None:
     """Reporte les blocs choisis dans le XML complet du produit (lu par lire_xml)."""
     import xml.etree.ElementTree as ET
     produit = racine.find('product')
@@ -284,6 +311,8 @@ def appliquer_blocs(racine, fiche, blocs, id_categorie: Optional[int]) -> None:
         produit.find('ean13').text = fiche.ean
     if 'poids' in blocs and getattr(fiche, 'poids', None) and produit.find('weight') is not None:
         produit.find('weight').text = f"{fiche.poids:.6f}"
+    if 'fabricant' in blocs and id_fabricant and produit.find('id_manufacturer') is not None:
+        produit.find('id_manufacturer').text = str(int(id_fabricant))
     if 'categorie' in blocs and id_categorie:
         # La fiche change de catégorie : l'ancienne catégorie par défaut est retirée de
         # ses catégories, les autres (ajoutées à la main) restent
@@ -304,6 +333,14 @@ def _texte(valeur) -> str:
     if isinstance(valeur, list):
         return next((str(v.get('value', '')) for v in valeur if str(v.get('id')) == str(ID_LANGUE)), '')
     return str(valeur or '')
+
+
+def _nombre(valeur) -> Optional[float]:
+    """Nombre lu en JSON (« 22.916667 »), None s'il est absent ou illisible."""
+    try:
+        return float(valeur) if valeur not in (None, '') else None
+    except (TypeError, ValueError):
+        return None
 
 
 def _cdata(texte: str) -> str:
@@ -344,18 +381,19 @@ def xml_produit(fiche, id_categorie: int, id_fabricant: Optional[int],
             '<product>' + ''.join(lignes) + f'<associations>{assoc}</associations></product></prestashop>')
 
 
-def liens_fiche(url_site: str, id_produit: int, dossier_admin: str = '') -> List[Tuple[str, str]]:
-    """Liens (adresse, texte) pour contrôler la fiche : back-office (si PS_ADMIN est
+def liens_fiche(url_site: str, id_produit: int, dossier_admin: str = '') -> List[Tuple[str, str, str]]:
+    """Liens (adresse, texte, genre) pour contrôler la fiche : back-office (si PS_ADMIN est
     renseigné ; adresse « legacy », redirigée par toutes les versions de PrestaShop)
     puis boutique (redirigée vers l'adresse réécrite ; fiche désactivée = visible
-    seulement connecté au back-office)."""
+    seulement connecté au back-office). Le genre ('back_office', 'site_1001pieces')
+    donne au lien de l'historique son bouton (couleur, logo : StyleManager)."""
     base = url_site.rstrip('/')
     liens = []
     if dossier_admin:
         liens.append((f"{base}/{dossier_admin}/index.php?controller=AdminProducts"
-                      f"&id_product={int(id_produit)}&updateproduct", "Ouvrir la fiche dans le back-office"))
+                      f"&id_product={int(id_produit)}&updateproduct", "Back-office", 'back_office'))
     liens.append((f"{base}/index.php?controller=product&id_product={int(id_produit)}",
-                  "Ouvrir la fiche sur le site"))
+                  "Voir sur 1001pieces", 'site_1001pieces'))
     return liens
 
 

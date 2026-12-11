@@ -4,6 +4,166 @@ Toutes les modifications notables de ce projet seront documentées dans ce fichi
 
 ---
 
+## [3.114.0] - 2026-12-11 (PR #208, #209, #210)
+
+Revue UX de la fenêtre principale : réglages retenus, raccourcis complétés, ligne
+sélectionnée et panneau de droite plus lisibles.
+
+### Séparateurs retenus, boutons grisés expliqués, barre allégée (PR #208)
+- Largeur du panneau de droite et partage pièces / historique enregistrés à chaque
+  déplacement et repris au lancement (`MainWindow._memoriser_separateur`).
+- Boutons d'export grisés : l'infobulle dit quoi faire (`InfobulleSiInactif`).
+- « Sauvegarder » quitte la barre d'outils (reste dans Fichier, Cmd+S) ; pastille
+  « Connecté » retirée ; boutons du panneau en 26 px ; Rétablir aussi par Cmd+Maj+Z.
+
+### Raccourcis complétés et affichés dans les menus (PR #209)
+- Cmd+I, Cmd+E, Cmd+Maj+P, Cmd+Maj+H, Cmd+?, Cmd+Alt+F, Cmd+R ; Cmd+G / Cmd+Maj+G vers
+  la ligne à traiter la plus proche ; Cmd+Maj+N « Nouvelle pièce… ».
+- Échap en deux temps : recherche vidée, puis filtres vidés.
+- Cmd+N, Cmd+F, Cmd+Maj+L et F12 deviennent des raccourcis de menu ; relais vers la
+  fenêtre fille active (`ToolbarService._brancher`).
+- Création d'une pièce par `creer_piece_seule` partout (faux « existe déjà » corrigé
+  dans le gestionnaire).
+
+### Ligne sélectionnée bien visible, panneau de droite plus lisible (PR #210)
+- Sélection du tableau en bleu, indépendante de la surbrillance macOS
+  (`StyleManager.appliquer_selection_tableau`), colonne « Pièces » comprise ; liseré de
+  teinte des lignes auto-complétées / proposées gardé sous la sélection.
+- En-tête de l'appareil sur deux lignes, liste des pièces compacte (30 px), historique
+  repliable (état retenu dans `ui/historique_deplie`).
+
+## [3.113.1] - 2026-12-11 (PR #211)
+
+Fiche déjà en ligne : le fabricant est repris du site et peut être mis à jour.
+
+### Fabricant d'une fiche déjà en ligne (PR #211)
+- Choisir la fiche à mettre à jour reprend son fabricant dans le champ Fabricant, comme
+  le code produit et le prix (`ProduitSite.id_fabricant`, lu avec `id_manufacturer` ;
+  `Referentiels.nom_fabricant`). Une fiche en ligne sans fabricant garde la proposition ;
+  « Créer une nouvelle fiche » rend celui d'avant, sauf modification à la main.
+- Fenêtre « Envoyer sur PrestaShop » : nouveau bloc « Fabricant », coché d'office s'il
+  diffère ; `appliquer_blocs` écrit `id_manufacturer`. Sans fabricant dans l'outil,
+  celui du site reste. Jusqu'ici, un fabricant corrigé était ignoré à la mise à jour.
+
+## [3.113.0] - 2026-12-10 (PR #201, #202, #203, #204, #205, #206)
+
+Métas SEO mieux remplies et mieux rédigées ; fiche d'une pièce sans appareil ; fenêtre
+PrestaShop sans blocage sur les longues descriptions.
+
+### Méta descriptions mieux remplies, sans tiret long (PR #201)
+- Une méta description plus étroite que 800 px reçoit à la fin 1 ou 2 arguments vrais
+  (retrait en magasin, retour sous 21 jours, Chronopost J+1, commande avant 15h, pièce
+  d'origine ou équivalente, nombre de modèles compatibles), jamais un argument déjà
+  présent ; même résultat pour une référence donnée.
+- Plus de tiret long « — » dans les gabarits (virgule, deux-points ou point).
+- Banc `scripts/mesurer_metas_seo.py` (`--sortie`, `--comparer`). Sur 600 fiches : plus
+  aucune description sous 750 px (146 avant).
+
+### Comparaison des longues descriptions sans blocage (PR #202)
+- Fenêtre « Envoyer sur PrestaShop » : la comparaison se fait ligne par ligne puis mot à
+  mot dans les seules lignes modifiées (`src/utils/diff_mots.py`), avec filets de taille.
+  La fiche 16917 (63 586 caractères) figeait l'outil plusieurs minutes ; ouverture
+  immédiate, même surlignage.
+
+### Méta descriptions mieux rédigées (PR #203)
+- Plus de « votre … votre » : 10 gabarits réécrits (« {Type} {marques} à réparer ?
+  Commandez … », « chez un spécialiste »…), nouveau champ `{type_appareil_cap}` ; chaque
+  référence garde son gabarit.
+- Article accordé au premier mot du libellé (« vos charbons », « votre bras de lavage »).
+
+### Méta titles jusqu'à 590 px (PR #204)
+- `SEOGenerator.TITLE_MAX_PX` : 575 → 590 (le site n'ajoute rien derrière la méta
+  title). Sur 600 fiches : 107 titles allongés, 45 regagnent une marque, aucun ne perd.
+
+### Fiche complète : la principale d'abord pour les jumelles des anciennes réf. (PR #205)
+- « Remplace les références » : quand les jumelles C00… des anciennes références ne sont
+  enregistrées que comme équivalentes, la principale passe devant sa jumelle
+  (C00912671 1888150100 C00919348 1888130100…).
+
+### Fiche d'une pièce sans appareil (PR #206)
+- Une pièce en base sans appareil associé n'est plus refusée par Titre, Fiche complète,
+  Méta Title, Méta Desc et Fiche 1001pieces (« Aucune recherche active », « Aucun appareil
+  affiché dans le tableau »). Type par défaut et « multi-marques », ou ceux des
+  équivalentes ; libellé toujours obligatoire. La fiche complète n'a alors ni liens de
+  marques ni liste d'appareils.
+
+## [3.112.0] - 2026-12-04 (PR #198, #199)
+
+Boutons aux couleurs des plateformes ; vraie barre de menus et barre d'outils allégée.
+
+### Boutons aux couleurs des plateformes (PR #198)
+- « Fiche PrestaShop et Cogilog » devient « Fiche 1001pieces » (bleu, logo 1001pieces) ;
+  « Exporter CSV » prend le vert everyparts et son logo.
+- Historique : la création ou la mise à jour d'une fiche donne une entrée « PrestaShop »
+  courte (code, n° de produit, libellé, « Fichier CSV everyparts généré ») suivie des
+  boutons « Back-office » et « Voir sur 1001pieces » à la place des liens.
+- Logos dans `src/ui/logos/` (copiés par l'export de l'application).
+
+### Barre de menus et barre d'outils (PR #199)
+- Vraie barre de menus (en haut de l'écran sur Mac) : Fichier, Édition, Affichage,
+  Données, Site, Outils, Aide ; aucune entrée ne disparaît.
+- Barre d'outils : Annuler, Rétablir, Sauvegarder, Importer et Agora (logo, Cmd+Maj+A)
+  côte à côte, Pièces, Guide.
+- Autocomplétion et Suggérer Type/Marque fusionnés en « Compléter » (Cmd+Maj+C), un seul
+  compte rendu ; « Compléter » et « N doublons · Nettoyer » à droite, visibles seulement
+  s'ils ont quelque chose à faire.
+- Icônes et logos nets sur écran Retina (`AA_UseHighDpiPixmaps`).
+- Sélecteur « Importer » dessiné par Qt : le natif macOS restait invisible (double écran)
+  en bloquant la fenêtre ; ouverture dans le dernier dossier d'import.
+
+## [3.111.1] - 2026-12-03 (PR #196)
+
+Réf. associée du code produit à sa place ; plus de remplacement entre jumelles.
+
+### Réf. associées et remplacements (PR #196)
+- Fiche complète : la réf. associée de la pièce va toujours dans le code produit, même
+  inscrite par un import comme ancienne référence de la pièce ; elle quitte « Remplace
+  les références » (C00308019 481241738026 / Remplace : C00138697 481240448123).
+- Base : un remplacement entre deux réf. associées est retiré à l'ouverture et dès la
+  déclaration de la paire (la jumelle n'est plus obsolète, une ancienne référence qui la
+  visait passe à sa principale) ; un nouveau remplacement entre jumelles est refusé.
+
+## [3.111.0] - 2026-12-03 (PR #193, #194)
+
+Fiches déjà en ligne consultables avec leur prix ; réf. associée créée à la volée.
+
+### Fiches déjà sur le site (PR #193)
+- Bandeau « Déjà sur le site » : liens « voir sur le site » et « back-office » pour chaque fiche
+  trouvée (une par ligne) ; consigne du bandeau qui suit le choix de la liste.
+- Choisir une fiche à mettre à jour reprend son prix en ligne (HT converti en TTC), le prix
+  d'Agora rappelé dessous ; « Créer une nouvelle fiche » rend le prix d'avant.
+
+### Réf. associée créée à la volée (PR #194)
+- Gestionnaire de pièces, fenêtre de choix de la réf. associée : une référence absente des
+  pièces est créée (pièce réelle, libellé de la principale) puis liée, au lieu du refus
+  « Créez-la d'abord ». Une référence présente sous une autre casse est refusée.
+
+## [3.110.0] - 2026-12-02 (PR #188, #189, #190, #191)
+
+Fiche PrestaShop et Cogilog : saisie plus rapide, fenêtre d'envoi refaite, choix de la fiche à mettre à jour.
+
+### Fiche PrestaShop et Cogilog (PR #188)
+- Listes Catégorie, Fabricant et Type de pièce filtrées à la frappe ; gabarits triés ;
+  calcul dans le prix ; champs Poids (kg) et Code EAN (clé contrôlée) envoyés au site.
+- Code produit repris d'une fiche déjà en ligne ; champs à corriger encadrés de rouge.
+- Fenêtre plus grande (taille mémorisée), cartes, pastille DEV / PRODUCTION, jauges des métas,
+  raccourcis ⌘ Entrée et ⌘ I.
+- Après création ou mise à jour : Exporter CSV automatique, historique avec liens, fermeture.
+
+### Fiche complète (PR #189)
+- Dans « Remplace », la référence principale avant sa jumelle (Whirlpool / Indesit / Beko).
+
+### Fenêtre « Envoyer sur PrestaShop » (PR #190)
+- Création et mise à jour dans la même fenêtre, une carte par champ ; mots ajoutés et retirés
+  surlignés ; tout champ différent précoché ; traitement visible.
+- Plus de fabricant Whirlpool d'office pour un code produit sans préfixe.
+
+### Choisir la fiche à mettre à jour (PR #191)
+- Plusieurs fiches déjà sur le site : liste dans le bandeau « Déjà sur le site » (mise à jour
+  de l'une, ou nouvelle fiche) ; sans fiche au même code, rien d'office, bouton grisé.
+
+---
+
 ## [3.109.0] - 2026-11-27 (PR #182, #183, #184, #185, #186)
 
 Créer l'appareil cherché, import Beko, Agora et PrestaShop, refonte de l'interface.

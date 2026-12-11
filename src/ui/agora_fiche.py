@@ -178,6 +178,7 @@ class FicheSiteDialog(QDialog):
         self.referentiels = None
         self.doublons = []
         self.cible_maj = None               # fiche déjà en ligne à mettre à jour (doublon)
+        self._prix_propose = fiche.prix_ttc  # prix d'Agora (ou saisi) à l'ouverture, pour comparer
         self.id_cree: Optional[int] = None
         self.dossier = ''
         self.setWindowTitle(f"Fiche PrestaShop et Cogilog — {fiche.reference}")
@@ -385,10 +386,19 @@ class FicheSiteDialog(QDialog):
         pose = QHBoxLayout(self.bandeau)
         pose.setContentsMargins(10, 6, 10, 6)
         self.icone_etat_site = QLabel()
-        pose.addWidget(self.icone_etat_site)
+        pose.addWidget(self.icone_etat_site, 0, Qt.AlignTop)     # en face de la 1re ligne
         self.etat_site = QLabel()
         self.etat_site.setWordWrap(True)
+        self.etat_site.setTextFormat(Qt.RichText)
+        self.etat_site.setOpenExternalLinks(True)          # liens vers les fiches déjà en ligne
         pose.addWidget(self.etat_site, 1)
+        # Fiches déjà en ligne : celle à mettre à jour, ou une nouvelle (visible s'il y en a)
+        self.choix_cible = QComboBox()
+        self.choix_cible.setSizeAdjustPolicy(QComboBox.AdjustToContents)
+        self.choix_cible.setToolTip("Fiche du site à mettre à jour, ou création d'une nouvelle fiche")
+        self.choix_cible.setVisible(False)
+        self.choix_cible.currentIndexChanged.connect(self._cible_choisie)
+        pose.addWidget(self.choix_cible, 0, Qt.AlignVCenter)
         self.bouton_reessayer = QPushButton("Réessayer")
         self.bouton_reessayer.setStyleSheet(StyleManager.SECONDARY_ACTION_BUTTON)
         self.bouton_reessayer.setAutoDefault(False)
@@ -404,6 +414,7 @@ class FicheSiteDialog(QDialog):
         self.icone_etat_site.setPixmap(qta.icon(icone, color=couleur).pixmap(16, 16))
         self.etat_site.setStyleSheet(f"color: {couleur}; font-size: 12px; background: transparent;")
         self.etat_site.setText(texte)
+        self.etat_site.setToolTip('')
         self.bouton_reessayer.setVisible(reessayer)
         self._maj_pastille_env()
 
@@ -695,10 +706,26 @@ class FicheSiteDialog(QDialog):
         texte = self.champ_prix.text()
         ttc = _prix(texte)
         if not ttc:
-            self.prix_ht.setText("calcul incompréhensible" if texte.strip() else "prix à saisir")
+            valeur = evaluer(texte) if texte.strip() else None
+            self.prix_ht.setText("sans prix : possible à la création seulement" if valeur == 0 or not texte.strip()
+                                 else "calcul incompréhensible")
             return
         resultat = f"= {_euros(ttc)} € TTC, " if est_un_calcul(texte) else ''
-        self.prix_ht.setText(f"{resultat}soit {_euros(ttc / 1.2)} € HT")
+        self.prix_ht.setText(f"{resultat}soit {_euros(ttc / 1.2)} € HT{self._autre_prix(ttc)}")
+
+    def _autre_prix(self, ttc: float) -> str:
+        """Fiche en ligne choisie : l'autre prix, pour comparer (celui du site si le champ
+        en diffère, sinon celui d'Agora s'il n'est pas le même)."""
+        cible = getattr(self, 'cible_maj', None)
+        site = cible.prix_ttc if cible is not None else None
+        if not site:
+            return ''
+        if round(ttc, 2) != site:
+            return f" · prix du site : {_euros(site)} €"
+        propose = self._prix_propose
+        if propose and round(propose, 2) != site:
+            return f" · {'prix Agora' if self.agora else 'prix d’avant'} : {_euros(propose)} €"
+        return ''
 
     def _calculer_poids(self):
         texte = self.champ_poids.text()
@@ -743,6 +770,7 @@ class FicheSiteDialog(QDialog):
                                                "Seuls les fichiers d'import sont possibles.", reessayer=True)
             return
         self.referentiels, self.doublons = resultat
+        self.__dict__.pop('_fiches_en_ligne', None)     # nouvelle lecture : liens à recalculer
         r = self.referentiels
         for champ, valeurs in ((self.champ_categorie, sorted(r.categories, key=cle_tri_naturel)),
                                (self.champ_fabricant, sorted(r.fabricants, key=cle_tri_naturel)),
@@ -754,34 +782,185 @@ class FicheSiteDialog(QDialog):
         type_site = next((v for v, i in r.types_appareil.items()
                           if i == r.id_type_appareil(self.type_appareil)), '')
         self.libelle_type_appareil.setText(type_site or f"{self.type_appareil or '—'} (absent du site : non renseigné)")
-        self.bouton_creer.setText(f"Créer sur PrestaShop ({env})")
         if self.doublons:
-            liste = ', '.join(f"{html.escape(p.reference)} (n° {p.id}, {'active' if p.actif else 'désactivée'})"
-                              for p in self.doublons)
-            self._afficher_etat_site('doublon', f"<b>Déjà sur le site ({env})</b> : {liste}. "
-                                                "Vérifiez avant de créer ou de mettre à jour une fiche.")
-            # Une fiche du même code, sinon le seul doublon : on propose de la mettre à jour
+            # Une fiche du même code, sinon le seul doublon : proposée d'office ; plusieurs
+            # fiches sans code identique : rien d'office, la fiche est à choisir
             from src.utils.prestashop.site import cle
-            self.cible_maj = next((p for p in self.doublons if cle(p.reference) == cle(self.fiche.code)),
-                                  self.doublons[0] if len(self.doublons) == 1 else None)
-            if self.cible_maj is not None:
-                # Fiche déjà en ligne : son code produit (référence PrestaShop = Cogilog) fait foi
-                code_site = (self.cible_maj.reference or '').strip()
-                if code_site and code_site != self.champ_code.text().strip():
-                    app_logger.info(f"[Site] code produit repris de la fiche n° {self.cible_maj.id} : "
-                                    f"{self.champ_code.text().strip() or '—'} → {code_site}")
-                    self.champ_code.setText(code_site)
-                    self.fiche.code = code_site
-                self.bouton_creer.setText(f"Mettre à jour la fiche n° {self.cible_maj.id} ({env})")
-                self.apercu_statut.setText("Fiche déjà en ligne : mise à jour bloc par bloc, "
-                                           "activation, images et stock inchangés")
+            proposee = next((p for p in self.doublons if cle(p.reference) == cle(self.fiche.code)),
+                            self.doublons[0] if len(self.doublons) == 1 else None)
+            # Bandeau affiché par _cible_choisie : sa consigne suit le choix de la liste
         else:
+            proposee = None
             self._afficher_etat_site('ok', f"Site ({env}) : aucune fiche pour "
                                            f"{html.escape(', '.join(self.famille[:6]))}"
                                            f"{'…' if len(self.famille) > 6 else ''}.")
-        self.bouton_creer.setEnabled(True)
+        self._remplir_choix_cible(proposee)
         self._maj_apercu()
         self._proposer_type_piece()
+
+    def _afficher_doublons(self, valeur):
+        """Bandeau « Déjà sur le site » : les fiches (une par ligne s'il y en a plusieurs),
+        avec une consigne qui suit le choix de la liste."""
+        env = self.site.client.environnement if self.site else ''
+        if valeur == self.CIBLE_A_CHOISIR:
+            consigne = "Choisissez à droite la fiche à mettre à jour, ou d'en créer une nouvelle."
+        elif self.cible_maj is not None:
+            consigne = f"La fiche n° {self.cible_maj.id} sera mise à jour : vérifiez avant d'envoyer."
+        else:
+            consigne = "Une nouvelle fiche sera créée : vérifiez qu'elle ne fait pas doublon."
+        if not hasattr(self, '_fiches_en_ligne'):        # liens calculés une fois par lecture du site
+            self._fiches_en_ligne = [self._doublon_avec_liens(p) for p in self.doublons]
+        fiches = self._fiches_en_ligne
+        if len(fiches) == 1:
+            texte = f"<b>Déjà sur le site ({env})</b> : {fiches[0]}. {consigne}"
+        else:                                           # plusieurs fiches : une par ligne
+            texte = (f"<b>Déjà sur le site ({env})</b> : {len(fiches)} fiches. {consigne}"
+                     + ''.join(f"<br>• {f}" for f in fiches))
+        self._afficher_etat_site('doublon', texte)
+        if any(not p.actif for p in self.doublons):
+            self.etat_site.setToolTip("Fiche désactivée : sa page n'est visible sur le site "
+                                      "qu'une fois connecté au back-office.")
+
+    def _doublon_avec_liens(self, produit) -> str:
+        """« Code (n° id, active) — site · back-office » : liens pour consulter la fiche
+        en ligne (back-office seulement si PS_ADMIN est renseigné)."""
+        from src.utils.prestashop.client import lire_dossier_admin
+        from src.utils.prestashop.site import liens_fiche
+        if not hasattr(self, '_dossier_admin'):
+            try:
+                self._dossier_admin = lire_dossier_admin()
+            except Exception as e:
+                app_logger.warning(f"[Site] dossier du back-office illisible : {e}")
+                self._dossier_admin = ''
+        texte = (f"{html.escape(produit.reference)} "
+                 f"(n° {produit.id}, {'active' if produit.actif else 'désactivée'})")
+        url_site = getattr(self.site.client, 'url', '') if self.site else ''
+        if not url_site:
+            return texte
+        # liens_fiche donne le back-office (s'il est connu) puis la boutique : boutique d'abord ici
+        liens = [f"<a href=\"{html.escape(url, quote=True)}\" style=\"color: inherit;\">"
+                 f"{'back-office' if 'AdminProducts' in url else 'voir sur le site'}</a>"
+                 for url, *_ in reversed(liens_fiche(url_site, produit.id, self._dossier_admin))]
+        return f"{texte} — {' · '.join(liens)}"
+
+    # Valeurs du choix de la fiche (données des entrées de choix_cible, sinon l'id du produit)
+    CIBLE_A_CHOISIR, CIBLE_NOUVELLE = -1, 0
+
+    def _remplir_choix_cible(self, proposee):
+        """Liste des fiches déjà en ligne (mise à jour) + « Créer une nouvelle fiche ».
+        Sans proposition parmi plusieurs fiches, l'entrée « Choisir la fiche… » reste
+        sélectionnée et le bouton grisé : jamais de doublon créé par mégarde."""
+        choix = self.choix_cible
+        choix.blockSignals(True)
+        choix.clear()
+        if self.doublons:
+            if proposee is None:
+                choix.addItem("Choisir la fiche…", self.CIBLE_A_CHOISIR)
+            for p in self.doublons:
+                choix.addItem(f"Mettre à jour n° {p.id} — {p.reference} "
+                              f"({'active' if p.actif else 'désactivée'})", p.id)
+                if p.nom:
+                    choix.setItemData(choix.count() - 1, p.nom, Qt.ToolTipRole)
+            choix.addItem("Créer une nouvelle fiche", self.CIBLE_NOUVELLE)
+            choix.setCurrentIndex(choix.findData(proposee.id if proposee is not None else self.CIBLE_A_CHOISIR))
+        choix.blockSignals(False)
+        choix.setVisible(bool(self.doublons))
+        self._cible_choisie()
+
+    def _cible_choisie(self, *_):
+        """Applique le choix de la liste : cible de la mise à jour, code produit, bouton."""
+        env = self.site.client.environnement if self.site else ''
+        valeur = self.choix_cible.currentData() if self.doublons else self.CIBLE_NOUVELLE
+        self.cible_maj = next((p for p in self.doublons if p.id == valeur), None)
+        if self.cible_maj is not None:
+            self._reprendre_code_du_site(self.cible_maj)
+            self._reprendre_prix_du_site(self.cible_maj)
+            self._reprendre_fabricant_du_site(self.cible_maj)
+            self.bouton_creer.setText(f"Mettre à jour la fiche n° {self.cible_maj.id} ({env})")
+            self.apercu_statut.setText("Fiche déjà en ligne : mise à jour bloc par bloc, "
+                                       "activation, images et stock inchangés")
+        else:
+            self._rendre_code_d_origine()
+            self._rendre_prix_d_origine()
+            self._rendre_fabricant_d_origine()
+            if valeur == self.CIBLE_A_CHOISIR:
+                self.bouton_creer.setText("Choisissez la fiche à mettre à jour")
+                self.apercu_statut.setText("Plusieurs fiches déjà en ligne : choisissez celle à mettre "
+                                           "à jour, ou d'en créer une nouvelle (bandeau du haut)")
+            else:
+                self.bouton_creer.setText(f"Créer sur PrestaShop ({env})")
+                self.apercu_statut.setText("Sera créée désactivée, avec la cover par défaut")
+        self.bouton_creer.setEnabled(valeur != self.CIBLE_A_CHOISIR)
+        if self.doublons:
+            self._afficher_doublons(valeur)
+        self._maj_ht()                                # note sous le prix : l'autre prix à comparer
+
+    def _reprendre_code_du_site(self, produit):
+        """Fiche déjà en ligne : son code produit (référence PrestaShop = Cogilog) fait foi.
+        Le code d'avant est gardé, pour revenir dessus si l'on choisit une autre fiche."""
+        code_site = (produit.reference or '').strip()
+        code = self.champ_code.text().strip()
+        if not code_site or code_site == code:
+            return
+        if getattr(self, '_code_repris', None) != code:      # code saisi ou proposé, pas repris
+            self._code_d_origine = code
+        app_logger.info(f"[Site] code produit repris de la fiche n° {produit.id} : {code or '—'} → {code_site}")
+        self.champ_code.setText(code_site)
+        self.fiche.code = self._code_repris = code_site
+
+    def _rendre_code_d_origine(self):
+        """Retour à « nouvelle fiche » : le code d'avant la reprise revient, sauf s'il a été
+        modifié à la main depuis."""
+        repris = getattr(self, '_code_repris', None)
+        if repris is None or self.champ_code.text().strip() != repris:
+            return
+        self.champ_code.setText(self._code_d_origine)
+        self.fiche.code = self._code_d_origine
+        self._code_repris = None
+
+    def _reprendre_prix_du_site(self, produit):
+        """Fiche déjà en ligne : son prix (HT sur le site, mis en TTC) remplit le champ Prix,
+        sauf s'il est nul. Le prix d'avant est gardé, comme le code produit."""
+        ttc = produit.prix_ttc
+        texte = self.champ_prix.text().strip()
+        if not ttc or _prix(texte) == ttc:
+            return
+        if getattr(self, '_prix_repris', None) != texte:     # prix saisi ou d'Agora, pas repris
+            self._prix_d_origine = texte
+        app_logger.info(f"[Site] prix repris de la fiche n° {produit.id} : {texte or '—'} → {_euros(ttc)} € TTC")
+        self._prix_repris = _euros(ttc)
+        self.champ_prix.setText(self._prix_repris)
+
+    def _rendre_prix_d_origine(self):
+        """Retour à « nouvelle fiche » : le prix d'avant la reprise revient, sauf s'il a été
+        modifié à la main depuis."""
+        repris = getattr(self, '_prix_repris', None)
+        if repris is None or self.champ_prix.text().strip() != repris:
+            return
+        self.champ_prix.setText(self._prix_d_origine)
+        self._prix_repris = None
+
+    def _reprendre_fabricant_du_site(self, produit):
+        """Fiche déjà en ligne : son fabricant remplit le champ Fabricant, sauf si elle
+        n'en a pas (ou un inconnu des référentiels). Celui d'avant est gardé, comme le prix."""
+        nom = self.referentiels.nom_fabricant(produit.id_fabricant) if self.referentiels else ''
+        texte = self.champ_fabricant.currentText().strip()
+        if not nom or nom == texte:
+            return
+        if getattr(self, '_fabricant_repris', None) != texte:   # saisi ou proposé, pas repris
+            self._fabricant_d_origine = texte
+        app_logger.info(f"[Site] fabricant repris de la fiche n° {produit.id} : {texte or '—'} → {nom}")
+        self._fabricant_repris = nom
+        self.champ_fabricant.setEditText(nom)
+
+    def _rendre_fabricant_d_origine(self):
+        """Retour à « nouvelle fiche » : le fabricant d'avant la reprise revient, sauf s'il
+        a été modifié à la main depuis."""
+        repris = getattr(self, '_fabricant_repris', None)
+        if repris is None or self.champ_fabricant.currentText().strip() != repris:
+            return
+        self.champ_fabricant.setEditText(self._fabricant_d_origine)
+        self._fabricant_repris = None
 
     def _proposer_type_piece(self):
         if self.referentiels is None or self.champ_type_piece.currentText():
@@ -832,35 +1011,56 @@ class FicheSiteDialog(QDialog):
             self.creer()
 
     def mettre_a_jour(self):
-        """Fiche déjà en ligne : avant / après bloc par bloc (src/ui/prestashop_maj.py)."""
+        """Fiche déjà en ligne : avant / après champ par champ (src/ui/prestashop_envoi.py)."""
         f, r = self._relever(), self.referentiels
         if r is None or self.cible_maj is None:
             return
         if not self._verifier(f, pour_maj=True):
             return
-        from .prestashop_maj import MiseAJourFicheDialog
+        from .prestashop_envoi import MiseAJourFicheDialog
         ident = self.cible_maj.id
-        self.dialogue_maj = MiseAJourFicheDialog(
+        self.dialogue_envoi = MiseAJourFicheDialog(
             self, self.site, ident, f, r.id_categorie(f.categorie),
             apres=lambda resume: self._apres_ecriture(
-                f, ident, f"Fiche mise à jour sur PrestaShop ({self.site.client.environnement}) : "
-                          f"{f.code}, produit n° {ident}\n==> {resume}"))
-        self.dialogue_maj.show()
+                f, ident, f"{f.code} mise à jour{self._suffixe_env()} · produit n° {ident}\n{f.nom}\n{resume}"))
+        self.dialogue_envoi.show()
 
     def creer(self):
+        """Nouvelle fiche : récapitulatif de ce qui part (src/ui/prestashop_envoi.py), dont
+        le bouton « Créer en … » lance la création ; il remplace toute autre confirmation."""
         f, r = self._relever(), self.referentiels
         if r is None:
             return
         if not self._verifier(f):
             return
         id_cat = r.id_categorie(f.categorie)
-        if self.site.client.environnement == 'production':
-            from src.utils.boites import demander_oui_non
-            demander_oui_non(self, "Créer sur le site en production",
-                             f"Créer la fiche {f.code} sur www.1001pieces.com (désactivée) ?",
-                             lambda: self._creer(f, id_cat))
-        else:
-            self._creer(f, id_cat)
+        from src.utils.agora.fiche import poids_texte
+        from .prestashop_envoi import CreationFicheDialog
+        id_type = r.id_type_appareil(self.type_appareil)
+        type_piece = self.champ_type_piece.currentText().strip()
+        classement = {
+            "Catégorie": f.categorie,
+            "Fabricant": f.fabricant if r.id_fabricant(f.fabricant) else '',
+            "Type d'appareil": next((v for v, i in r.types_appareil.items() if id_type and i == id_type), ''),
+            "Type de pièce": type_piece if type_piece in r.types_piece else '',
+            "Poids": f"{poids_texte(f.poids).replace('.', ',')} kg" if f.poids else '',
+            "Code EAN": f.ean,
+        }
+        self.dialogue_envoi = CreationFicheDialog(self, self.site, f, classement,
+                                                  avec_cover=os.path.exists(self._chemin_cover()),
+                                                  creer=lambda: self._creer(f, id_cat))
+        self.dialogue_envoi.show()
+
+    @staticmethod
+    def _chemin_cover() -> str:
+        return os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+                            'data', 'cover_par_defaut.jpg')
+
+    def _dialogue_envoi(self):
+        """Fenêtre « Envoyer sur PrestaShop » encore ouverte, sinon None."""
+        from PyQt5 import sip
+        d = getattr(self, 'dialogue_envoi', None)
+        return d if d is not None and not sip.isdeleted(d) else None
 
     def _creer(self, f: FicheSite, id_cat: int):
         from src.utils.prestashop.site import CARACTERISTIQUE_TYPE_APPAREIL, CARACTERISTIQUE_TYPE_PIECE
@@ -871,11 +1071,11 @@ class FicheSiteDialog(QDialog):
         type_piece = self.champ_type_piece.currentText().strip()
         if type_piece in r.types_piece:
             caracteristiques.append((CARACTERISTIQUE_TYPE_PIECE, r.types_piece[type_piece]))
-        chemin_cover = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
-                                    'data', 'cover_par_defaut.jpg')
+        chemin_cover = self._chemin_cover()
         cover = open(chemin_cover, 'rb').read() if os.path.exists(chemin_cover) else None
         site, id_fab = self.site, r.id_fabricant(f.fabricant)
         self.bouton_creer.setEnabled(False)
+        self.choix_cible.setEnabled(False)        # la cible ne change plus pendant l'écriture
         self._signaler("Création de la fiche…")
         app_logger.info(f"[Site] création de la fiche {f.code} ({self.site.client.environnement})")
         self._lancer(lambda: site.creer_fiche(f, id_cat, id_fab, caracteristiques, cover),
@@ -883,27 +1083,37 @@ class FicheSiteDialog(QDialog):
 
     def _cree(self, f: FicheSite, resultat, erreur: str):
         env = self.site.client.environnement
+        envoi = self._dialogue_envoi()
         if erreur:
             self.bouton_creer.setEnabled(True)
+            self.choix_cible.setEnabled(True)
             self._signaler(f"Fiche non créée : {erreur}", StyleManager.TEXTE_ERREUR_SOMBRE)
             self._marquer_selon_erreur(erreur)
+            if envoi is not None and hasattr(envoi, 'refusee'):
+                envoi.refusee(erreur)
             return
         id_produit, erreur_cover = resultat
+        if envoi is not None and hasattr(envoi, 'creee'):
+            envoi.creee(id_produit, erreur_cover)
         self.id_cree = id_produit
         self.bouton_creer.setText(f"Créée : n° {id_produit}")
         self._signaler(f"Fiche {f.code} créée sur le site ({env}), produit n° {id_produit}, désactivée"
                        + (f", sans cover : {erreur_cover}." if erreur_cover else " avec la cover par défaut."))
         # Sans cover : pas bloquant, signalé dans l'historique (à ajouter dans le back-office)
         self._apres_ecriture(f, id_produit,
-                             f"Fiche créée sur PrestaShop ({env}) : {f.code} ({f.reference}), "
-                             f"produit n° {id_produit}\n==> {f.nom}"
-                             + (f"\n==> [!] Sans cover ({erreur_cover}) : à ajouter dans le back-office"
+                             f"{f.code} créée{self._suffixe_env()} · produit n° {id_produit}\n{f.nom}"
+                             + (f"\n[!] Sans cover ({erreur_cover}) : à ajouter dans le back-office"
                                 if erreur_cover else ""))
+
+    def _suffixe_env(self) -> str:
+        """« en dev » dans l'historique quand le site visé n'est pas la production."""
+        env = getattr(getattr(self.site, 'client', None), 'environnement', '') or ''
+        return '' if env in ('', 'production') else f" en {env}"
 
     # --- Après l'écriture sur le site : export CSV, historique, fermeture --------------------
     def _apres_ecriture(self, f: FicheSite, id_produit: int, texte_historique: str):
-        """Historique (liens back-office et boutique), puis « Exporter CSV » avec le code
-        de la fiche en première colonne. Tout va bien : les fenêtres se ferment et
+        """« Exporter CSV » avec le code de la fiche en première colonne, puis l'historique
+        (boutons back-office et boutique, ligne « CSV généré »). Tout va bien : les fenêtres se ferment et
         ramènent à la principale ; sinon la fiche reste ouverte avec la raison."""
         from src.utils.prestashop.client import lire_dossier_admin
         from src.utils.prestashop.site import liens_fiche
@@ -913,26 +1123,28 @@ class FicheSiteDialog(QDialog):
             app_logger.warning(f"[Site] dossier du back-office illisible : {e}")
             admin = ''
         liens = liens_fiche(self.site.client.url, id_produit, admin)
-        historique = getattr(self.main_window, 'user_interaction_service', None)
-        if historique is not None:
-            historique.add_to_history(texte_historique, liens=liens)
         export = getattr(self.main_window, 'export_manager', None)
         try:
             exporte = bool(export and export.exporter_csv_fiche(self.recherche, f.code, id_produit))
         except Exception as e:
             app_logger.error(f"[Site] export CSV de {f.code} en échec : {e}", exc_info=True)
             exporte = False
+        # Après l'export : la carte de la fiche (boutons back-office / site) passe au-dessus
+        # de l'entrée « Export CSV », et dit si le fichier everyparts a été généré
+        historique = getattr(self.main_window, 'user_interaction_service', None)
+        if historique is not None:
+            from .user_interaction_service import LIGNE_CSV_EVERYPARTS
+            historique.add_to_history(texte_historique + (f"\n{LIGNE_CSV_EVERYPARTS}" if exporte else ""),
+                                      liens=liens, type_action='prestashop')
         if not exporte:
             self._signaler(f"Fiche {f.code} écrite sur le site (produit n° {id_produit}), mais « Exporter CSV » "
                            f"n'a rien produit pour la recherche « {self.recherche} » (voir l'historique). "
                            "Lancez-le depuis la fenêtre principale.", StyleManager.TEXTE_ERREUR_SOMBRE)
             return
         app_logger.info(f"[Site] fiche {f.code} (produit n° {id_produit}) écrite et exportée : fenêtres fermées")
-        maj = getattr(self, 'dialogue_maj', None)
-        if maj is not None:
-            from PyQt5 import sip
-            if not sip.isdeleted(maj):
-                maj.close()
+        envoi = self._dialogue_envoi()
+        if envoi is not None:
+            envoi.close()
         self.close()
         for fenetre in (self.main_window,):
             if fenetre is not None and hasattr(fenetre, 'raise_'):
@@ -950,9 +1162,14 @@ class FicheSiteDialog(QDialog):
             fautes.append((self.champ_code, "code produit à saisir"))
         if not f.nom:
             fautes.append((self.champ_nom, "nom à saisir"))
-        if not f.prix_ttc:
-            fautes.append((self.champ_prix, "prix à saisir (nombre ou calcul)"
-                           if not self.champ_prix.text().strip() else "prix ou calcul incompréhensible"))
+        # Prix facultatif à la création (fiche créée désactivée, à 0 €) ; une fiche en
+        # ligne garde toujours un prix : jamais remis à zéro par une mise à jour
+        texte_prix = self.champ_prix.text().strip()
+        valeur_prix = evaluer(texte_prix) if texte_prix else None
+        if texte_prix and (valeur_prix is None or valeur_prix < 0):
+            fautes.append((self.champ_prix, "prix ou calcul incompréhensible"))
+        elif pour_maj and not f.prix_ttc:
+            fautes.append((self.champ_prix, "prix à saisir : une fiche en ligne garde toujours un prix"))
         if self.champ_poids.text().strip() and not f.poids:
             fautes.append((self.champ_poids, "poids incompréhensible (en kg, ex. 0,35)"))
         if erreur_ean(f.ean):

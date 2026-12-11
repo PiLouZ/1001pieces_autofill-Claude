@@ -2169,6 +2169,58 @@ class TableController:
             else:
                 self._sauter_vers(critere, direction)
 
+    def _critere_actif(self, critere: str, direction: str) -> bool:
+        """La flèche du critère dans cette direction est visible et active."""
+        up_attr, down_attr = self._CRITERES_NAV[critere]['boutons']
+        btn = getattr(self, up_attr if direction == 'up' else down_attr, None)
+        return btn is not None and btn.isEnabled() and btn.isVisible()
+
+    @handle_ui_operation_errors(return_value=None, log_prefix="Erreur saut de ligne à traiter")
+    def aller_ligne_a_traiter(self, direction: str):
+        """Cmd+G / Cmd+Maj+G : ligne à traiter la plus proche, tous types confondus
+        (incomplète, auto-complétée, type proposé). Seuls comptent les types dont la
+        flèche est active ; les flèches de chaque type restent inchangées.
+
+        Page affichée d'abord (la plus proche l'emporte), sinon la position SQL de
+        chaque type au-delà de la page : le saut se fait alors par _sauter_vers du
+        type le plus proche (même chemin, même repli page par page)."""
+        if not self.model:
+            return
+        criteres = [c for c in self._CRITERES_NAV if self._critere_actif(c, direction)]
+        if criteres:
+            row = self.table.currentIndex().row()
+            if row < 0:
+                row = -1 if direction == 'down' else self.model.loaded_record_count()
+            trouves = [t for t in (self._ligne_dans_la_page(c, row, direction) for c in criteres)
+                       if t is not None]
+            if trouves:
+                cible = (min if direction == 'down' else max)(trouves, key=lambda t: t[0])
+                self._focus_cell(*cible)
+                return
+            if self.page_size != -1 and self.total_pages > 1:
+                positions, en_echec = {}, []
+                for critere in criteres:
+                    try:
+                        position = self._find_position_beyond_page(critere, direction)
+                    except Exception as e:
+                        app_logger.warning(f"Ligne à traiter : position {critere} impossible ({e})")
+                        en_echec.append(critere)
+                        continue
+                    if position is not None:
+                        positions[critere] = position
+                if positions:
+                    choix = (min if direction == 'down' else max)(positions, key=positions.get)
+                    self._sauter_vers(choix, direction)
+                    return
+                if en_echec:
+                    self._sauter_vers(en_echec[0], direction)
+                    return
+        message = ("Plus de ligne à traiter vers le bas" if direction == 'down'
+                   else "Plus de ligne à traiter vers le haut")
+        barre = getattr(self.parent_window, 'statusbar', None)
+        if barre is not None:
+            barre.showMessage(message, 4000)
+
     def _on_skip_empty_cell(self, direction: str):
         """Sauter vers la prochaine/précédente ligne incomplète (Type ou
         Fabricant vide) — voir _sauter_vers."""

@@ -50,8 +50,9 @@ class _Historique:
     def __init__(self):
         self.entrees = []
 
-    def add_to_history(self, texte, lien=None, liens=None):
+    def add_to_history(self, texte, lien=None, liens=None, type_action=None):
         self.entrees.append((texte, liens))
+        self.type_action = type_action
 
 
 class _Export:
@@ -153,8 +154,11 @@ def test_apres_creation_export_historique_fermeture(dialogue):
     fenetre = dialogue._garde
     assert fenetre.export_manager.appels == [('C00866459', 'SCS866459', 123)]
     texte, liens = fenetre.user_interaction_service.entrees[-1]
-    assert 'produit n° 123' in texte and 'Sans cover' in texte
-    assert [t for _, t in liens] == ["Ouvrir la fiche dans le back-office", "Ouvrir la fiche sur le site"]
+    assert texte.startswith("SCS866459 créée en dev · produit n° 123") and 'Sans cover' in texte
+    assert fenetre.user_interaction_service.type_action == 'prestashop'
+    assert [(t, g) for _, t, g in liens] == [("Back-office", 'back_office'),
+                                             ("Voir sur 1001pieces", 'site_1001pieces')]
+    assert texte.endswith("Fichier CSV everyparts généré")
     assert not dialogue.isVisible()
 
 
@@ -259,7 +263,210 @@ def test_code_produit_repris_de_la_fiche_en_ligne(qapp, monkeypatch):
     d._site_lu((Referentiels(), [ProduitSite(id=77, reference='BEO866459', actif=True)]), '')
     assert d.champ_code.text() == 'BEO866459' and d.cible_maj.id == 77
     assert 'Mettre à jour la fiche n° 77' in d.bouton_creer.text()
+    assert not d.choix_cible.isHidden() and d.choix_cible.currentData() == 77
     d.close()
+
+
+def _dialogue_deux_fiches(monkeypatch, code='S13FAA2768EZ'):
+    from PyQt5.QtWidgets import QWidget
+    from src.ui import agora_fiche
+    from src.utils.prestashop.site import ProduitSite
+    monkeypatch.setattr(agora_fiche.FicheSiteDialog, '_charger_site', lambda self: None)
+    fenetre = QWidget()
+    fenetre.export_config_service = _Config()
+    fiche = FicheSite(code=code, nom='N', libelle='L', reference='AA2768EZ', prix_ttc=10.0)
+    d = agora_fiche.FicheSiteDialog(fenetre, fiche, {}, site=_Site())
+    d._garde = fenetre
+    d._site_lu((Referentiels(), [ProduitSite(13022, 'NOTS136AA2768EZ', True, 'Joint A'),
+                                 ProduitSite(13013, 'NOTS136AA1871EZ', False, 'Joint B')]), '')
+    return d
+
+
+def test_plusieurs_fiches_a_choisir(qapp, monkeypatch):
+    """Deux fiches sans code identique : rien d'office, le bouton attend le choix."""
+    d = _dialogue_deux_fiches(monkeypatch)
+    assert d.cible_maj is None and not d.bouton_creer.isEnabled()
+    assert d.bouton_creer.text() == "Choisissez la fiche à mettre à jour"
+    assert [d.choix_cible.itemData(i) for i in range(d.choix_cible.count())] == [-1, 13022, 13013, 0]
+    assert d.choix_cible.itemData(2, 3) == 'Joint B'       # Qt.ToolTipRole : nom de la fiche
+    assert d.champ_code.text() == 'S13FAA2768EZ'
+    d.close()
+
+
+def test_choisir_la_fiche_puis_revenir(qapp, monkeypatch):
+    d = _dialogue_deux_fiches(monkeypatch)
+    appels = []
+    d.mettre_a_jour = lambda: appels.append('maj')
+    d.creer = lambda: appels.append('creer')
+    d.choix_cible.setCurrentIndex(d.choix_cible.findData(13013))
+    assert d.cible_maj.id == 13013 and d.bouton_creer.isEnabled()
+    assert d.champ_code.text() == 'NOTS136AA1871EZ' and d.fiche.code == 'NOTS136AA1871EZ'
+    assert 'Mettre à jour la fiche n° 13013' in d.bouton_creer.text()
+    d._action_site()
+    d.choix_cible.setCurrentIndex(d.choix_cible.findData(13022))      # d'une fiche à l'autre
+    assert d.champ_code.text() == 'NOTS136AA2768EZ'
+    d.choix_cible.setCurrentIndex(d.choix_cible.findData(0))          # nouvelle fiche
+    assert d.cible_maj is None and d.champ_code.text() == 'S13FAA2768EZ'
+    assert d.bouton_creer.text() == 'Créer sur PrestaShop (dev)' and d.bouton_creer.isEnabled()
+    d._action_site()
+    assert appels == ['maj', 'creer']
+    d.choix_cible.setCurrentIndex(0)                                  # retour à « Choisir… »
+    assert not d.bouton_creer.isEnabled()
+    d.close()
+
+
+def test_consigne_suit_le_choix(qapp, monkeypatch):
+    """La consigne du bandeau change avec la liste, les liens restent."""
+    d = _dialogue_deux_fiches(monkeypatch)
+    assert 'Choisissez à droite' in d.etat_site.text()
+    d.choix_cible.setCurrentIndex(d.choix_cible.findData(13013))
+    assert 'La fiche n° 13013 sera mise à jour' in d.etat_site.text()
+    assert 'Choisissez' not in d.etat_site.text() and d.etat_site.text().count('<br>• ') == 2
+    d.choix_cible.setCurrentIndex(d.choix_cible.findData(0))
+    assert 'Une nouvelle fiche sera créée' in d.etat_site.text()
+    assert 'back-office' in d.etat_site.toolTip()          # infobulle gardée (fiche désactivée)
+    d.choix_cible.setCurrentIndex(0)
+    assert 'Choisissez à droite' in d.etat_site.text()
+    d.close()
+
+
+def test_code_modifie_a_la_main_garde(qapp, monkeypatch):
+    d = _dialogue_deux_fiches(monkeypatch)
+    d.choix_cible.setCurrentIndex(d.choix_cible.findData(13022))
+    d.champ_code.setText('MANUEL1')
+    d.choix_cible.setCurrentIndex(d.choix_cible.findData(0))
+    assert d.champ_code.text() == 'MANUEL1'
+    d.close()
+
+
+def test_fiche_du_meme_code_proposee_parmi_plusieurs(qapp, monkeypatch):
+    d = _dialogue_deux_fiches(monkeypatch, code='NOTS136AA1871EZ')
+    assert d.cible_maj.id == 13013 and d.bouton_creer.isEnabled()
+    assert d.choix_cible.findData(-1) == -1                 # pas d'entrée « Choisir… »
+    d.close()
+
+
+def _dialogue_prix(monkeypatch, produits, prix_ttc=24.9, admin='admin42'):
+    from PyQt5.QtWidgets import QWidget
+    from src.ui import agora_fiche
+    from src.utils.prestashop import client
+    monkeypatch.setattr(agora_fiche.FicheSiteDialog, '_charger_site', lambda self: None)
+    monkeypatch.setattr(client, 'lire_dossier_admin', lambda *a: admin)
+    fenetre = QWidget()
+    fenetre.export_config_service = _Config()
+    fiche = FicheSite(code='S13FAA2768EZ', nom='N', libelle='L', reference='AA2768EZ', prix_ttc=prix_ttc)
+    d = agora_fiche.FicheSiteDialog(fenetre, fiche, {'prix_ttc': prix_ttc}, site=_Site())
+    d._garde = fenetre
+    d._site_lu((Referentiels(), produits), '')
+    return d
+
+
+def test_liens_vers_les_fiches_en_ligne(qapp, monkeypatch):
+    from src.utils.prestashop.site import ProduitSite
+    d = _dialogue_prix(monkeypatch, [ProduitSite(13022, 'NOTS136AA2768EZ', True, 'A'),
+                                     ProduitSite(13013, 'NOTS136AA1871EZ', False, 'B')])
+    texte = d.etat_site.text()
+    assert d.etat_site.openExternalLinks()
+    assert 'href="https://dev.exemple.fr/index.php?controller=product&amp;id_product=13022"' in texte
+    assert ('href="https://dev.exemple.fr/admin42/index.php?controller=AdminProducts'
+            '&amp;id_product=13013&amp;updateproduct"') in texte
+    assert texte.index('voir sur le site') < texte.index('back-office')
+    assert 'back-office' in d.etat_site.toolTip()          # fiche désactivée : prévenir
+    assert texte.count('<br>• ') == 2 and '2 fiches' in texte   # une ligne par fiche
+    d.close()
+
+
+def test_liens_sans_ps_admin(qapp, monkeypatch):
+    from src.utils.prestashop.site import ProduitSite
+    d = _dialogue_prix(monkeypatch, [ProduitSite(77, 'S13FAA2768EZ', True, 'A')], admin='')
+    assert 'voir sur le site' in d.etat_site.text() and 'back-office' not in d.etat_site.text()
+    assert '<br>' not in d.etat_site.text()                # une seule fiche : sur la ligne du bandeau
+    assert d.etat_site.toolTip() == ''
+    d.close()
+
+
+def test_prix_repris_de_la_fiche_en_ligne(qapp, monkeypatch):
+    from src.utils.prestashop.site import ProduitSite
+    d = _dialogue_prix(monkeypatch, [ProduitSite(13022, 'NOTS136AA2768EZ', True, 'A', 22.916667),
+                                     ProduitSite(13013, 'NOTS136AA1871EZ', True, 'B', 25.0)])
+    assert d.champ_prix.text() == '24,90'                   # rien choisi : prix d'Agora
+    d.choix_cible.setCurrentIndex(d.choix_cible.findData(13022))
+    assert d.champ_prix.text() == '27,50' and 'prix Agora : 24,90' in d.prix_ht.text()
+    d.choix_cible.setCurrentIndex(d.choix_cible.findData(13013))      # d'une fiche à l'autre
+    assert d.champ_prix.text() == '30,00'
+    d.choix_cible.setCurrentIndex(d.choix_cible.findData(0))          # nouvelle fiche
+    assert d.champ_prix.text() == '24,90' and 'prix' not in d.prix_ht.text().split('HT')[-1]
+    d.close()
+
+
+def test_prix_modifie_a_la_main_garde(qapp, monkeypatch):
+    from src.utils.prestashop.site import ProduitSite
+    d = _dialogue_prix(monkeypatch, [ProduitSite(77, 'S13FAA2768EZ', True, 'A', 22.916667)])
+    assert d.champ_prix.text() == '27,50'                   # même code : proposée et reprise
+    d.champ_prix.setText('29')
+    assert 'prix du site : 27,50' in d.prix_ht.text()
+    d.choix_cible.setCurrentIndex(d.choix_cible.findData(0))
+    assert d.champ_prix.text() == '29'
+    d.close()
+
+
+def test_prix_nul_sur_le_site_garde_agora(qapp, monkeypatch):
+    from src.utils.prestashop.site import ProduitSite
+    d = _dialogue_prix(monkeypatch, [ProduitSite(77, 'S13FAA2768EZ', True, 'A', 0.0)])
+    assert d.cible_maj.id == 77 and d.champ_prix.text() == '24,90'
+    d.close()
+
+
+def _dialogue_fabricant(monkeypatch, produits, fabricant='Beko'):
+    from PyQt5.QtWidgets import QWidget
+    from src.ui import agora_fiche
+    monkeypatch.setattr(agora_fiche.FicheSiteDialog, '_charger_site', lambda self: None)
+    monkeypatch.setattr('src.utils.prestashop.client.lire_dossier_admin', lambda *a: '')
+    fenetre = QWidget()
+    fenetre.export_config_service = _Config()
+    fiche = FicheSite(code='S13FAA2768EZ', nom='N', libelle='L', reference='AA2768EZ', prix_ttc=24.9,
+                      fabricant=fabricant)
+    d = agora_fiche.FicheSiteDialog(fenetre, fiche, {'prix_ttc': 24.9}, site=_Site())
+    d._garde = fenetre
+    d._site_lu((Referentiels(fabricants={'Beko': 6, 'Whirlpool': 3, 'Electrolux': 4}), produits), '')
+    return d
+
+
+def test_fabricant_repris_de_la_fiche_en_ligne(qapp, monkeypatch):
+    from src.utils.prestashop.site import ProduitSite
+    d = _dialogue_fabricant(monkeypatch, [ProduitSite(13022, 'NOTS136AA2768EZ', True, 'A', 20.0, 3),
+                                          ProduitSite(13013, 'NOTS136AA1871EZ', True, 'B', 20.0, 4)])
+    assert d.champ_fabricant.currentText() == 'Beko'                 # rien choisi : proposition
+    d.choix_cible.setCurrentIndex(d.choix_cible.findData(13022))
+    assert d.champ_fabricant.currentText() == 'Whirlpool' and d._relever().fabricant == 'Whirlpool'
+    d.choix_cible.setCurrentIndex(d.choix_cible.findData(13013))      # d'une fiche à l'autre
+    assert d.champ_fabricant.currentText() == 'Electrolux'
+    d.choix_cible.setCurrentIndex(d.choix_cible.findData(0))          # nouvelle fiche
+    assert d.champ_fabricant.currentText() == 'Beko'
+    d.close()
+
+
+def test_fabricant_modifie_a_la_main_garde(qapp, monkeypatch):
+    from src.utils.prestashop.site import ProduitSite
+    d = _dialogue_fabricant(monkeypatch, [ProduitSite(77, 'S13FAA2768EZ', True, 'A', 20.0, 3)])
+    assert d.champ_fabricant.currentText() == 'Whirlpool'             # même code : proposée et reprise
+    d.champ_fabricant.setEditText('Electrolux')
+    d.choix_cible.setCurrentIndex(d.choix_cible.findData(0))
+    assert d.champ_fabricant.currentText() == 'Electrolux'
+    d.close()
+
+
+def test_fiche_en_ligne_sans_fabricant_garde_la_proposition(qapp, monkeypatch):
+    from src.utils.prestashop.site import ProduitSite
+    for id_fab in (None, 99):                                          # aucun, ou inconnu du site
+        d = _dialogue_fabricant(monkeypatch, [ProduitSite(77, 'S13FAA2768EZ', True, 'A', 20.0, id_fab)])
+        assert d.cible_maj.id == 77 and d.champ_fabricant.currentText() == 'Beko'
+        d.close()
+
+
+def test_aucune_fiche_liste_cachee(dialogue):
+    assert dialogue.choix_cible.isHidden() and dialogue.cible_maj is None
+    assert dialogue.bouton_creer.isEnabled() and dialogue.bouton_creer.text() == 'Créer sur PrestaShop (dev)'
 
 
 # --- Refonte visuelle ----------------------------------------------------------------------

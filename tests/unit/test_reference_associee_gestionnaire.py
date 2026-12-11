@@ -65,7 +65,8 @@ class TestBase:
 
     @pytest.mark.parametrize("principale, associee, motif", [
         (WP, WP2, "Deux réf. Whirlpool ne peuvent pas être jumelles"),
-        (WP, 'C00999999', "n'existe pas dans les pièces"),
+        ('C00999999', WP, "n'existe pas dans les pièces"),   # principale absente
+        (WP, 'c00316028', "existe déjà sous la forme C00316028"),
         (WP, BSH, "ni Indesit, ni Beko : déclarez d'abord son groupe"),
         (WP, WP, "deux références différentes"),
     ])
@@ -73,6 +74,26 @@ class TestBase:
         ok, message = db.lier_reference_associee(principale, associee, LE)
         assert not ok and motif in message
         assert db.get_equivalents(WP) == []
+
+    def test_associee_absente_creee_en_piece_reelle(self, db):
+        """L'associée tapée dans la fenêtre de choix n'existe pas : le lien la crée
+        (pièce réelle, libellé de la principale) au lieu de refuser."""
+        nouvelle = 'C00384671'
+        assert db.motif_refus_associee(WP, nouvelle) == ''
+        assert not db.lire_piece_exacte(nouvelle)               # sans écrire
+        assert db.lier_reference_associee(WP, nouvelle, LE) == (True, "")
+        assert db.lire_piece_exacte(nouvelle) == [(nouvelle, 'Courroie')]
+        phantom, = db.conn.execute("SELECT is_phantom FROM pieces WHERE ref_piece = ?",
+                                   [nouvelle]).fetchone()
+        assert not phantom
+        assert db.reference_associee(WP) == (True, nouvelle)
+        assert nouvelle in db.get_equivalents(WP)
+        assert _ligne_fiche(db, nouvelle) == 0
+
+    def test_associee_absente_refusee_ne_cree_rien(self, db):
+        ok, message = db.lier_reference_associee(WP, '481999999999', LE)
+        assert not ok and "Deux réf. Whirlpool" in message
+        assert not db.lire_piece_exacte('481999999999')
 
     def test_refus_si_deja_une_autre_jumelle(self, db):
         db.lier_reference_associee(WP, IND, LE)
@@ -245,6 +266,21 @@ class TestFenetre:
         dlg.selected_ref = lambda: BEKO
         sur_accepte()
         assert db.reference_associee(WP) == (True, BEKO)
+        assert fen.ligne_associee.etat == JUMELLE
+
+    def test_creer_l_associee_depuis_le_selecteur(self, fenetre, db):
+        fen, ouverts, avertis = fenetre
+        fen.choisir(WP)
+        fen._on_ajouter_associee()
+        (dlg, sur_accepte), = ouverts
+        dlg._panier.set_refs(['C00384671'])
+        dlg._maj_panier()
+        assert "1 inconnue (sera créée) : C00384671" in dlg._etat.text()
+        dlg.selected_ref = lambda: 'C00384671'
+        assert dlg._valider(['C00384671']) == ''
+        sur_accepte()
+        assert not avertis
+        assert db.reference_associee(WP) == (True, 'C00384671')
         assert fen.ligne_associee.etat == JUMELLE
 
     def test_retirer_inverser_aucune(self, fenetre, db):
