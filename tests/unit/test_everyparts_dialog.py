@@ -1,0 +1,171 @@
+"""EveryParts côté fenêtres : après la création d'une fiche en production, file
+d'attente et CSV des seules lignes restantes ; fenêtre « Compatibilités EveryParts »
+(référentiel, file, envoi dans un thread). Faux site, faux client : aucun appel réseau."""
+
+import time
+from datetime import datetime, timedelta
+
+import pytest
+
+from src.utils.agora.fiche import FicheSite
+from src.utils.everyparts.base import BaseEveryParts
+from src.utils.prestashop.site import Referentiels
+
+EXPORT = """id_modele;id_type;type;id_constructeur;constructeur;reference;nom;actif
+101;4;Lave-linge;3;Whirlpool;AWO/D 7012;AWO/D 7012 - AWOD7012;1
+102;4;Lave-linge;3;Whirlpool;857049110010;857049110010 - FL 5064;1
+"""
+LIGNES = [('Lave-linge', 'Whirlpool', 'AWO/D 7012', 'AWOD7012', '', 'C00866459'),
+          ('Lave-linge', 'Whirlpool', 'INCONNU', 'X', '', 'C00866459')]
+
+
+@pytest.fixture
+def base_ep(tmp_path, monkeypatch):
+    chemin = str(tmp_path / 'everyparts.db')
+    monkeypatch.setattr('src.utils.everyparts.base.chemin_par_defaut', lambda: chemin)
+    b = BaseEveryParts(chemin)
+    export = tmp_path / 'modeles.csv'
+    export.write_text(EXPORT, encoding='utf-8')
+    b.charger_export(str(export))
+    return b
+
+
+class _Client:
+    environnement = 'production'
+    url = 'https://www.1001pieces.com'
+
+
+class _Site:
+    client = _Client()
+
+
+class _Historique:
+    def __init__(self):
+        self.entrees = []
+
+    def add_to_history(self, texte, lien=None, liens=None, type_action=None):
+        self.entrees.append(texte)
+
+
+class _Export:
+    def __init__(self, lignes):
+        self.lignes, self.csv, self.csv_complet = lignes, [], []
+
+    def donnees_recherche(self, recherche):
+        return list(self.lignes)
+
+    def exporter_csv_lignes(self, data, code, id_produit=None):
+        self.csv.append((list(data), code, id_produit))
+        return True
+
+    def exporter_csv_fiche(self, recherche, code, id_produit=None):
+        self.csv_complet.append((recherche, code, id_produit))
+        return True
+
+
+def _fiche_dialogue(monkeypatch, lignes):
+    from PyQt5.QtWidgets import QWidget
+    from src.ui import agora_fiche
+    monkeypatch.setattr(agora_fiche.FicheSiteDialog, '_charger_site', lambda self: None)
+    monkeypatch.setattr('src.utils.prestashop.client.lire_dossier_admin', lambda *a: '')
+    fenetre = QWidget()
+    fenetre.user_interaction_service = _Historique()
+    fenetre.export_manager = _Export(lignes)
+    fiche = FicheSite(code='SCS866459', nom='Relais', libelle='Relais', reference='C00866459',
+                      prix_ttc=29.6, categorie='Relais - Lave-linge', fabricant='', description='<p>x</p>')
+    d = agora_fiche.FicheSiteDialog(fenetre, fiche, {}, recherche='C00866459', site=_Site())
+    d._garde = fenetre
+    d.show()
+    d._site_lu((Referentiels(categories={'Relais - Lave-linge': 157}, fabricants={}, types_piece={}), []), '')
+    return d
+
+
+def test_creation_en_production_file_et_csv_restant(qapp, base_ep, monkeypatch):
+    d = _fiche_dialogue(monkeypatch, LIGNES)
+    d._cree(d._relever(), (20900, ''), '')
+    fenetre = d._garde
+    assert base_ep.en_attente([20900]) == [(20900, 101)]
+    [(data, code, ident)] = fenetre.export_manager.csv
+    assert [l[2] for l in data] == ['INCONNU'] and (code, ident) == ('SCS866459', 20900)
+    assert fenetre.export_manager.csv_complet == []
+    texte = fenetre.user_interaction_service.entrees[-1]
+    assert "EveryParts : 1 compatibilité(s) rapprochée(s)" in texte
+    assert texte.endswith("Fichier CSV everyparts généré")
+    assert not d.isVisible()
+
+
+def test_tout_rapproche_pas_de_csv(qapp, base_ep, monkeypatch):
+    d = _fiche_dialogue(monkeypatch, LIGNES[:1])
+    d._cree(d._relever(), (20901, ''), '')
+    fenetre = d._garde
+    assert fenetre.export_manager.csv == [] and fenetre.export_manager.csv_complet == []
+    texte = fenetre.user_interaction_service.entrees[-1]
+    assert "1 nouvelle(s) dans la file" in texte and "CSV everyparts" not in texte
+    assert not d.isVisible()
+
+
+def test_sans_referentiel_csv_complet(qapp, tmp_path, monkeypatch):
+    monkeypatch.setattr('src.utils.everyparts.base.chemin_par_defaut', lambda: str(tmp_path / 'absent.db'))
+    d = _fiche_dialogue(monkeypatch, LIGNES)
+    d._cree(d._relever(), (20902, ''), '')
+    assert d._garde.export_manager.csv_complet == [('C00866459', 'SCS866459', 20902)]
+    assert not (tmp_path / 'absent.db').exists()
+
+
+# --- Fenêtre « Compatibilités EveryParts » -----------------------------------------------
+class _FauxClient:
+    def __init__(self):
+        self.envois, self.synchros = [], []
+
+    def forcer_synchro(self, ident):
+        self.synchros.append(ident)
+
+    def envoyer_compats(self, paires):
+        self.envois.append(list(paires))
+        return 202, ''
+
+
+def _attendre(qapp, dialogue, delai=10):
+    fin = time.time() + delai
+    while dialogue._occupe and time.time() < fin:
+        qapp.processEvents()
+        time.sleep(0.01)
+    assert not dialogue._occupe
+
+
+def test_fenetre_envoi_de_la_file(qapp, base_ep, monkeypatch):
+    from src.ui import everyparts_dialog
+    monkeypatch.setattr(everyparts_dialog, 'lire_config', lambda: ('https://ep.test', 'J', 500))
+    client = _FauxClient()
+    monkeypatch.setattr(everyparts_dialog, 'client_compte', lambda base: client)
+    base_ep.ajouter(1, 'HIER', [101, 102], maintenant=datetime.now() - timedelta(days=1))
+    base_ep.ajouter(2, 'AUJOURDHUI', [101])
+    d = everyparts_dialog.EveryPartsDialog(None, base=base_ep)
+    d.show()
+    assert d.table.rowCount() == 2 and "<b>2</b> modèles" in d.texte_referentiel.text()
+    assert d.bouton_envoyer.text() == "Envoyer la file (2)" and d.bouton_envoyer.isEnabled()
+    assert "ajouté(s) depuis minuit" in d.etat.text()
+    d.envoyer(forcer=False)
+    _attendre(qapp, d)
+    assert client.envois == [[(1, 101), (1, 102)]] and client.synchros == []
+    assert "2 compatibilité(s) envoyée(s)" in d.etat.text()
+    ligne = next(i for i, p in enumerate(d.produits) if p['id_product'] == 2)
+    d.table.selectRow(ligne)
+    assert d.bouton_forcer.isEnabled()
+    d.envoyer(forcer=True)
+    _attendre(qapp, d)
+    assert client.synchros == [2] and client.envois[-1] == [(2, 101)]
+    d.close()
+
+
+def test_fenetre_sans_jeton(qapp, base_ep, monkeypatch):
+    from src.ui import everyparts_dialog
+    from src.utils.everyparts.client import ConfigAbsente
+
+    def absente():
+        raise ConfigAbsente("x")
+    monkeypatch.setattr(everyparts_dialog, 'lire_config', absente)
+    base_ep.ajouter(1, 'HIER', [101], maintenant=datetime.now() - timedelta(days=1))
+    d = everyparts_dialog.EveryPartsDialog(None, base=base_ep)
+    assert "jeton absent" in d.texte_quota.text() and not d.bouton_envoyer.isEnabled()
+    d.close()

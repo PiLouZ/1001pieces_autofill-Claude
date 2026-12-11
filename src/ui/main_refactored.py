@@ -2955,6 +2955,15 @@ class MainWindow(QMainWindow):
         from .export_fiches_reprises_dialog import ExportFichesReprisesDialog
         ExportFichesReprisesDialog(self.db_manager, main_window=self).show()
 
+    def _open_everyparts(self):
+        """Compatibilités EveryParts par l'API : référentiel, quota, file d'attente
+        (src/ui/everyparts_dialog.py)."""
+        from .everyparts_dialog import EveryPartsDialog
+        dialogue = EveryPartsDialog(self)
+        dialogue.show()
+        dialogue.raise_()
+        dialogue.activateWindow()
+
     def _open_fiches_a_refaire(self):
         """Fiches du site à refaire depuis les PDF (données en vrac, § 10.14)."""
         from .fiches_a_refaire_dialog import FichesARefaireDialog

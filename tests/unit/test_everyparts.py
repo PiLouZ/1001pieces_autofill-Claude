@@ -1,0 +1,220 @@
+"""Branchement EveryParts : référentiel des modèles, rapprochement, file d'attente,
+envoi groupé et enveloppe de l'API (src/utils/everyparts/). Sans réseau ni Qt."""
+
+import json
+from datetime import datetime, timedelta
+
+import pytest
+
+from src.utils.everyparts.base import (ATTENTE, ENVOYEE, ERREUR, MODELE_INCONNU, BaseEveryParts,
+                                       ErreurExport, cle_texte)
+from src.utils.everyparts.client import (ClientEveryParts, ConfigAbsente, ErreurEveryParts,
+                                         QuotaEveryParts, lire_config)
+from src.utils.everyparts.envoi import a_envoyer, envoyer_file, mettre_en_file
+from src.utils.everyparts.rapprochement import (A_VALIDER, ABSENT, LIE, SANS_REFERENCE,
+                                                nom_commercial, rapprocher)
+
+EXPORT = """id_modele;id_type;type;id_constructeur;constructeur;reference;nom;actif
+101;4;Lave-linge;3;Whirlpool;AWO/D 7012;AWO/D 7012 - AWOD7012;1
+102;4;Lave-linge;3;Whirlpool;857049110010;857049110010 - FL 5064;1
+103;4;Lave-linge;45;Hotpoint-Ariston;ARXL 105;ARXL 105 - ARXL105FR;1
+104;7;Lave-vaisselle;12;Bosch;SMS50E92EU/19;SMS50E92EU/19 - SMS50E92EU;0
+105;7;Lave-vaisselle;12;Bosch;SMS50E92EU/19;SMS50E92EU/19 - SMS50E92EU;1
+106;5;Réfrigérateur;12;Bosch;KGN39VI35/01;KGN39VI35/01 - KGN39VI35;1
+"""
+
+
+@pytest.fixture
+def base(tmp_path):
+    b = BaseEveryParts(str(tmp_path / 'everyparts.db'))
+    chemin = tmp_path / 'modeles.csv'
+    chemin.write_text(EXPORT, encoding='utf-8')
+    assert b.charger_export(str(chemin)) == 6
+    return b
+
+
+def ligne(type_, marque, ref, nom='', ref_piece='481010000001'):
+    return (type_, marque, ref, nom, '', ref_piece)
+
+
+# --- Référentiel ------------------------------------------------------------------------------
+def test_cles_et_nom_commercial():
+    assert cle_texte(' Réfrigérateur ') == 'REFRIGERATEUR'
+    assert cle_texte('AWO/D 7012') == 'AWOD7012'
+    assert nom_commercial('AWO/D 7012 - AWOD7012', 'AWO/D 7012') == 'AWOD7012'
+    assert nom_commercial('X - Y - Z', 'AUTRE') == 'Y - Z'
+    assert nom_commercial('Seul', 'R') == 'Seul'
+
+
+def test_export_colonnes_manquantes(tmp_path):
+    b = BaseEveryParts(str(tmp_path / 'ep.db'))
+    chemin = tmp_path / 'm.csv'
+    chemin.write_text("id_ukooparts_engine;reference\n1;A\n", encoding='utf-8')
+    with pytest.raises(ErreurExport, match='colonnes absentes'):
+        b.charger_export(str(chemin))
+
+
+def test_export_remplace_et_noms_compatsradar(tmp_path, base):
+    # En-têtes de l'index CompatsRadar (sans le nom du type) : refusé, le type manque
+    chemin = tmp_path / 'm2.csv'
+    chemin.write_text("id_ukooparts_engine,id_ukooparts_engine_type,manufacturer,reference,model,active\n"
+                      "9,4,Whirlpool,A,A - B,1\n", encoding='utf-8')
+    with pytest.raises(ErreurExport):
+        base.charger_export(str(chemin))
+    chemin.write_text("id_modele,type,constructeur,reference,nom\n9,Four,Neff,B1,B1 - X\n",
+                      encoding='cp1252')
+    assert base.charger_export(str(chemin)) == 1
+    assert base.nb_modeles() == 1
+    assert base.meta('export_le')
+
+
+# --- Rapprochement ----------------------------------------------------------------------------
+def test_rapprochement(base):
+    lignes = [
+        ligne('Lave-linge', 'Whirlpool', 'AWO/D 7012', 'AWOD7012'),         # exact
+        ligne('Lave-linge', 'WHIRLPOOL', 'awod7012', 'AWO-D 7012'),          # ponctuation
+        ligne('Lave-linge', 'Hotpoint', 'ARXL 105', 'ARXL105FR'),            # alias de marque
+        ligne('Lave-linge', 'Whirlpool', '857049110010', 'AUTRE NOM'),       # à valider
+        ligne('Lave-linge', 'Whirlpool', 'INCONNU1'),                        # absent
+        ligne('Lave-vaisselle', 'Bosch', 'SMS50E92EU/19', 'SMS50E92EU'),     # actif d'abord
+        ligne('Lave-linge', 'Bosch', 'KGN39VI35/01', 'KGN39VI35'),           # autre type : absent
+        ligne('Lave-linge', 'Whirlpool', ''),                                # sans référence
+        ligne('Réfrigérateur', 'Bosch', 'KGN39VI35/01'),                     # sans nom commercial
+    ]
+    r = rapprocher(base, lignes)
+    assert [m for _, m in r.liees] == [101, 101, 103, 105, 106]
+    assert r.ids_modeles == [101, 103, 105, 106]
+    assert r.statuts == {LIE: 5, A_VALIDER: 1, ABSENT: 2, SANS_REFERENCE: 1}
+    assert len(r.restantes) == 4
+    assert '4 compatibilité(s) rapprochée(s)' in r.resume()
+    assert '4 ligne(s) pour le CSV' in r.resume()
+
+
+def test_mise_en_file_sans_doublon(base):
+    lignes = [ligne('Lave-linge', 'Whirlpool', 'AWO/D 7012', 'AWOD7012'),
+              ligne('Réfrigérateur', 'Bosch', 'KGN39VI35/01')]
+    r, ajoutees = mettre_en_file(base, lignes, 20900, 'EL123')
+    assert ajoutees == 2 and len(r.restantes) == 0
+    _, ajoutees = mettre_en_file(base, lignes, 20900, 'EL123')
+    assert ajoutees == 0
+    [p] = base.produits_en_file()
+    assert p['id_product'] == 20900 and p['attente'] == 2 and p['code'] == 'EL123'
+
+
+def test_report_apres_minuit(base):
+    hier = datetime.now() - timedelta(days=1)
+    base.ajouter(1, 'A', [101], maintenant=hier)
+    base.ajouter(2, 'B', [102], maintenant=datetime.now())
+    prets, reportes, nb = a_envoyer(base)
+    assert prets == [1] and reportes == [2] and nb == 1
+    prets, reportes, nb = a_envoyer(base, forcer=[2])
+    assert sorted(prets) == [1, 2] and reportes == [] and nb == 2
+
+
+# --- Client et enveloppe -----------------------------------------------------------------------
+class FauxTransport:
+    def __init__(self, reponses):
+        self.reponses = list(reponses)
+        self.appels = []
+
+    def __call__(self, methode, url, entetes, corps):
+        self.appels.append((methode, url, json.loads(corps.decode('utf-8')), entetes))
+        code, doc = self.reponses.pop(0)
+        return code, json.dumps(doc).encode('utf-8') if not isinstance(doc, bytes) else doc
+
+
+def client_de(transport, base=None):
+    compter = (lambda m, c: base.noter_appel(m, c)) if base is not None else None
+    return ClientEveryParts('https://ep.test/', 'SECRET', transport=transport, compter=compter,
+                            pause=lambda s: None)
+
+
+def test_enveloppe_meta_code_fait_foi():
+    t = FauxTransport([(200, {'meta': {'code': 403, 'errorDetails': "You don't have access"}})])
+    with pytest.raises(ErreurEveryParts) as e:
+        client_de(t).forcer_synchro(12)
+    assert e.value.code == 403 and 'access' in str(e.value) and 'SECRET' not in str(e.value)
+    methode, url, corps, entetes = t.appels[0]
+    assert (methode, url, corps) == ('GET', 'https://ep.test/api/products/forceSyncProduct/12', {})
+    assert entetes['Authorization'] == 'Bearer SECRET'
+
+
+def test_limite_de_debit_puis_quota_mensuel():
+    t = FauxTransport([(429, {'message': 'Too Many Attempts.'}),
+                       (200, {'meta': {'code': 200}, 'response': {'success': True}})])
+    client_de(t).forcer_synchro(1)
+    assert len(t.appels) == 2
+    t = FauxTransport([(200, {'meta': {'code': 429, 'errorDetails': 'quota de requêtes API mensuel de 500'}})])
+    with pytest.raises(QuotaEveryParts):
+        client_de(t).forcer_synchro(1)
+
+
+def test_produits_absents():
+    t = FauxTransport([(200, {'meta': {'code': 404, 'errorType': 'Product id(s) not found',
+                                       'errorDetails': [7, 3]}})])
+    assert client_de(t).produits_absents([3, 5, 7]) == [3, 7]
+    t = FauxTransport([(200, {'meta': {'code': 200}, 'response': {'success': True}})])
+    assert client_de(t).produits_absents([3]) == []
+
+
+def test_lire_config(tmp_path, monkeypatch):
+    for cle in ('EP_URL', 'EP_TOKEN', 'EP_QUOTA'):
+        monkeypatch.delenv(cle, raising=False)
+    with pytest.raises(ConfigAbsente):
+        lire_config(str(tmp_path))
+    (tmp_path / 'everyparts.env').write_text("# jeton\nEP_TOKEN='abc'\nEP_QUOTA=1000\n", encoding='utf-8')
+    assert lire_config(str(tmp_path)) == ('https://1001pieces.every.parts', 'abc', 1000)
+
+
+# --- Envoi groupé ------------------------------------------------------------------------------
+def _remplir(base, nb_produits, par_produit, jours=1):
+    quand = datetime.now() - timedelta(days=jours)
+    for p in range(nb_produits):
+        base.ajouter(20000 + p, f'C{p}', range(1, par_produit + 1), maintenant=quand)
+
+
+def test_envoi_par_lots_de_1000(base):
+    _remplir(base, 5, 500)                      # 2 500 compatibilités → 3 lots
+    ok = (200, {'meta': {'code': 202}})
+    t = FauxTransport([ok, ok, ok])
+    res = envoyer_file(base, client_de(t, base), quota=500)
+    assert res.envoyees == 2500 and res.appels == 3 and not res.erreurs
+    assert [len(a[2]['compats']) for a in t.appels] == [1000, 1000, 500]
+    assert t.appels[0][2]['compats'][0] == {'modele_id': 1, 'product_id': 20000}
+    assert sum(p['envoyees'] for p in base.produits_en_file()) == 2500
+    assert envoyer_file(base, client_de(FauxTransport([]), base), quota=500).envoyees == 0
+
+
+def test_modele_inconnu_ecarte_et_lot_relance(base):
+    _remplir(base, 1, 3)
+    t = FauxTransport([(200, {'meta': {'code': 400, 'errorDetails':
+                                       'Process aborted: No modele found matching modele_id: 2'}}),
+                       (200, {'meta': {'code': 207, 'errorDetails':
+                                       '1 compat(s) not created due to configuration settings.'}})])
+    res = envoyer_file(base, client_de(t, base), quota=500)
+    assert res.envoyees == 2 and res.modeles_inconnus == 1 and res.partiels
+    assert [c['modele_id'] for c in t.appels[1][2]['compats']] == [1, 3]
+    [p] = base.produits_en_file()
+    assert p['envoyees'] == 2 and p['refusees'] == 1
+
+
+def test_quota_insuffisant_rien_ne_part(base):
+    _remplir(base, 1, 10)
+    for _ in range(500):
+        base.noter_appel('GET', 'x')
+    res = envoyer_file(base, client_de(FauxTransport([]), base), quota=500)
+    assert res.envoyees == 0 and 'quota mensuel insuffisant' in res.arret
+
+
+def test_synchro_forcee_puis_envoi_et_erreur(base):
+    base.ajouter(30000, 'NEUF', [101, 102])                 # ajouté aujourd'hui
+    t = FauxTransport([(200, {'meta': {'code': 200}, 'response': {'success': True}}),
+                       (200, {'meta': {'code': 202}})])
+    res = envoyer_file(base, client_de(t, base), quota=500, forcer=[30000])
+    assert res.synchronises == [30000] and res.envoyees == 2 and res.appels == 2
+    base.ajouter(30001, 'X', [103], maintenant=datetime.now() - timedelta(days=1))
+    t = FauxTransport([(200, {'meta': {'code': 404, 'errorDetails': 'no products found'}})])
+    res = envoyer_file(base, client_de(t, base), quota=500)
+    assert res.erreurs and res.envoyees == 0
+    assert base.remettre_en_file(30001) == 1
+    assert base.retirer(30001) == 1

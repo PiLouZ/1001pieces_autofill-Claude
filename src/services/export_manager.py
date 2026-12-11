@@ -122,6 +122,21 @@ class ExportManagerService:
         return bool(self._execute_export_with_reference(
             self._parse_search_term(search_term), code, ExportFormat.CSV, produit=produit))
 
+    def donnees_recherche(self, search_term: str) -> List:
+        """Lignes d'appareils d'une recherche, au périmètre de « Exporter CSV »
+        (bannières et filtres de colonne actifs)."""
+        if not (search_term or '').strip():
+            return []
+        return self._get_export_data(self._parse_search_term(search_term))
+
+    def exporter_csv_lignes(self, data: List, code: str, id_produit: Optional[int] = None) -> bool:
+        """CSV EveryParts de lignes choisies (celles qui ne partent pas par l'API),
+        au format de la configuration, le code produit en première colonne."""
+        if not data or not code:
+            return False
+        produit = {'ref_interne': code, 'id_product': id_produit} if id_produit else None
+        return bool(self._execute_csv_export(list(data), code, produit=produit))
+
     def _handle_quick_export(self, search_term: str, export_format: ExportFormat,
                              profile_name: str = None) -> bool:
         """Gérer l'export rapide sans dialogue"""

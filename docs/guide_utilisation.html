@@ -290,6 +290,17 @@ l'application exportée, contient quelques PDF et un CSV d'exemple.</div>
 <p><b>Code produit</b> : calculé sur la référence la plus récente par les <b>Règles des codes produit</b> (menu <b>Site</b>) : constructeur Agora, motif de la référence (jokers * et ?), texte retiré au début, préfixe ; la première règle qui s'applique l'emporte, une zone de test montre le résultat. Par défaut : <code>C00</code> + 6 chiffres → <code>SCS</code> + 6 chiffres (Whirlpool ou Beko), Electrolux EL, BSH GAU sans le 00 de tête, Miele MIE, Beko BEO, Liebherr LH, Candy ROS, Whirlpool sans préfixe. Les règles modifiées sont dans <code>data/regles_codes.json</code>. Le code relie l'article Cogilog à la fiche PrestaShop : vérifiez-le. Les catégories proposées viennent de <code>data/categories_site.json</code>, régénéré par <code>scripts/categories_site.py</code> depuis l'export des produits du site.</p>
 <p><b>Clé d'API</b> : fichier <code>data/agora.env</code>, une ligne <code>AGORA_KEY=…</code> (jamais versionné). Cache, compteur et fichiers MySpace sont rangés dans <code>data/agora.db</code>, à part de la base des appareils.</p>
 
+<h3>Compatibilités EveryParts par l'API</h3>
+<p>Les fiches créées (ou mises à jour) <b>en production</b> envoient leurs appareils compatibles à EveryParts par l'API, sans import de fichier : menu <b>Site → Compatibilités EveryParts (API)…</b>.</p>
+<ol>
+  <li><b>Référentiel des modèles</b> (une fois, puis de temps en temps) : <b>Copier la requête SQL</b>, l'exécuter sur la base de la boutique, enregistrer le résultat en CSV (en-têtes en première ligne), puis <b>Charger l'export…</b>. L'outil y retrouve le n° de chaque modèle EveryParts sans appel à l'API.</li>
+  <li><b>Après Créer ou Mettre à jour</b> : les appareils retrouvés dans le référentiel (même marque, même type, même référence technique et même nom commercial, à la ponctuation près) entrent dans la <b>file d'attente</b> ; les autres (nom différent, modèle absent d'EveryParts, ligne sans référence) partent dans le CSV habituel, dont l'import crée les modèles manquants. L'historique dit combien de chaque.</li>
+  <li><b>Le lendemain</b> : EveryParts importe les produits de PrestaShop chaque nuit à minuit, produits désactivés compris. <b>Envoyer la file</b> envoie alors toutes les compatibilités des produits ajoutés avant minuit, par lots de 1 000 (environ 1 appel pour 1 000 compatibilités).</li>
+  <li><b>Fiche pressée</b> : sélectionnez-la puis <b>Synchro forcée et envoi</b> : EveryParts relit le produit dans PrestaShop (1 appel de plus), puis l'envoi suit.</li>
+</ol>
+<p><b>Quota</b> : chaque requête compte dans le quota mensuel du forfait (500 par défaut, réglable dans le panel EveryParts). Le compteur du mois est affiché ; un envoi qui dépasserait le quota ne part pas. Un modèle refusé par EveryParts (supprimé depuis l'export) est écarté et le lot repart. <b>Remettre en file</b> relance les compatibilités en erreur d'un produit, <b>Retirer de la file</b> abandonne celles qui n'ont pas encore été envoyées.</p>
+<p><b>Jeton d'API</b> : fichier <code>data/everyparts.env</code>, une ligne <code>EP_TOKEN=…</code> (droits « read » et « create »), et <code>EP_QUOTA=…</code> si le quota change (jamais versionné). Référentiel, file et compteur sont rangés dans <code>data/everyparts.db</code>. Sans référentiel ou hors production, la fiche garde son CSV complet, comme avant.</p>
+
 <h2>Raccourcis clavier</h2>
 <p>Sous Windows : <b>Ctrl</b> à la place de <b>Cmd</b>.</p>
 
@@ -342,6 +353,7 @@ l'application exportée, contient quelques PDF et un CSV d'exemple.</div>
 <h2>Nouveautés depuis la version 3.78</h2>
 <h3>En préparation</h3>
 <ul>
+  <li><b>Compatibilités EveryParts par l'API</b> : les appareils des fiches créées en production, retrouvés dans le référentiel des modèles EveryParts, partent par l'API (file d'attente envoyée le lendemain par lots de 1 000, ou synchro forcée) ; seules les autres lignes restent dans le CSV. Menu Site → Compatibilités EveryParts (API)…</li>
   <li><b>Agora : pièces trop volumineuses</b> : une pièce sur laquelle Agora échoue (erreur 500, délai dépassé, souvent des dizaines de milliers d'appareils) n'est plus réinterrogée pendant 30 jours, un appel en erreur comptant dans le quota ; la liste des références de la fenêtre Agora l'indique (« trop d'appareils pour Agora »). Chaque appel en échec est aussi détaillé dans le journal.</li>
 </ul>
 <h3>Versions livrées</h3>
