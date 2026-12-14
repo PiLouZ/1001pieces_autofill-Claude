@@ -61,6 +61,16 @@ def largeur_px(texte: str, taille_police: float) -> float:
       description (918 px contre 898,5 px sur une description réelle).
     Retenir le plus large garantit qu'aucun des deux rendus ne coupe le texte.
     """
+    return max(largeurs_px(texte, taille_police))
+
+
+def largeurs_px(texte: str, taille_police: float):
+    """
+    Les deux largeurs de `texte` (fractionnaire, hintée) séparément. Chacune est
+    une somme sur les caractères : celles de morceaux mis bout à bout
+    s'additionnent, ce qui permet de comparer des milliers d'assemblages sans
+    recomposer le texte (choix du méta title). largeur_px en prend le maximum.
+    """
     avances = [_LARGEURS.get(c, _LARGEUR_PAR_DEFAUT) * taille_police / UNITES_PAR_CADRATIN
                for c in texte]
-    return max(sum(avances), sum(round(a) for a in avances))
+    return sum(avances), sum(round(a) for a in avances)
