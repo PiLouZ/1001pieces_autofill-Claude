@@ -27,6 +27,12 @@ from ..core.constants import ExportFormat
 from .html_export_service import HtmlExportService
 from ..utils.error_handler import handle_export_errors
 
+# Issue de exporter_csv_fiche (export automatique après l'écriture d'une fiche)
+CSV_FICHE_GENERE = 'genere'
+CSV_FICHE_SANS_APPAREIL = 'sans_appareil'
+CSV_FICHE_ECHEC = 'echec'
+
+
 class ExportType(Enum):
     """Types d'export supportés"""
     MAIN = "main"           # Export principal avec dialogue référence
@@ -111,16 +117,24 @@ class ExportManagerService:
     
     
     def exporter_csv_fiche(self, search_term: str, code: str,
-                           id_produit: Optional[int] = None) -> bool:
+                           id_produit: Optional[int] = None) -> str:
         """« Exporter CSV » lancé par la fiche PrestaShop et Cogilog après la création
         ou la mise à jour : sans dialogue, le code produit de la fiche en première
         colonne ({export_ref}), le produit du site pour {ref_interne} / {id_product}.
-        Même périmètre que le bouton (bannières et filtres de colonne actifs)."""
+        Même périmètre que le bouton (bannières et filtres de colonne actifs).
+
+        Renvoie CSV_FICHE_GENERE, CSV_FICHE_SANS_APPAREIL (pièce sans appareil :
+        le fichier everyparts, une ligne par appareil, est sans objet ; ce n'est
+        pas un échec) ou CSV_FICHE_ECHEC."""
         if not (search_term or '').strip() or not code:
-            return False
+            return CSV_FICHE_ECHEC
+        parsed = self._parse_search_term(search_term)
+        data = self._get_export_data(parsed)
+        if not data:
+            app_logger.info(f"[Site] export CSV de {code} sans objet : aucun appareil à exporter")
+            return CSV_FICHE_SANS_APPAREIL
         produit = {'ref_interne': code, 'id_product': id_produit} if id_produit else None
-        return bool(self._execute_export_with_reference(
-            self._parse_search_term(search_term), code, ExportFormat.CSV, produit=produit))
+        return CSV_FICHE_GENERE if self._execute_csv_export(data, code, produit=produit) else CSV_FICHE_ECHEC
 
     def _handle_quick_export(self, search_term: str, export_format: ExportFormat,
                              profile_name: str = None) -> bool:

@@ -208,7 +208,7 @@ def fiche_site(qapp, monkeypatch):
 
         def exporter_csv_fiche(self, recherche, code, id_produit=None):
             self.appels.append(code)
-            return True
+            return 'genere'
     fenetre.export_manager = _Export()
     fiche = FicheSite(code='SCS1', nom='Relais', libelle='Relais', reference='C1', prix_ttc=None,
                       categorie='Relais - Réfrigérateur', description='<p>x</p>')
