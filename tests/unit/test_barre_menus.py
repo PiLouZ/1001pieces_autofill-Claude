@@ -65,7 +65,8 @@ def test_barre_de_menus(barre):
     assert menus["Données"] == ["Compléter le tableau", "Nettoyer les doublons", "Pièces",
                                 "Nouvelle pièce…", "Règles de nomenclature…", "Historique des modifications…"]
     assert menus["Site"] == ["Fiche 1001pieces…", "Règles des codes produit…", "Importer les fiches du site…",
-                             "Fiches du site à refaire…", "Exporter les fiches reprises (EveryParts)…"]
+                             "Fiches du site à refaire…", "Exporter les fiches reprises (EveryParts)…",
+                                 "Compatibilités EveryParts (API)…"]
     assert menus["Outils"] == ["Configuration des exports…", "Configuration du collage", "Index de recherche FTS5",
                                "Exporter les chaînes de supersession (CSV)", "Restaurer une sauvegarde…", "Journal"]
     assert menus["Aide"] == ["Guide d'utilisation"]

@@ -86,3 +86,35 @@ def test_fenetre_export(qapp, qtbot, tmp_path):
     assert "1 produit(s)" in d.etat.text()
     assert d.table.rowCount() == 2                   # « à exporter » : l'exporté sort de la liste
     d.close()
+
+
+def test_envoi_par_l_api_file_et_csv_des_restantes(tmp_path):
+    """Passerelle vers l'API EveryParts : lignes retrouvées dans le référentiel → file
+    (rattrapage), les autres seules dans un CSV unique ; tout rapproché → pas de CSV."""
+    from src.utils.everyparts.base import REPRISE, BaseEveryParts
+    db = _base_reprise(tmp_path)
+    service = ExportFichesReprisesService(db)
+    produits = {p['id_product']: p for p in service.produits()}
+    p20744, p7285 = produits[20744], produits[7285]
+    lignes = service.lignes(p20744['ref_piece'])
+    # Référentiel : les 200 premiers appareils de 20744, et tous ceux de 7285
+    modeles = lignes[:200] + service.lignes(p7285['ref_piece'])
+    export = tmp_path / 'modeles.csv'
+    with open(export, 'w', encoding='utf-8', newline='') as f:
+        w = csv.writer(f, delimiter=';')
+        w.writerow(['id_modele', 'type', 'constructeur', 'reference', 'nom'])
+        for i, (type_, marque, ref, nom, _, _) in enumerate(modeles, start=1):
+            w.writerow([i, type_, marque, ref, f"{ref} - {nom}" if nom else ref])
+    base = BaseEveryParts(str(tmp_path / 'everyparts.db'))
+    base.charger_export(str(export))
+    dossier = tmp_path / 'everyparts'
+    res = service.exporter([p20744, p7285], str(dossier), vers_api=True, base_everyparts=base)
+    assert res.vers_api and res.produits == 2 and res.rapprochees >= 200
+    assert len(res.fichiers) == 1                                  # un seul CSV, celui de 20744
+    restantes = _lire(res.fichiers[0])[1:]
+    assert len(restantes) == len(lignes) - 200                     # 7285 : tout part par l'API
+    assert {l[0] for l in restantes} == {p20744['ref_interne']}
+    file = {p['id_product']: p for p in base.produits_en_file()}
+    assert set(file) == {20744, 7285} and file[20744]['origine'] == REPRISE
+    assert [p['id_product'] for p in service.produits(non_exportes=True)] == [20746]   # non sélectionnée
+    assert "file de l'API" in res.resume()

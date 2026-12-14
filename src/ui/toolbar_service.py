@@ -246,7 +246,11 @@ class ToolbarService:
              self._action("Exporter les fiches reprises (EveryParts)…",
                           "Compatibilités des produits repris du site, au format EveryParts "
                           "(référence produit du site en 1re colonne)",
-                          '_open_export_fiches_reprises')),
+                          '_open_export_fiches_reprises'),
+             self._action("Compatibilités EveryParts (API)…",
+                          "File d'attente des compatibilités des fiches créées en production : "
+                          "envoi groupé à EveryParts par l'API, référentiel des modèles, quota du mois",
+                          '_open_everyparts')),
         ))
         collage = QAction("Configuration du collage", self.main_window)
         collage.setToolTip("Configurer le nettoyage automatique des extensions collées")

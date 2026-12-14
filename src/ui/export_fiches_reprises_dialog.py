@@ -13,6 +13,7 @@ Fenêtre « Exporter les fiches reprises (EveryParts) » (CDC docs/cdc_import_fi
 Non bloquant : show() + callbacks, jamais exec_() ; l'export tourne dans un thread.
 """
 
+import os
 import threading
 from typing import List, Optional
 
@@ -138,11 +139,23 @@ class ExportFichesReprisesDialog(QDialog):
         self.bouton_exporter = QPushButton(qta.icon('fa5s.file-csv', color='white'), "Exporter")
         self.bouton_exporter.setStyleSheet(StyleManager.PRIMARY_ACTION_BUTTON)
         self.bouton_exporter.clicked.connect(self.exporter)
+        # Passerelle vers l'API EveryParts (src/utils/everyparts/) : lignes retrouvées dans le
+        # référentiel des modèles → file d'attente de l'API, les autres seules dans un CSV
+        self.bouton_api = QPushButton(qta.icon('fa5s.cloud-upload-alt', color='#555555'), "Envoyer par l'API")
+        self.bouton_api.setStyleSheet(StyleManager.SECONDARY_ACTION_BUTTON)
+        self.bouton_api.setToolTip("Les appareils retrouvés dans le référentiel EveryParts entrent dans la "
+                                   "file de l'API (Site → Compatibilités EveryParts) ; seules les autres "
+                                   "lignes vont dans un CSV à importer comme d'habitude")
+        self.bouton_api.clicked.connect(lambda: self.exporter(vers_api=True))
+        self.bouton_file = QPushButton("Ouvrir la file EveryParts")
+        self.bouton_file.setStyleSheet(StyleManager.SECONDARY_ACTION_BUTTON)
+        self.bouton_file.clicked.connect(self._ouvrir_file_everyparts)
+        self.bouton_file.setVisible(False)
         fermer = QPushButton("Fermer")
         fermer.setStyleSheet(StyleManager.SECONDARY_ACTION_BUTTON)
         fermer.clicked.connect(self.close)
         pied.addWidget(self.etat, 1)
-        for b in (self.bouton_dossier, self.bouton_exporter, fermer):
+        for b in (self.bouton_dossier, self.bouton_file, self.bouton_api, self.bouton_exporter, fermer):
             pied.addWidget(b)
         racine.addLayout(pied)
         self._maj_dossier()
@@ -175,6 +188,12 @@ class ExportFichesReprisesDialog(QDialog):
         occupe = self._export is not None
         self.bouton_exporter.setText(f"Exporter ({n})")
         self.bouton_exporter.setEnabled(bool(n) and not occupe)
+        referentiel = self._referentiel_everyparts()
+        self.bouton_api.setText(f"Envoyer par l'API ({n})")
+        self.bouton_api.setEnabled(bool(n) and not occupe and referentiel)
+        if not referentiel:
+            self.bouton_api.setToolTip("Référentiel des modèles EveryParts vide : chargez-le dans "
+                                       "Site → Compatibilités EveryParts (API)")
         if not occupe:
             self.etat.setText(f"{len(self.affiches)} produit(s) dans la liste ; sans sélection, "
                               f"toute la liste est exportée." if self.affiches
@@ -194,13 +213,27 @@ class ExportFichesReprisesDialog(QDialog):
         self._maj_dossier()
 
     # --- Export ------------------------------------------------------------------
-    def exporter(self):
+    @staticmethod
+    def _referentiel_everyparts() -> bool:
+        try:
+            from src.utils.everyparts.base import BaseEveryParts, chemin_par_defaut
+            return os.path.exists(chemin_par_defaut()) and BaseEveryParts().nb_modeles() > 0
+        except Exception as e:
+            app_logger.warning(f"[Export EveryParts fiches reprises] référentiel illisible : {e}")
+            return False
+
+    def _ouvrir_file_everyparts(self):
+        ouvrir = getattr(self.main_window, '_open_everyparts', None)
+        if callable(ouvrir):
+            ouvrir()
+
+    def exporter(self, vers_api: bool = False):
         produits = self.selection()
         if not produits or self._export is not None:
             return
         dossier, un_seul = self.dossier, self.un_seul.isChecked()
         self._export = _Export(lambda prog, annule: self.service.exporter(
-            produits, dossier, un_seul, prog, annule), self)
+            produits, dossier, un_seul, prog, annule, vers_api=vers_api), self)
         self._export.progression.connect(self._progresser)
         self._export.termine.connect(self._termine)
         self.barre.setVisible(True)
@@ -222,7 +255,10 @@ class ExportFichesReprisesDialog(QDialog):
             self.etat.setStyleSheet(StyleManager.TEXTE_ERREUR_SOMBRE)
             self.bouton_exporter.setEnabled(True)
             return
-        message = f"Export EveryParts des fiches reprises : {res.resume()} → {self.dossier}"
+        message = f"Export EveryParts des fiches reprises : {res.resume()}" + (f" → {self.dossier}" if res.fichiers else "")
+        if res.vers_api and res.en_file:
+            message += " · à envoyer depuis Site → Compatibilités EveryParts (API)"
+            self.bouton_file.setVisible(True)
         historique = getattr(getattr(self.main_window, 'user_interaction_service', None),
                              'add_to_history', None)
         if callable(historique):
