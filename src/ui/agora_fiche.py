@@ -1123,20 +1123,27 @@ class FicheSiteDialog(QDialog):
             app_logger.warning(f"[Site] dossier du back-office illisible : {e}")
             admin = ''
         liens = liens_fiche(self.site.client.url, id_produit, admin)
+        from src.services.export_manager import (
+            CSV_FICHE_ECHEC, CSV_FICHE_GENERE, CSV_FICHE_SANS_APPAREIL)
         export = getattr(self.main_window, 'export_manager', None)
         try:
-            exporte = bool(export and export.exporter_csv_fiche(self.recherche, f.code, id_produit))
+            issue = export.exporter_csv_fiche(self.recherche, f.code, id_produit) if export else CSV_FICHE_ECHEC
         except Exception as e:
             app_logger.error(f"[Site] export CSV de {f.code} en échec : {e}", exc_info=True)
-            exporte = False
+            issue = CSV_FICHE_ECHEC
         # Après l'export : la carte de la fiche (boutons back-office / site) passe au-dessus
-        # de l'entrée « Export CSV », et dit si le fichier everyparts a été généré
+        # de l'entrée « Export CSV », et dit ce qu'il en est du fichier everyparts
         historique = getattr(self.main_window, 'user_interaction_service', None)
         if historique is not None:
-            from .user_interaction_service import LIGNE_CSV_EVERYPARTS
-            historique.add_to_history(texte_historique + (f"\n{LIGNE_CSV_EVERYPARTS}" if exporte else ""),
+            from .user_interaction_service import (
+                LIGNE_CSV_EVERYPARTS, LIGNE_CSV_NON_GENERE, LIGNE_CSV_SANS_APPAREIL)
+            ligne = {CSV_FICHE_GENERE: LIGNE_CSV_EVERYPARTS,
+                     CSV_FICHE_SANS_APPAREIL: LIGNE_CSV_SANS_APPAREIL}.get(issue, LIGNE_CSV_NON_GENERE)
+            historique.add_to_history(f"{texte_historique}\n{ligne}",
                                       liens=liens, type_action='prestashop')
-        if not exporte:
+        # Pièce sans appareil : pas de fichier everyparts, et c'est normal ; les
+        # fenêtres se ferment comme après un export réussi
+        if issue == CSV_FICHE_ECHEC:
             self._signaler(f"Fiche {f.code} écrite sur le site (produit n° {id_produit}), mais « Exporter CSV » "
                            f"n'a rien produit pour la recherche « {self.recherche} » (voir l'historique). "
                            "Lancez-le depuis la fenêtre principale.", StyleManager.TEXTE_ERREUR_SOMBRE)

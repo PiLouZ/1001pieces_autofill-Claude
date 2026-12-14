@@ -66,3 +66,30 @@ def test_genre_inconnu_reste_une_ligne():
 def test_logos_presents():
     assert logo_path('1001pieces') and logo_path('everyparts')
     assert logo_path('absent') == ""
+
+
+# --- Erreurs en rouge (demande du 2026-12-11) -------------------------------------------
+def test_export_csv_non_genere_en_rouge_dans_la_carte():
+    from src.ui.user_interaction_service import LIGNE_CSV_NON_GENERE, _COULEUR_ERREUR
+    html = _html("ASO4121244 créée · produit n° 20903\nCondensateur\n" + LIGNE_CSV_NON_GENERE,
+                 type_action='prestashop')
+    assert "PrestaShop" in html and "&nbsp;Erreur" not in html     # reste une carte PrestaShop
+    ligne = next(l for l in html.splitlines() if "non généré" in l)
+    assert f'color:{_COULEUR_ERREUR};' in ligne
+    ligne_titre = next(l for l in html.splitlines() if "ASO4121244" in l)
+    assert _COULEUR_ERREUR not in ligne_titre                      # le titre garde sa couleur
+
+
+def test_entree_erreur_titre_et_details_en_rouge():
+    from src.ui.user_interaction_service import _COULEUR_ERREUR
+    html = _html("Erreur lors de l'import du fichier\n==> fichier illisible")
+    titre = next(l for l in html.splitlines() if 'class="title"' in l)
+    assert f'color:{_COULEUR_ERREUR};' in titre
+    detail = next(l for l in html.splitlines() if "fichier illisible" in l)
+    assert f'color:{_COULEUR_ERREUR};' in detail
+
+
+def test_entree_ordinaire_sans_rouge():
+    from src.ui.user_interaction_service import _COULEUR_ERREUR
+    html = _html("Export CSV: fichier.csv (3 lignes)")
+    assert _COULEUR_ERREUR not in html.split('</style>')[-1]
