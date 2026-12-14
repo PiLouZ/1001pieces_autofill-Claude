@@ -220,3 +220,40 @@ class AliasMarques:
         'Glem': 'Glem Gas',        # 5 hottes K24 importées avec 4 Glem Gas (2026-11-23)
         'Concord': 'Concorde',     # même marque de lavage, écrite « CONCORDE » par le fournisseur
     }
+
+
+class MarquesConnues:
+    """Marques que les acheteurs français tapent le plus (lot 4 de l'audit SEO +
+    SEA du 2026-12-11). Les métas et le titre de fiche citent les marques d'une
+    pièce par nombre de modèles compatibles ; une marque peu cherchée en France
+    passait ainsi devant une grande (« Bauknecht, Whirlpool », « Gaggenau, Bosch »,
+    « Sharp, Westwood, Bellavita »). Une marque de cette liste passe désormais
+    devant les autres, à condition d'équiper au moins PART_MINIMALE des modèles de
+    la première : une marque marginale pour la pièce ne prend pas la tête.
+
+    Liste établie d'après la connaissance du marché, non mesurée sur des volumes
+    de recherche : à compléter ou corriger librement (comparaison sans casse).
+    """
+
+    MARQUES = frozenset(m.casefold() for m in (
+        # Gros électroménager
+        "Bosch", "Siemens", "Neff", "Whirlpool", "Electrolux", "AEG", "Zanussi", "Faure",
+        "Arthur-Martin-Electrolux", "Arthur Martin", "Liebherr", "Miele", "Samsung", "LG",
+        "Beko", "Grundig", "Indesit", "Hotpoint-Ariston", "Hotpoint", "Ariston", "Scholtès",
+        "Candy", "Hoover", "Rosières", "Haier", "Brandt", "De Dietrich", "Sauter", "Vedette",
+        "Thomson", "Fagor", "Smeg", "Gorenje", "Hisense", "Sharp", "Panasonic", "Daewoo",
+        "KitchenAid", "Ikea", "Franke",
+        # Marques de distributeurs, très cherchées en France
+        "Essentiel-B", "Valberg", "Proline", "Listo", "Far", "Curtiss", "Continental Edison",
+        "Bluesky", "Frigidaire",
+        # Chauffage, eau chaude
+        "Atlantic", "Thermor", "Noirot", "Airélec", "Applimo", "Acova", "Campa",
+        "Chaffoteaux", "Saunier Duval", "Ariston Thermo",
+        # Petit électroménager
+        "Seb", "Tefal", "Moulinex", "Rowenta", "Krups", "Calor", "Kenwood", "Philips",
+        "Dyson", "Delonghi", "De'Longhi", "Magimix", "Nespresso", "Dolce Gusto", "Senseo",
+    ))
+
+    # Part des modèles de la première marque qu'une marque connue doit équiper au
+    # moins pour passer devant
+    PART_MINIMALE = 0.10

@@ -62,7 +62,9 @@ def test_variantes_du_title(gen):
     titres = [gen.generate_meta_title(reference="10006917", variante=v, description="Verrou de porte",
                                       type_appareil="Lave-vaisselle", fabricants=["Bosch"])['title']
               for v in range(2)]
-    assert set(titres) == {"10006917 Verrou de porte lave-vaisselle Bosch",
+    # Sous 450 px, le nom courant de la pièce s'ajoute (lot 3, audit 2026-12-11) ;
+    # avec « pour », le title atteint déjà le seuil
+    assert set(titres) == {"10006917 Verrou de porte (sécurité de porte) lave-vaisselle Bosch",
                            "10006917 Verrou de porte pour lave-vaisselle Bosch"}
 
 
