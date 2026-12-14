@@ -164,11 +164,49 @@ def test_modele_commun_a_deux_references_compte_une_fois(db):
 def test_egalite_departagee_par_ordre_alphabetique(db):
     """À nombre de modèles égal, l'ordre ne dépend plus de l'ordre de retour SQL."""
     db.piece("R1")
-    db.modeles("R1", "Four", "Whirlpool", 2)
+    db.modeles("R1", "Four", "Viva", 2)
     db.modeles("R1", "Four", "bauknecht", 2)
-    db.modeles("R1", "Four", "Candy", 2)
+    db.modeles("R1", "Four", "Constructa", 2)
 
-    assert _meta(db, "R1")['fabricants'] == ["bauknecht", "Candy", "Whirlpool"]
+    assert _meta(db, "R1")['fabricants'] == ["bauknecht", "Constructa", "Viva"]
+    # Même règle entre marques connues en France (MarquesConnues)
+    db.piece("R2")
+    db.modeles("R2", "Four", "Whirlpool", 2)
+    db.modeles("R2", "Four", "candy", 2)
+    db.modeles("R2", "Four", "Bosch", 2)
+    assert _meta(db, "R2")['fabricants'] == ["Bosch", "candy", "Whirlpool"]
+
+
+# ── Marques connues en France d'abord (lot 4 de l'audit SEO + SEA, 2026-12-11) ──
+
+def test_marque_connue_devant_une_marque_peu_cherchee(db):
+    """« Bauknecht, Whirlpool » devient « Whirlpool, Bauknecht »."""
+    db.piece("R1")
+    db.modeles("R1", "Réfrigérateur", "Bauknecht", 10)
+    db.modeles("R1", "Réfrigérateur", "Whirlpool", 4)
+    db.modeles("R1", "Réfrigérateur", "Ignis", 3)
+    assert _meta(db, "R1")['fabricants'] == ["Whirlpool", "Bauknecht", "Ignis"]
+
+
+def test_marque_connue_marginale_reste_derriere(db):
+    """Moins de 10 % des modèles de la première : l'ordre par poids est gardé."""
+    db.piece("R1")
+    db.modeles("R1", "Four", "Gaggenau", 30)
+    db.modeles("R1", "Four", "Bosch", 2)
+    assert _meta(db, "R1")['fabricants'] == ["Gaggenau", "Bosch"]
+    db.piece("R2")
+    db.modeles("R2", "Four", "Gaggenau", 30)
+    db.modeles("R2", "Four", "Bosch", 3)
+    assert _meta(db, "R2")['fabricants'] == ["Bosch", "Gaggenau"]
+
+
+def test_marques_connues_entre_elles_par_poids(db):
+    db.piece("R1")
+    db.modeles("R1", "Lave-linge", "Westwood", 9)
+    db.modeles("R1", "Lave-linge", "Daewoo", 3)
+    db.modeles("R1", "Lave-linge", "Sharp", 5)
+    db.modeles("R1", "Lave-linge", "Bellavita", 8)
+    assert _meta(db, "R1")['fabricants'] == ["Sharp", "Daewoo", "Westwood", "Bellavita"]
 
 
 def test_ancienne_reference_donne_la_meme_meta_que_la_courante(db):
