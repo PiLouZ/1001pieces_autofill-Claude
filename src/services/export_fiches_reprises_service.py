@@ -27,6 +27,7 @@ from typing import Callable, Dict, List, Optional, Tuple
 
 from ..core.logger import app_logger
 from .base_service import BaseService
+from src.utils.pluriel import accorder, forme
 
 Progression = Callable[[int, int, str], None]
 
@@ -43,14 +44,16 @@ class ResultatExport:
     rapprochees: int = 0                                      # lignes retrouvées chez EveryParts
 
     def resume(self) -> str:
-        texte = (f"{self.produits} produit(s), {self.lignes} ligne(s) dans "
-                 f"{len(self.fichiers)} fichier(s)")
+        texte = (f"{accorder(self.produits, 'produit')}, {accorder(self.lignes, 'ligne')} dans "
+                 f"{accorder(len(self.fichiers), 'fichier')}")
         if self.vers_api:
-            texte = (f"{self.produits} produit(s) : {self.rapprochees} ligne(s) retrouvée(s) chez EveryParts, "
-                     f"{self.en_file} nouvelle(s) compatibilité(s) dans la file de l'API ; "
-                     f"{self.lignes} autre(s) ligne(s) dans {len(self.fichiers)} fichier(s) CSV")
+            texte = (f"{accorder(self.produits, 'produit')} : "
+                     f"{accorder(self.rapprochees, 'ligne retrouvée')} chez EveryParts, "
+                     f"{accorder(self.en_file, 'nouvelle compatibilité')} dans la file de l'API ; "
+                     f"{accorder(self.lignes, 'autre ligne')} dans {accorder(len(self.fichiers), 'fichier')} CSV")
         if self.sans_appareil:
-            texte += f" ; {len(self.sans_appareil)} produit(s) sans appareil, non exporté(s)"
+            texte += (f" ; {accorder(len(self.sans_appareil), 'produit')} sans appareil, "
+                      f"non {forme(len(self.sans_appareil), 'exporté')}")
         return texte
 
 

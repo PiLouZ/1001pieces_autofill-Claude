@@ -145,6 +145,11 @@ class StyleManager:
     # Même gabarit, en orange : ce qui va être écrasé ou perdu
     TEXTE_AVERTISSEMENT = "color: #b45309; font-size: 11px;"
 
+    # Quotas d'API de la barre d'état (logo + appels restants), à côté de la version :
+    # gris de la version au repos, orange quand il en reste peu, rouge à zéro
+    COULEURS_QUOTA = {'ok': "#90a4ae", 'bas': "#b45309", 'epuise': "#c0392b"}
+    QUOTA_BARRE_ETAT = "font-size: 11px; padding: 0 4px;"
+
     # === Styles QSS partagés entre fenêtres (dédoublonnés, audit 2026-11-05) ===
     # Chacun était recopié à l'identique dans plusieurs fichiers.
 

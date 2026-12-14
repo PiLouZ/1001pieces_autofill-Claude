@@ -86,8 +86,8 @@ def test_rapprochement(base):
     assert r.ids_modeles == [101, 103, 105, 106]
     assert r.statuts == {LIE: 5, A_VALIDER: 1, ABSENT: 2, SANS_REFERENCE: 1}
     assert len(r.restantes) == 4
-    assert '4 compatibilité(s) rapprochée(s)' in r.resume()
-    assert '4 ligne(s) pour le CSV' in r.resume()
+    assert r.resume() == ('4 compatibilités rapprochées, 4 lignes pour le CSV '
+                          "(1 à valider, 2 absentes d'EveryParts, 1 sans référence)")
 
 
 def test_mise_en_file_sans_doublon(base):

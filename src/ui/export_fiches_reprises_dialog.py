@@ -29,6 +29,7 @@ from src.core.logger import app_logger
 from src.services.export_fiches_reprises_service import ExportFichesReprisesService
 from src.utils.boites import choisir_dossier
 from .style_manager import StyleManager
+from src.utils.pluriel import accorder
 
 _COLONNES = ("Réf. produit (EveryParts)", "N° du produit", "Pièce", "Lu le", "Exporté le")
 _A_EXPORTER, _TOUS = "À exporter (jamais exportés, ou relus depuis)", "Tous les produits repris"
@@ -195,7 +196,7 @@ class ExportFichesReprisesDialog(QDialog):
             self.bouton_api.setToolTip("Référentiel des modèles EveryParts vide : chargez-le dans "
                                        "Site → Compatibilités EveryParts (API)")
         if not occupe:
-            self.etat.setText(f"{len(self.affiches)} produit(s) dans la liste ; sans sélection, "
+            self.etat.setText(f"{accorder(len(self.affiches), 'produit')} dans la liste ; sans sélection, "
                               f"toute la liste est exportée." if self.affiches
                               else "Aucun produit à exporter.")
             self.etat.setStyleSheet(StyleManager.TEXTE_SECONDAIRE)

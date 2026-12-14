@@ -39,6 +39,7 @@ from src.utils.everyparts.envoi import RESERVE, a_envoyer, appels_estimes, clien
 from src.utils.everyparts.referentiel import (QuotaInsuffisant, appels_chargement_complet,
                                               charger_complet, maj_recente, mettre_a_jour)
 from .style_manager import StyleManager
+from src.utils.pluriel import accorder
 
 _COLONNES = ("N° du produit", "Code", "Origine", "En attente", "Envoyées", "Refusées", "Ajouté le",
              "Dernier envoi")
@@ -260,14 +261,14 @@ class EveryPartsDialog(QDialog):
             self.bouton_complet.setText("Reprendre le chargement…" if reprise else "Chargement complet…")
             self.bouton_complet.setToolTip(
                 f"Relit toute la liste des modèles dans l'API : environ {appels_chargement_complet(self.base)} "
-                f"appel(s) et 2 h 20, en arrière-plan (la fenêtre peut se fermer)")
+                f"appels et 2 h 20, en arrière-plan (la fenêtre peut se fermer)")
         if libre:
-            texte = (f"{nb} compatibilité(s) prête(s) pour {len(prets)} produit(s), environ "
-                     f"{appels_estimes(nb, nb_produits=len(prets))} appel(s) ; le rattrapage garde "
+            texte = (f"{accorder(nb, 'compatibilité prête')} pour {accorder(len(prets), 'produit')}, environ "
+                     f"{accorder(appels_estimes(nb, nb_produits=len(prets)), 'appel')} ; le rattrapage garde "
                      f"une réserve de {RESERVE} appels pour les fiches du mois" if nb
                      else "Rien à envoyer pour l'instant.")
             if reportes:
-                texte += f" · {len(reportes)} produit(s) ajouté(s) depuis minuit : demain, ou synchro forcée"
+                texte += f" · {accorder(len(reportes), 'produit ajouté')} depuis minuit : demain, ou synchro forcée"
             self.etat.setText(texte)
             self.etat.setStyleSheet(StyleManager.TEXTE_SECONDAIRE)
 
@@ -293,7 +294,7 @@ class EveryPartsDialog(QDialog):
             self._confirmer_complet = True
             appels = appels_chargement_complet(self.base)
             self.bouton_complet.setText(f"Confirmer ({appels} appels)")
-            self._signaler(f"Chargement complet : environ {appels} appel(s) sur les "
+            self._signaler(f"Chargement complet : environ {accorder(appels, 'appel')} sur les "
                            f"{self.quota - self.base.appels_du_mois()} qui restent ce mois-ci, et 2 h 20 environ, "
                            "en arrière-plan. Le référentiel actuel reste utilisé jusqu'à la fin. "
                            "Cliquez sur « Confirmer » pour lancer.", StyleManager.TEXTE_AVERTISSEMENT)
@@ -373,12 +374,12 @@ class EveryPartsDialog(QDialog):
     def retirer(self):
         n = sum(self.base.retirer(p['id_product']) for p in self.selection())
         self.charger()
-        self._signaler(f"{n} compatibilité(s) retirée(s) de la file.")
+        self._signaler(f"{accorder(n, 'compatibilité retirée')} de la file.")
 
     def remettre(self):
         n = sum(self.base.remettre_en_file(p['id_product']) for p in self.selection())
         self.charger()
-        self._signaler(f"{n} compatibilité(s) remise(s) en file.")
+        self._signaler(f"{accorder(n, 'compatibilité remise')} en file.")
 
     def envoyer(self, forcer: bool):
         """Le référentiel est d'abord mis à jour s'il ne l'a pas été depuis 12 heures."""

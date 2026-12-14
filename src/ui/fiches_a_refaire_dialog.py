@@ -25,6 +25,7 @@ from src.core.logger import app_logger
 from src.services.enregistrement_fiche_service import lien_produit
 from src.utils.boites import choisir_fichier_a_enregistrer
 from .style_manager import StyleManager
+from src.utils.pluriel import accorder
 
 _COLONNES = ("Réf. de la pièce", "N° du produit", "Pourquoi", "Exemples", "Relevée le")
 
@@ -114,7 +115,7 @@ class FichesARefaireDialog(QDialog):
         self.table.resizeColumnsToContents()
         self.table.setColumnWidth(2, max(self.table.columnWidth(2), 360))
         en_vrac = sum(1 for x in self.fiches if x['en_vrac'])
-        self.etat.setText(f"{len(self.fiches)} fiche(s) à refaire, dont {en_vrac} en vrac "
+        self.etat.setText(f"{accorder(len(self.fiches), 'fiche')} à refaire, dont {en_vrac} en vrac "
                           f"(aucun appareil créé)" if self.fiches else "Aucune fiche à refaire.")
         self._activer()
 

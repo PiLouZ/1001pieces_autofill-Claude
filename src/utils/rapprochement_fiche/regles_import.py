@@ -38,6 +38,7 @@ from src.utils.rapprochement_fiche.decisions import (
     ChoixAppareil, DecisionsFiche, PlanEnregistrement, categorie_appareil, planifier,
 )
 from src.utils.rapprochement_fiche.resultat import AppareilRapproche, Rapprochement
+from src.utils.pluriel import accorder, forme
 
 # Doutes d'identité : le site fait foi pour le commercial, l'outil pour le libellé
 REPONSES_IDENTITE = {
@@ -110,10 +111,10 @@ class ARefaire:
     def raison(self) -> str:
         principaux = ', '.join(MOTIFS_DOUTEUX[k] for k, _ in
                                sorted(self.motifs.items(), key=lambda x: -x[1])[:2])
+        non_crees = f"{accorder(self.retenues, 'appareil')} non {forme(self.retenues, 'créé')}"
         if self.en_vrac:
-            return (f"fiche en vrac : {self.retenues} appareil(s) non créé(s) sur "
-                    f"{self.creations} ({principaux})")
-        return f"{self.retenues} appareil(s) non créé(s) sur {self.creations} ({principaux})"
+            return f"fiche en vrac : {non_crees} sur {self.creations} ({principaux})"
+        return f"{non_crees} sur {self.creations} ({principaux})"
 
 
 def retenir_creations_douteuses(r: Rapprochement, d: DecisionsFiche, plan: PlanEnregistrement,

@@ -41,6 +41,7 @@ from typing import List, Tuple
 import html as _html
 import qtawesome as qta
 from functools import lru_cache
+from src.utils.pluriel import forme
 
 
 @lru_cache(maxsize=None)
@@ -2172,7 +2173,7 @@ class PiecesManagerWindow(QDialog):
                     appareils_lines.append(f"  … et {pluralize(len(appareils) - 10, 'autre')}")
 
         label = f"'{refs[0]}'" if len(refs) == 1 else f"{len(refs)} pièces sélectionnées"
-        msg = f"Marquer {label} comme obsolète(s) (aucun remplacement) ?"
+        msg = f"Marquer {label} comme {forme(len(refs), 'obsolète')} (aucun remplacement) ?"
         if appareils_lines:
             msg += "\n\nAppareils concernés :" + "\n".join(appareils_lines)
 

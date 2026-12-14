@@ -41,6 +41,7 @@ from .liste_paires_fiche import ListePairesFiche
 from ..core.logger import app_logger
 from ..core.import_manager import FileType, ImportConfiguration, ImportType, LabelConfiguration
 from ..utils.error_handler import handle_ui_operation_errors
+from src.utils.pluriel import accorder
 
 
 # ── MappingGroupWidget (v3.30.0) ─────────────────────────────────────────────
@@ -1819,10 +1820,10 @@ class ImportDialog(QDialog):
                     "couvert": "couverts par une ancienne référence", "non importé": "non importés"}
         texte = " · ".join(f"{total[e]} {libelles[e]}" for e in self._ETATS_FICHE if total.get(e))
         if sans_code:
-            texte += f" · {sans_code} fiche(s) sans code produit (référence à saisir)"
+            texte += f" · {accorder(sans_code, 'fiche')} sans code produit (référence à saisir)"
         texte += self._texte_paires({'a_lier': paires})
         if suites_non_liees:
-            texte += (f" · {suites_non_liees} suite(s) de références non liées en paires "
+            texte += (f" · {accorder(suites_non_liees, 'suite')} de références non liées en paires "
                       f"(voir « Paires » sur les cartes)")
         self.format_desc_label.setText(texte)
         self.format_desc_label.setVisible(True)
@@ -1834,7 +1835,7 @@ class ImportDialog(QDialog):
         self._format_options_panel.setVisible(False)
         self._mapping_widgets = []
         self.bandeau_fiche.setText(
-            f"<b>{a_refaire} fiche(s) à refaire depuis les PDF</b> : leurs appareils connus sont "
+            f"<b>{accorder(a_refaire, 'fiche')} à refaire depuis les PDF</b> : leurs appareils connus sont "
             f"reliés, leurs appareils bancals ne sont pas créés. Elles rejoignent la liste "
             f"« Fiches à refaire ».") if a_refaire else None
         self.bandeau_fiche.setVisible(bool(a_refaire))
@@ -1843,9 +1844,9 @@ class ImportDialog(QDialog):
 
     @staticmethod
     def _texte_paires(paires) -> str:
-        """« · 6 paire(s) de réf. associées à lier » (CDC fiches du site § 5.4)."""
+        """« · 6 paires de réf. associées à lier » (CDC fiches du site § 5.4)."""
         n = paires.get('a_lier', 0)
-        return f" · {n} paire(s) de réf. associées à lier" if n else ''
+        return f" · {accorder(n, 'paire')} de réf. associées à lier" if n else ''
 
     def _paires_changees(self):
         """Une paire cochée ou décochée : le compte « à lier » suit."""
@@ -1903,7 +1904,7 @@ class ImportDialog(QDialog):
                            f"Les appareils connus sont reliés, mais ces appareils ne sont "
                            f"pas créés. Cherchez les PDF de <b>{ref}</b> et importez-les.")
         if a['non_importees']:
-            alertes.append(f"{len(a['non_importees'])} ligne(s) non importée(s) "
+            alertes.append(f"{accorder(len(a['non_importees']), 'ligne non importée')} "
                            f"(appareil à choisir, référence illisible, marque inconnue).")
         if a['sans_code_produit']:
             lien = self._fiche.lien_site

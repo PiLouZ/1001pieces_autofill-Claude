@@ -83,7 +83,7 @@ def test_fenetre_export(qapp, qtbot, tmp_path):
     d.exporter()
     qtbot.waitUntil(lambda: d._export is None, timeout=30000)
     assert len(os.listdir(tmp_path / 'sortie')) == 1
-    assert "1 produit(s)" in d.etat.text()
+    assert "1 produit, " in d.etat.text()
     assert d.table.rowCount() == 2                   # « à exporter » : l'exporté sort de la liste
     d.close()
 

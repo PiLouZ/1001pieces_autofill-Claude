@@ -32,6 +32,7 @@ from typing import Callable, Iterable, List, Optional, Sequence, Tuple
 from .base import ENVOYEE, ERREUR, FICHE, MODELE_INCONNU, REPRISE, BaseEveryParts
 from .client import TAILLE_LOT, ClientEveryParts, ErreurEveryParts, QuotaEveryParts
 from .rapprochement import Rapprochement, rapprocher
+from src.utils.pluriel import accorder, forme
 
 ESSAIS_MODELE_INCONNU = 3
 RESERVE = 50                     # appels gardés pour les fiches quand le rattrapage envoie
@@ -74,22 +75,26 @@ class ResultatEnvoi:
     arret: str = ''                                            # envoi interrompu (quota…)
 
     def resume(self) -> str:
-        morceaux = [f"{self.envoyees} compatibilité(s) envoyée(s) pour {len(self.produits)} produit(s)",
-                    f"{self.appels} appel(s)"]
+        morceaux = [f"{accorder(self.envoyees, 'compatibilité envoyée')} pour "
+                    f"{accorder(len(self.produits), 'produit')}",
+                    accorder(self.appels, 'appel')]
         if self.synchronises:
-            morceaux.append(f"{len(self.synchronises)} synchro(s) forcée(s)")
+            morceaux.append(accorder(len(self.synchronises), 'synchro forcée'))
         if self.reportes:
-            morceaux.append(f"{len(self.reportes)} fiche(s) ajoutée(s) depuis minuit, envoyée(s) demain")
+            morceaux.append(f"{accorder(len(self.reportes), 'fiche ajoutée')} depuis minuit, "
+                            f"{forme(len(self.reportes), 'envoyée')} demain")
         if self.absents:
-            morceaux.append(f"{len(self.absents)} produit(s) pas encore chez EveryParts, gardé(s) en file")
+            morceaux.append(f"{accorder(len(self.absents), 'produit')} pas encore chez EveryParts, "
+                            f"{forme(len(self.absents), 'gardé')} en file")
         if self.reportees_quota:
-            morceaux.append(f"{self.reportees_quota} compatibilité(s) gardée(s) en file pour ménager le quota")
+            morceaux.append(f"{accorder(self.reportees_quota, 'compatibilité gardée')} en file pour ménager le quota")
         if self.modeles_inconnus:
-            morceaux.append(f"{self.modeles_inconnus} modèle(s) inconnu(s) d'EveryParts écarté(s)")
+            morceaux.append(accorder(self.modeles_inconnus, "modèle inconnu d'EveryParts écarté",
+                                     "modèles inconnus d'EveryParts écartés"))
         if self.partiels:
             morceaux.append("envoi partiel : " + ' ; '.join(self.partiels))
         if self.erreurs:
-            morceaux.append(f"{len(self.erreurs)} erreur(s)")
+            morceaux.append(accorder(len(self.erreurs), 'erreur'))
         if self.arret:
             morceaux.append(f"interrompu : {self.arret}")
         return ' · '.join(morceaux)
@@ -136,7 +141,7 @@ def envoyer_file(base: BaseEveryParts, client: ClientEveryParts, quota: int,
             progression(res.envoyees, nb, texte)
 
     if restant() < len(synchros) + math.ceil(len(prets) / TAILLE_LOT) + 1:
-        res.arret = (f"quota mensuel insuffisant ({quota - restant()} appel(s) sur {quota} ce mois-ci)")
+        res.arret = (f"quota mensuel insuffisant ({accorder(quota - restant(), 'appel')} sur {quota} ce mois-ci)")
         return res
     try:
         for id_produit in synchros:
@@ -161,7 +166,7 @@ def envoyer_file(base: BaseEveryParts, client: ClientEveryParts, quota: int,
                 res.reportees_quota += len(paires) - debut
                 break
             lot = [(p, m) for p, m, _ in lot]
-            avancer(f"Envoi de {len(lot)} compatibilité(s)")
+            avancer(f"Envoi de {accorder(len(lot), 'compatibilité')}")
             essais = 0
             while lot:
                 try:

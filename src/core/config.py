@@ -11,7 +11,7 @@ def pluralize(count, singular, plural=None):
     Args:
         count: Nombre d'éléments
         singular: Forme singulière
-        plural: Forme plurielle (optionnel, ajoute 's' par défaut)
+        plural: Forme plurielle (optionnel : par défaut chaque mot prend un « s »)
     
     Returns:
         str: Texte avec la forme correcte
@@ -22,9 +22,8 @@ def pluralize(count, singular, plural=None):
         pluralize(1, "cheval", "chevaux") -> "1 cheval"
         pluralize(2, "cheval", "chevaux") -> "2 chevaux"
     """
-    if plural is None:
-        plural = singular + "s"
-    return f"{count} {singular if count <= 1 else plural}"
+    from src.utils.pluriel import accorder   # règle commune (src/utils/pluriel.py)
+    return accorder(count, singular, plural)
 
 class Config:
     """Configuration et constantes de l'application"""

@@ -119,7 +119,9 @@ l'application exportée, contient quelques PDF et un CSV d'exemple.</div>
   <li><b>Lignes à traiter ▲ ▼</b> : passe d'une ligne incomplète (Type ou Fabricant manquant) à la suivante.</li>
   <li><b>▲ Auto-complétés à vérifier (N) | Tout valider ▼</b> : visible quand des valeurs auto-complétées attendent une vérification (voir plus bas). Les flèches passent d'une ligne auto-complétée à la suivante.</li>
   <li><b>▲ Types proposés (N) ▼</b> : visible quand une règle de nomenclature propose un autre type pour des appareils (voir <b>Règles de nomenclature</b>). Les flèches passent d'un type proposé au suivant.</li>
-  <li>À droite : l'icône <b>disquette</b> (sauvegarde) et la <b>pastille</b> (connexion à la base) sont vertes quand tout va bien, orange pendant une sauvegarde ou s'il reste des changements non enregistrés. Survolez-les pour lire l'état. Tout à droite, la <b>version</b> de l'application.</li>
+  <li>À droite : l'icône <b>disquette</b> (sauvegarde) et la <b>pastille</b> (connexion à la base) sont vertes quand tout va bien, orange pendant une sauvegarde ou s'il reste des changements non enregistrés. Survolez-les pour lire l'état.</li>
+  <li><b>Quotas d'API</b>, juste avant la version : le logo <b>Agora</b> suivi des appels restants aujourd'hui (appareils compatibles · prix et disponibilité, 10 par jour chacun, remis à zéro à minuit UTC), puis le logo <b>EveryParts</b> suivi des appels restants ce mois-ci. Les chiffres sont gris quand tout va bien, orange quand il en reste peu (2 ou moins pour Agora, moins que la réserve de 50 pour EveryParts), rouge à zéro. Le survol donne le nom de la plateforme et le détail ; un clic ouvre sa fenêtre. Une plateforme sans clé d'API configurée n'est pas affichée. Les compteurs sont tenus par l'outil : les lire ne consomme aucun appel.</li>
+  <li>Tout à droite, la <b>version</b> de l'application.</li>
 </ul>
 
 <hr/>
@@ -355,6 +357,8 @@ l'application exportée, contient quelques PDF et un CSV d'exemple.</div>
 <h3>En préparation</h3>
 <ul>
   <li><b>Raccourci EveryParts</b> : Cmd+Maj+E ouvre les compatibilités EveryParts par l'API, comme le bouton <b>EveryParts</b> de la barre d'outils.</li>
+  <li><b>Quotas Agora et EveryParts dans la barre d'état</b> : à côté du numéro de version, le logo de chaque plateforme suivi des appels qui restent (Agora : du jour, pour les appareils et pour les prix ; EveryParts : du mois), en orange quand il en reste peu, en rouge à zéro. Survol : le détail ; clic : la fenêtre de la plateforme.</li>
+  <li><b>Pluriels accordés</b> : les messages et l'historique n'écrivent plus « 3 compatibilité(s) envoyée(s) » mais « 3 compatibilités envoyées » (et « 1 erreur », « 0 produit » au singulier). Bilans EveryParts, reprise du site, fiches, fenêtre d'import et revue sont concernés.</li>
 </ul>
 <h3>Versions livrées</h3>
 <ul>

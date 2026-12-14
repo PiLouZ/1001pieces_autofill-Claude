@@ -87,6 +87,7 @@ from ..services.event_handlers_service import EventHandlersService
 from ..services.table_fill_service import TableFillService
 
 import qtawesome as qta
+from src.utils.pluriel import accorder, forme
 
 
 class StatusLabel(QWidget):
@@ -849,6 +850,11 @@ class MainWindow(QMainWindow):
             self.event_driven_save_service.save_indicator = self.save_indicator
 
         # Plus de pastille « Connecté » : toujours verte (base locale, jamais mise à jour)
+
+        # Quotas d'API restants (logos Agora / EveryParts), juste avant la version
+        from .quotas_barre_etat import QuotasBarreEtat
+        self.quotas_barre = QuotasBarreEtat(self._open_agora_dialog, self._open_everyparts, self)
+        self.statusbar.addPermanentWidget(self.quotas_barre)
 
         # Version en clair, en gris : une information, pas un état (v3.97.3)
         self.version_label = QLabel(f"v{Config.VERSION}")
@@ -2351,8 +2357,9 @@ class MainWindow(QMainWindow):
                       f"la fiche sortira de la liste\n")
         refaites = results.get('fiches_refaites') or []
         if refaites:
-            texte += (f"{retrait}==> Fiche(s) du site refaite(s) : {', '.join(refaites)}, "
-                      f"retirée(s) de la liste à refaire\n")
+            n = len(refaites)
+            texte += (f"{retrait}==> {forme(n, 'Fiche du site refaite', 'Fiches du site refaites')} : "
+                      f"{', '.join(refaites)}, {forme(n, 'retirée')} de la liste à refaire\n")
         return texte
 
     @staticmethod
@@ -2561,7 +2568,7 @@ class MainWindow(QMainWindow):
             apercu = erreurs[:15]
             error_msg = "Erreurs lors de l'import:\n" + "\n".join(apercu)
             if len(erreurs) > len(apercu):
-                error_msg += (f"\n\n… et {len(erreurs) - len(apercu)} autre(s). "
+                error_msg += (f"\n\n… et {accorder(len(erreurs) - len(apercu), 'autre')}. "
                               f"Détail complet dans data/logs/errors.log")
             QMessageBox.warning(self, "Erreurs d'import", error_msg)
 
@@ -2906,7 +2913,14 @@ class MainWindow(QMainWindow):
         et prix par l'API, puis la fenêtre d'import (src/ui/agora_import.py)."""
         from .agora_import import SaisieAgora
         dialog = SaisieAgora(self)
+        self._rafraichir_quotas_a_la_fermeture(dialog)
         dialog.show()
+
+    def _rafraichir_quotas_a_la_fermeture(self, dialogue):
+        """Quotas de la barre d'état relus quand la fenêtre Agora / EveryParts se ferme."""
+        barre = getattr(self, 'quotas_barre', None)
+        if barre is not None:
+            dialogue.finished.connect(lambda *_: barre.rafraichir())
 
     def _open_fiche_site_agora(self):
         """Fiche PrestaShop et Cogilog de la pièce recherchée (src/ui/agora_fiche.py)."""
@@ -2951,6 +2965,7 @@ class MainWindow(QMainWindow):
         (src/ui/everyparts_dialog.py)."""
         from .everyparts_dialog import EveryPartsDialog
         dialogue = EveryPartsDialog(self)
+        self._rafraichir_quotas_a_la_fermeture(dialogue)
         dialogue.show()
         dialogue.raise_()
         dialogue.activateWindow()

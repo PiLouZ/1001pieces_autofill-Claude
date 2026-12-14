@@ -22,7 +22,7 @@ PAGES_VIDES = [
 ]
 MAPPING = [
     "==> Lignes traitées : 2",
-    "[!] 2 lignes n'ont produit que 1 identité(s) d'appareil — vérifiez le mapping des colonnes",
+    "[!] 2 lignes n'ont produit que 1 identité d'appareil — vérifiez le mapping des colonnes",
     "Appareils :", "==> Créés : 0",
 ]
 

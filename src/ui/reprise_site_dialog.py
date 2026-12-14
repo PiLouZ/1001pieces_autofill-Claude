@@ -38,6 +38,7 @@ from src.services.reprise_site_service import (
 )
 from src.utils.boites import choisir_fichier_a_ouvrir
 from .style_manager import StyleManager
+from src.utils.pluriel import accorder
 
 _DOSSIER_DEFAUT = Path(__file__).resolve().parents[2] / 'data' / 'reprise_site'
 _CLE_PRODUITS = 'reprise_site/export_produits'
@@ -272,13 +273,13 @@ class RepriseSiteDialog(QDialog):
             texte = "Aucun import commencé : choisissez les deux exports."
         else:
             texte = (f"<b>Dernier produit importé : {etat['dernier_id'] or '—'}</b> · exports du "
-                     f"{(etat['date_export'] or '?').replace('T', ' à ')} · {len(lots)} lot(s) "
-                     f"enregistré(s) · {len(de_cote)} fiche(s) mise(s) de côté · "
-                     f"{len(a_refaire)} fiche(s) à refaire depuis les PDF")
+                     f"{(etat['date_export'] or '?').replace('T', ' à ')} · {accorder(len(lots), 'lot enregistré')} · "
+                     f"{accorder(len(de_cote), 'fiche mise')} de côté · "
+                     f"{accorder(len(a_refaire), 'fiche')} à refaire depuis les PDF")
             if lots:
                 d = lots[0]
                 texte += (f"<br>Dernier lot : produits {d['premier_id']} à {d['dernier_id']}, "
-                          f"{d['fiches']} fiche(s), base "
+                          f"{accorder(d['fiches'], 'fiche')}, base "
                           f"{((d['taille_apres'] or 0) - (d['taille_avant'] or 0)) / 1e6:+.1f} Mo")
             if self.service.signature is None:
                 texte += "<br><i>Cliquez « Utiliser ces exports » pour continuer.</i>"
@@ -358,7 +359,7 @@ class RepriseSiteDialog(QDialog):
         e = lot.export
         nature = ("Fiches mises de côté" if lot.fiches_de_cote
                   else f"Lot : produits {e.premier_id} à {e.dernier_id}")
-        self._message(f"{nature} · {len(self.cartes)} fiche(s) dans la fenêtre d'import · "
+        self._message(f"{nature} · {accorder(len(self.cartes), 'fiche')} dans la fenêtre d'import · "
                       f"rien n'est encore enregistré.")
         self._activer()
 
