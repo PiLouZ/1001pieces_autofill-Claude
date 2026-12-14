@@ -4,6 +4,47 @@ Toutes les modifications notables de ce projet seront documentées dans ce fichi
 
 ---
 
+## [3.115.0] - 2026-12-14 (PR #214, #215, #216, #217, #218)
+
+Import Agora fiabilisé (références brutes, fichiers MySpace par constructeur),
+EveryParts par l'API, méta title plus pertinent, fiche sans appareil.
+
+### Import Agora : 5e colonne en « Autre référence » ; méta title plus pertinent (PR #214)
+- 5e colonne du collage Agora affectée à « Autre référence » au lieu de « Notes »
+  (`ENTETES` de `utils/agora/conversion.py`).
+- Méta title : libellé découpé en blocs valorisés (`utils/decoupe_libelle.py`,
+  `SEOGenerator._meilleur_title`) au lieu d'une coupe depuis la fin ; type d'appareil
+  non répété, `TERMES_TITLE`, `APPAREILS_DES_ACCESSOIRES` ; nom courant entre
+  parenthèses sous 450 px (`SYNONYMES_PIECES`) ; marques connues en France d'abord
+  (`MarquesConnues`).
+
+### Fiche sans appareil ; erreurs en rouge (PR #215)
+- `exporter_csv_fiche` renvoie `CSV_FICHE_GENERE` / `CSV_FICHE_SANS_APPAREIL` /
+  `CSV_FICHE_ECHEC` : sans appareil, fenêtres fermées et pas de CSV, sans erreur.
+- Historique : titre et détails des entrées Erreur en rouge.
+
+### Agora : fichiers MySpace choisis un par un (PR #216)
+- Sélection de fichiers (`choisir_fichiers_a_ouvrir`) ; `charger_fichiers` remplace par
+  genre et constructeur au lieu de tout vider, en une transaction ; confirmation avant
+  chargement, méta `contenu`.
+
+### Références d'appareils gardées telles qu'importées (PR #217)
+- Plus de retrait de la marque collée à l'import (« AVEA AC56E » reste tel quel) : il
+  dépendait de la marque connue à la lecture et créait des doublons entre PDF et Agora
+  (430 sur la 900353).
+- Comparaison sans la marque collée, sans réécriture (`cles_sans_marque`,
+  `ImportManager._retrouver_sans_marque`, deux chemins) : à marque égale et candidat
+  unique, la ligne retrouve l'appareil déjà en base.
+
+### EveryParts par l'API ; pièces Agora en échec (PR #218, branche ukoo)
+- File d'attente des compatibilités des fiches créées en production, envoi groupé ;
+  référentiel des modèles lu dans l'API ; fiches reprises envoyées par l'API.
+- `_exporter_compatibilites` renvoie `(issue, note)`, issue `COMPATIBILITES_EN_FILE`
+  quand tout part par l'API.
+- Agora : pièce en échec 500 non réinterrogée pendant 30 jours.
+- Bouton « EveryParts » (logo) dans la barre d'outils, à côté d'Agora, même action que
+  Site → Compatibilités EveryParts (API)….
+
 ## [3.114.0] - 2026-12-11 (PR #208, #209, #210)
 
 Revue UX de la fenêtre principale : réglages retenus, raccourcis complétés, ligne
