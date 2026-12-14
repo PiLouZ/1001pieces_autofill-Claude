@@ -36,7 +36,7 @@ class ToolbarService:
     def setup_toolbar(self):
         """Barre de menus (en haut de l'écran sur macOS) et barre d'outils allégée (M3).
 
-        Barre d'outils : Annuler, Rétablir | Importer, Agora | Pièces, Guide,
+        Barre d'outils : Annuler, Rétablir | Importer, Agora, EveryParts | Pièces, Guide,
         puis tout à droite « Compléter » et « Nettoyer les doublons », visibles seulement
         quand ils ont quelque chose à faire. Tout le reste est dans les menus Fichier,
         Édition, Affichage, Données, Site, Outils et Aide (_setup_menubar)."""
@@ -81,6 +81,16 @@ class ToolbarService:
         self.agora_action.setToolTip("Importer depuis Agora : appareils compatibles et prix d'une pièce, "
                                      "puis la fenêtre d'import, comme un PDF (Cmd+Maj+A)")
         self.agora_action.triggered.connect(getattr(mw, '_open_agora_dialog', lambda: None))
+        # Compatibilités EveryParts par l'API (menu Site) : bouton à côté d'Agora, même forme
+        chemin_everyparts = logo_path('everyparts')
+        self.everyparts_action = QAction(
+            QIcon(chemin_everyparts) if chemin_everyparts else qta.icon('fa5s.link', color='#555555'),
+            "Compatibilités EveryParts (API)…", mw)
+        self.everyparts_action.setIconText("EveryParts")
+        self.everyparts_action.setToolTip("File d'attente des compatibilités des fiches créées en production : "
+                                          "envoi groupé à EveryParts par l'API, référentiel des modèles, "
+                                          "quota du mois")
+        self.everyparts_action.triggered.connect(lambda *_: getattr(mw, '_open_everyparts', lambda: None)())
 
         self.pieces_action = QAction(qta.icon('fa5s.puzzle-piece', color='#555555'), "Pièces", mw)
         self.pieces_action.setToolTip("Gérer les pièces détachées (Cmd+Maj+P)")
@@ -116,6 +126,7 @@ class ToolbarService:
         self._add_toolbar_separator(toolbar)
         toolbar.addAction(self.import_action)
         toolbar.addAction(self.agora_action)
+        toolbar.addAction(self.everyparts_action)
         self._add_toolbar_separator(toolbar)
         toolbar.addAction(self.pieces_action)
         toolbar.addAction(self.guide_action)
@@ -247,10 +258,7 @@ class ToolbarService:
                           "Compatibilités des produits repris du site, au format EveryParts "
                           "(référence produit du site en 1re colonne)",
                           '_open_export_fiches_reprises'),
-             self._action("Compatibilités EveryParts (API)…",
-                          "File d'attente des compatibilités des fiches créées en production : "
-                          "envoi groupé à EveryParts par l'API, référentiel des modèles, quota du mois",
-                          '_open_everyparts')),
+             self.everyparts_action),
         ))
         collage = QAction("Configuration du collage", self.main_window)
         collage.setToolTip("Configurer le nettoyage automatique des extensions collées")

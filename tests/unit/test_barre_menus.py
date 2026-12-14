@@ -29,7 +29,7 @@ _METHODES = ('_undo', '_redo', '_import_file', '_clean_data', '_open_agora_dialo
              '_open_restore_backup_dialog', '_export_application', '_open_pieces_manager',
              '_show_local_guide', '_refresh_application', '_configure_columns',
              '_exporter_csv_raccourci', '_nouvelle_piece_sans_appareil', '_aller_aux_filtres',
-             '_show_column_values_list')
+             '_show_column_values_list', '_open_everyparts')
 
 
 @pytest.fixture
@@ -106,6 +106,22 @@ def test_importer_et_agora_cote_a_cote(barre):
     assert service.agora_action.shortcut().toString() == "Ctrl+Shift+A"
     assert service.import_action.iconText() == "Importer" and service.agora_action.iconText() == "Agora"
     assert not service.agora_action.icon().isNull()
+
+
+def test_everyparts_a_cote_d_agora_meme_action_que_le_menu(barre):
+    """Bouton EveryParts juste après Agora, même forme (logo + texte court), et
+    même action que l'entrée du menu Site."""
+    fen, service, toolbar = barre
+    actions = toolbar.actions()
+    assert actions[actions.index(service.agora_action) + 1] is service.everyparts_action
+    assert service.everyparts_action.iconText() == "EveryParts"
+    assert not service.everyparts_action.icon().isNull()
+    bouton = toolbar.widgetForAction(service.everyparts_action)
+    assert bouton.toolButtonStyle() == toolbar.widgetForAction(service.agora_action).toolButtonStyle()
+    site = next(a.menu() for a in fen.menuBar().actions() if a.text() == "Site")
+    assert service.everyparts_action in site.actions()
+    service.everyparts_action.trigger()
+    assert fen.appels[-1] == '_open_everyparts'
 
 
 def test_boutons_de_droite_visibles_seulement_si_utiles(barre):
