@@ -9,8 +9,9 @@ Ménage des marques (2026-11-24).
   ancien, jamais deux types différents) ;
 - service : simulation, écriture (historique, pièces transférées, comptage),
   second passage sans effet, retour arrière hors fusions, garde « valeur changée » ;
-- import : les deux chemins retirent la marque collée et retrouvent l'appareil
-  propre (pas de doublon) ; aperçu et historique l'annoncent ;
+- import : les deux chemins gardent les références telles qu'importées (plus
+  de retrait de la marque collée, 2026-12-14 : PDF et Agora d'une même pièce
+  divergeaient) ; seule la casse de la marque est alignée ;
 - liste versionnée lisible et cohérente.
 """
 
@@ -237,7 +238,7 @@ def _config():
 
 
 @pytest.mark.parametrize('chemin_import', ['standard', 'batch'])
-def test_import_retire_la_marque_et_retrouve_l_appareil(base, chemin_import):
+def test_import_garde_les_references_telles_quelles(base, chemin_import):
     db, _ = base
     avant = len(_appareils(db))
     manager = ImportManager(db_manager=db, parent_widget=None)
@@ -245,53 +246,33 @@ def test_import_retire_la_marque_et_retrouve_l_appareil(base, chemin_import):
     config, fichier = _config()
     traiter = (manager._process_data_import if chemin_import == 'standard'
                else manager._process_data_import_batch)
-    traiter([['Lave-linge', 'SMEG', 'SMEG 46TLD/DIT', '46TL SMEG'],      # = appareil 1
-             ['Four', 'Smeg', 'SMEG SF6400', 'SF6400 SMEG'],              # nouveau, propre
-             ['Hotte', 'GLEM', 'GLEMGAS GHC63BK', 'GHC63BK GLEMGAS'],     # alias + retrait
-             ['Chauffage', 'Sauter', '591016', 'SAUTER VENISE 2000 W']],  # intact
+    traiter([['Four', 'Smeg', 'SMEG SF6400', 'SF6400 SMEG'],
+             ['Hotte', 'GLEM', 'GLEMGAS GHC63BK', 'GHC63BK GLEMGAS']],
             REFERENCES, config, fichier, set())
     app = {(m, r, c) for m, r, c in _appareils(db).values()}
-    assert ('Smeg', 'SF6400', 'SF6400') in app
-    assert ('Glem Gas', 'GHC63BK', 'GHC63BK') in app
-    assert ('Sauter', '591016', 'SAUTER VENISE 2000 W') in app
-    assert len(_appareils(db)) == avant + 3                    # 46TLD/DIT retrouvé
-    assert 1 in {r[0] for r in db.execute_query(
-        "SELECT pa.appareil_id FROM piece_associations pa JOIN pieces p ON p.id = pa.piece_id "
-        "WHERE p.ref_piece = 'REF_TEST'")}
+    assert ('Smeg', 'SMEG SF6400', 'SF6400 SMEG') in app
+    assert ('Glem Gas', 'GLEMGAS GHC63BK', 'GHC63BK GLEMGAS') in app
+    assert len(_appareils(db)) == avant + 2
     results = {}
     manager._tracer_completions_et_alignements(results)
-    assert dict(results['marques_retirees_des_refs']) == {'Smeg': 4, 'Glem Gas': 2}
+    assert 'marques_retirees_des_refs' not in results
     assert ('GLEM', 'Glem Gas', 1) in results['marques_alignees']
 
 
-def test_lignes_d_historique():
-    from src.ui.main_refactored import MainWindow
-    texte = MainWindow._lignes_alignements({'marques_retirees_des_refs': [('Far', 2), ('Smeg', 12)]},
-                                           retrait="  ")
-    assert texte == ("  ==> Marque retirée des références :\n"
-                     "  - Far (2)\n"
-                     "  - Smeg (12)\n")
-
-
-def test_fenetre_de_confirmation_avec_style_global(qapp):
-    from PyQt5.QtWidgets import QLabel
-    from src.ui.fenetre_import import ImportPreviewDialog
-    from src.ui.style_manager import StyleManager
-    ancien = qapp.styleSheet()
-    qapp.setStyleSheet(StyleManager.get_modern_style())
-    try:
-        resultats = {'new_entries': 5, 'file_details': [{'filename': 'a.pdf'}],
-                     'marques_retirees_des_refs': [('Smeg', 12), ('Far', 2)]}
-        dlg = ImportPreviewDialog(resultats, config=None)
-        dlg.show()
-        qapp.processEvents()
-        textes = [l.text() for l in dlg.findChildren(QLabel)]
-        assert "<b>Orthographe alignée sur la base</b>" in textes
-        assert "Marque retirée des références :" in textes
-        assert "    Smeg (12), Far (2)" in textes
-        dlg.close()
-    finally:
-        qapp.setStyleSheet(ancien)
+def test_meme_appareil_deux_sources_un_seul_appareil(base):
+    """Cas 900353 : la même ligne lue une fois sans marque (PDF, marque
+    complétée ensuite) puis avec marque (Agora) retombe sur le même appareil."""
+    db, _ = base
+    manager = ImportManager(db_manager=db, parent_widget=None)
+    manager._reinitialiser_etat_session()
+    config, fichier = _config()
+    manager._process_data_import([['', '', 'AVEA AC56E', 'AC56E AVEA']],
+                                 REFERENCES, config, fichier, set())
+    avant = len(_appareils(db))
+    manager._reinitialiser_etat_session()
+    manager._process_data_import([['', 'Avea', 'AVEA AC56E', 'AC56E AVEA']],
+                                 REFERENCES, config, fichier, set())
+    assert len(_appareils(db)) == avant
 
 
 # ── Liste versionnée ────────────────────────────────────────────────────────

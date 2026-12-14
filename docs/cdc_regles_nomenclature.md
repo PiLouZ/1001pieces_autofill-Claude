@@ -462,7 +462,7 @@ Exécution : `scripts/menage_marques.py` (`liste` recalcule la liste sans touche
 
 Rejeu sur copie : 6 944 changements écrits, 720 482 → 720 453 appareils (29 fusions, comptage conforme), 0 association orpheline, 2ᵉ passage sans effet, retour arrière conforme (hors fusions). Restent 7 « SMEG LVFAB… » (reste sans chiffre).
 
-**Import** (`ImportManager._retirer_marque_des_refs`, dans `_normaliser_casse`, donc les deux chemins et les fiches du site) : même règle, avant la clé d'identité, pour que la ligne retrouve l'appareil propre. Annoncé dans la prévisualisation (« Orthographe alignée sur la base » → « Marque retirée des références : Smeg (12)… ») et dans l'historique.
+**Import** : ~~même règle à l'import~~ **retirée le 2026-12-14**. Les références d'appareils sont gardées telles qu'importées. Le retrait dépendait de la marque connue à la lecture de la ligne : un PDF Agora (marque vide, complétée ensuite) gardait « AVEA AC56E », « Importer depuis Agora » (marque fournie) écrivait « AC56E », d'où 430 doublons sur la 900353. Le ménage de la base (`scripts/menage_marques.py`) reste disponible à la demande.
 
 L'autre référence n'est pas touchée : « SMEG ST995 » y sert à la recherche.
 
