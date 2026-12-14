@@ -11,6 +11,7 @@ Correspondances :
     QMessageBox.question(...)        → demander_oui_non(..., sur_oui)
     QFileDialog.getExistingDirectory → choisir_dossier(..., sur_chemin)
     QFileDialog.getOpenFileName      → choisir_fichier_a_ouvrir(..., sur_chemin)
+    QFileDialog.getOpenFileNames     → choisir_fichiers_a_ouvrir(..., sur_chemins)
     QFileDialog.getSaveFileName      → choisir_fichier_a_enregistrer(..., sur_chemin)
     QInputDialog.getText / getMultiLineText → saisir_texte(..., sur_texte)
     QInputDialog.getItem             → choisir_element(..., sur_element)
@@ -21,22 +22,8 @@ Le rappel n'est appelé que si l'utilisateur valide (Oui, un chemin, OK) — jam
 
 from typing import Callable, List, Optional
 
-from PyQt5.QtCore import QSortFilterProxyModel, Qt
-
 from .ouverture_modale import ouvrir_modal
 from .qt_imports import QFileDialog, QInputDialog, QMessageBox
-
-
-class _FichiersGrises(QSortFilterProxyModel):
-    """Sélecteur de dossier : les fichiers restent visibles mais grisés et non
-    sélectionnables (un fichier sélectionné rendrait « Choisir » sans effet)."""
-
-    def flags(self, index):
-        drapeaux = super().flags(index)
-        source = self.sourceModel()
-        if index.isValid() and hasattr(source, 'isDir') and not source.isDir(self.mapToSource(index)):
-            drapeaux &= ~(Qt.ItemIsSelectable | Qt.ItemIsEnabled)
-        return drapeaux
 
 
 def demander_oui_non(parent, titre: str, message: str,
@@ -69,8 +56,7 @@ def demander_oui_non(parent, titre: str, message: str,
 
 
 def _selecteur(parent, titre: str, dossier: str, filtre: str, mode, accepter,
-               sur_chemin: Callable[[str], None], natif: bool = True,
-               fichiers_visibles: str = "") -> QFileDialog:
+               sur_chemin: Callable, natif: bool = True) -> QFileDialog:
     dialogue = QFileDialog(parent, titre, dossier or "", filtre or "")
     if not natif:
         # Sélecteur dessiné par Qt : toujours visible dans l'application (le natif
@@ -89,33 +75,28 @@ def _selecteur(parent, titre: str, dossier: str, filtre: str, mode, accepter,
         dialogue.setLabelText(QFileDialog.Accept,
                               "Enregistrer" if accepter == QFileDialog.AcceptSave
                               else "Choisir" if mode == QFileDialog.Directory else "Ouvrir")
+        if mode == QFileDialog.ExistingFiles:
+            dialogue.setLabelText(QFileDialog.FileName, "Fichiers :")
         dialogue.setLabelText(QFileDialog.Reject, "Annuler")
     if mode == QFileDialog.Directory:
-        if fichiers_visibles and not natif:
-            # Fichiers du filtre montrés (non sélectionnables) pour reconnaître le bon dossier
-            dialogue.setProxyModel(_FichiersGrises(dialogue))
-            dialogue.setNameFilter(fichiers_visibles)
-        else:
-            dialogue.setOption(QFileDialog.ShowDirsOnly, True)
+        dialogue.setOption(QFileDialog.ShowDirsOnly, True)
 
     def _sur_accepte():
-        fichiers = dialogue.selectedFiles()
-        if fichiers and fichiers[0]:
-            sur_chemin(fichiers[0])
+        fichiers = [f for f in dialogue.selectedFiles() if f]
+        if fichiers:
+            # Plusieurs fichiers : la liste entière ; sinon le premier chemin
+            sur_chemin(fichiers if mode == QFileDialog.ExistingFiles else fichiers[0])
 
     ouvrir_modal(dialogue, sur_accepte=_sur_accepte)
     return dialogue
 
 
 def choisir_dossier(parent, titre: str, dossier: str,
-                    sur_chemin: Callable[[str], None], natif: bool = True,
-                    fichiers_visibles: str = "") -> QFileDialog:
+                    sur_chemin: Callable[[str], None], natif: bool = True) -> QFileDialog:
     """Équivalent de `QFileDialog.getExistingDirectory(parent, titre, dossier)`.
-    natif=False : sélecteur dessiné par Qt (cf. _selecteur).
-    fichiers_visibles (natif=False seulement) : filtre Qt, p. ex. « Fichiers (Parts_*) »,
-    des fichiers montrés dans les dossiers ; sinon seuls les dossiers apparaissent."""
+    natif=False : sélecteur dessiné par Qt (cf. _selecteur)."""
     return _selecteur(parent, titre, dossier, "", QFileDialog.Directory,
-                      QFileDialog.AcceptOpen, sur_chemin, natif, fichiers_visibles)
+                      QFileDialog.AcceptOpen, sur_chemin, natif)
 
 
 def choisir_fichier_a_ouvrir(parent, titre: str, dossier: str, filtre: str,
@@ -124,6 +105,15 @@ def choisir_fichier_a_ouvrir(parent, titre: str, dossier: str, filtre: str,
     natif=False : sélecteur dessiné par Qt (cf. _selecteur)."""
     return _selecteur(parent, titre, dossier, filtre, QFileDialog.ExistingFile,
                       QFileDialog.AcceptOpen, sur_chemin, natif)
+
+
+def choisir_fichiers_a_ouvrir(parent, titre: str, dossier: str, filtre: str,
+                              sur_chemins: Callable[[List[str]], None],
+                              natif: bool = True) -> QFileDialog:
+    """Équivalent de `QFileDialog.getOpenFileNames(parent, titre, dossier, filtre)` :
+    un ou plusieurs fichiers (Cmd+A, Maj ou Cmd+clic). natif=False : cf. _selecteur."""
+    return _selecteur(parent, titre, dossier, filtre, QFileDialog.ExistingFiles,
+                      QFileDialog.AcceptOpen, sur_chemins, natif)
 
 
 def choisir_fichier_a_enregistrer(parent, titre: str, chemin: str, filtre: str,

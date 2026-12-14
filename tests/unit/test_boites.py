@@ -115,35 +115,32 @@ def test_dossier_natif_ou_dessine_par_qt(parent, natif):
     d.reject()
 
 
-def test_dossier_fichiers_visibles_grises(parent):
-    """Fichiers du filtre montrés dans le sélecteur de dossier, mais non sélectionnables :
-    « Choisir » rend toujours un dossier."""
-    from PyQt5.QtCore import Qt
+@pytest.mark.parametrize('natif', [True, False])
+def test_plusieurs_fichiers(parent, natif):
+    """choisir_fichiers_a_ouvrir rend la liste des fichiers choisis."""
     dossier = tempfile.mkdtemp()
-    for nom in ('Parts_10.txt', 'notes.txt'):
-        open(os.path.join(dossier, nom), 'w').close()
-    os.mkdir(os.path.join(dossier, 'sous'))
+    chemins = [os.path.join(dossier, n) for n in ('Parts_1.txt', 'Products_1.txt')]
+    for chemin in chemins:
+        open(chemin, 'w').close()
     recus = []
-    d = boites.choisir_dossier(parent, "T", dossier, recus.append, natif=False,
-                               fichiers_visibles="MySpace (Parts_*)")
-    assert not d.testOption(d.ShowDirsOnly)
-    modele = d.proxyModel()
-    assert isinstance(modele, boites._FichiersGrises)
-    source = modele.sourceModel()
-    racine = modele.mapFromSource(source.index(dossier))
-    fichier = modele.mapFromSource(source.index(os.path.join(dossier, 'Parts_10.txt')))
-    sous = modele.mapFromSource(source.index(os.path.join(dossier, 'sous')))
-    assert fichier.isValid() and not fichier.flags() & Qt.ItemIsSelectable
-    assert sous.flags() & Qt.ItemIsSelectable and racine.isValid()
+    d = boites.choisir_fichiers_a_ouvrir(parent, "T", dossier, "Tous (*)", recus.append,
+                                         natif=natif)
+    assert d.fileMode() == d.ExistingFiles and d.isModal()
+    if not natif:
+        from PyQt5.QtWidgets import QFileDialog
+        assert d.labelText(QFileDialog.Accept) == "Ouvrir"
+        assert d.labelText(QFileDialog.FileName) == "Fichiers :"
+    d.selectFile('"Parts_1.txt" "Products_1.txt"')
     d.accept()
-    assert recus and os.path.realpath(recus[0]) == os.path.realpath(dossier)
+    assert len(recus) == 1
+    assert sorted(os.path.realpath(c) for c in recus[0]) == sorted(os.path.realpath(c) for c in chemins)
 
 
-def test_dossier_fichiers_visibles_ignore_en_natif(parent):
-    d = boites.choisir_dossier(parent, "T", tempfile.mkdtemp(), lambda _c: None,
-                               fichiers_visibles="MySpace (Parts_*)")
-    assert d.testOption(d.ShowDirsOnly)
+def test_plusieurs_fichiers_annule(parent):
+    recus = []
+    d = boites.choisir_fichiers_a_ouvrir(parent, "T", "", "Tous (*)", recus.append)
     d.reject()
+    assert recus == []
 
 
 def test_selecteur_dessine_par_qt_en_francais(parent):

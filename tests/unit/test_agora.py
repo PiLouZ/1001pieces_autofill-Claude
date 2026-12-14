@@ -12,8 +12,8 @@ from src.utils.agora.conversion import (ENTETES, code_emg_propose, libelle_piece
                                         marque_dans_designation, prix_emg,
                                         type_depuis_designation)
 from src.utils.agora.myspace import (COMMANDABLE, FIN_DE_VIE, FamillesMySpace, charger_dossier,
-                                     contenu_charge, etat_piece, fichiers_myspace,
-                                     resume_chargement)
+                                     charger_fichiers, contenu_charge, etat_piece,
+                                     fichiers_myspace, fichiers_reconnus, resume_chargement)
 from src.utils.agora.stockage import BaseAgora, cle_ref
 
 
@@ -100,6 +100,24 @@ def test_chargement_garde_les_autres_constructeurs(tmp_path, base, myspace):
         base, fichiers_myspace(str(nouveau)))
     charger_dossier(base, str(nouveau))
     assert _compte(base, 'myspace_pieces') == {2: 8, 10: 1, 17: 1}
+
+
+def test_fichiers_choisis_un_par_un(tmp_path, base, myspace):
+    """Sélection de fichiers : seuls ceux choisis sont chargés, même si le dossier en
+    contient d'autres ; les noms inconnus sont ignorés."""
+    d = tmp_path / 'choix'
+    d.mkdir()
+    (d / 'Parts_10.txt').write_bytes(_piece('99000001', '', 'FILTRE', 1, 'Disponible').encode('latin-1'))
+    (d / 'Parts_17.txt').write_bytes(b'')                    # dans le dossier, non choisi
+    (d / 'Parts_10.zip').write_bytes(b'')
+    choisis = [str(d / 'Parts_10.zip'), str(d / 'Parts_10.txt'), str(d / 'notes.txt')]
+    fichiers = fichiers_reconnus(choisis)
+    assert fichiers == [('Parts', 10, str(d / 'Parts_10.txt'))]        # .txt prioritaire
+    assert charger_fichiers(base, fichiers) == {'Parts_10.txt': 1}
+    assert _compte(base, 'myspace_pieces') == {2: 8, 10: 1, 17: 2}     # Beko intact
+    assert base.meta('dossier') == str(d)
+    with pytest.raises(ValueError):
+        charger_fichiers(base, [])
 
 
 def test_chargement_annule_si_fichier_illisible(tmp_path, base, myspace):

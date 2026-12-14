@@ -90,19 +90,25 @@ def ref_affichee(ref: str) -> str:
 
 # --- Chargement -----------------------------------------------------------------------
 
-def fichiers_myspace(dossier: str) -> List[Tuple[str, int, str]]:
-    """(genre « Parts » / « Products », constructeur, chemin) des fichiers reconnus.
-    Un `.txt` extrait l'emporte sur le `.zip` du même nom."""
+def fichiers_reconnus(chemins: List[str]) -> List[Tuple[str, int, str]]:
+    """(genre « Parts » / « Products », constructeur, chemin) des fichiers MySpace parmi
+    ces chemins, triés ; les autres noms sont ignorés. Un `.txt` extrait l'emporte sur le
+    `.zip` du même nom."""
     trouves: Dict[Tuple[str, int], str] = {}
-    for racine, _dirs, noms in os.walk(dossier):
-        for nom in sorted(noms):
-            m = _FICHIER.match(nom)
-            if not m:
-                continue
-            cle = (m.group(1).capitalize(), int(m.group(2)))
-            if cle not in trouves or nom.lower().endswith('.txt'):
-                trouves[cle] = os.path.join(racine, nom)
+    for chemin in sorted(chemins):
+        m = _FICHIER.match(os.path.basename(chemin))
+        if not m:
+            continue
+        cle = (m.group(1).capitalize(), int(m.group(2)))
+        if cle not in trouves or chemin.lower().endswith('.txt'):
+            trouves[cle] = chemin
     return [(g, n, chemin) for (g, n), chemin in sorted(trouves.items())]
+
+
+def fichiers_myspace(dossier: str) -> List[Tuple[str, int, str]]:
+    """Fichiers MySpace reconnus dans un dossier et ses sous-dossiers."""
+    return fichiers_reconnus([os.path.join(racine, nom)
+                              for racine, _dirs, noms in os.walk(dossier) for nom in noms])
 
 
 def _lignes(chemin: str) -> Iterator[str]:
@@ -185,7 +191,7 @@ def resume_chargement(base: BaseAgora, fichiers: List[Tuple[str, int, str]]) -> 
     a_charger: Dict[int, List[str]] = {}
     for genre, constructeur, _chemin in fichiers:
         a_charger.setdefault(constructeur, []).append(genre)
-    lignes = ["Fichiers trouvés dans ce dossier :"]
+    lignes = ["Fichiers à charger :"]
     for constructeur, genres in sorted(a_charger.items()):
         quoi = _liste([_LIBELLE_GENRE[g] for g in GENRES if g in genres])
         deja = [g for g in genres if contenu[g].get(constructeur)]
@@ -207,12 +213,21 @@ def resume_chargement(base: BaseAgora, fichiers: List[Tuple[str, int, str]]) -> 
 
 def charger_dossier(base: BaseAgora, dossier: str,
                     progression: Optional[Callable[[str], None]] = None) -> Dict[str, int]:
-    """Charge les fichiers MySpace d'un dossier dans `agora.db`, en une transaction :
-    chaque fichier remplace les lignes de son genre et de son constructeur, les autres
-    restent. Retourne le nombre de lignes par fichier."""
+    """Charge les fichiers MySpace d'un dossier (cf. charger_fichiers)."""
     fichiers = fichiers_myspace(dossier)
     if not fichiers:
         raise ValueError("aucun fichier MySpace (Parts_N / Products_N, .zip ou .txt) dans ce dossier")
+    return charger_fichiers(base, fichiers, progression)
+
+
+def charger_fichiers(base: BaseAgora, fichiers: List[Tuple[str, int, str]],
+                     progression: Optional[Callable[[str], None]] = None) -> Dict[str, int]:
+    """Charge des fichiers MySpace (cf. fichiers_reconnus) dans `agora.db`, en une
+    transaction : chaque fichier remplace les lignes de son genre et de son
+    constructeur, les autres restent. Retourne le nombre de lignes par fichier."""
+    if not fichiers:
+        raise ValueError("aucun fichier MySpace (Parts_N / Products_N, .zip ou .txt)")
+    dossier = os.path.dirname(fichiers[0][2])
     contenu = contenu_charge(base)
     comptes: Dict[str, int] = {}
     with base.connexion() as c:
