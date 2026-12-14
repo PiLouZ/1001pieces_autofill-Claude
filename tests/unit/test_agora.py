@@ -12,7 +12,8 @@ from src.utils.agora.conversion import (ENTETES, code_emg_propose, libelle_piece
                                         marque_dans_designation, prix_emg,
                                         type_depuis_designation)
 from src.utils.agora.myspace import (COMMANDABLE, FIN_DE_VIE, FamillesMySpace, charger_dossier,
-                                     etat_piece, fichiers_myspace)
+                                     contenu_charge, etat_piece, fichiers_myspace,
+                                     resume_chargement)
 from src.utils.agora.stockage import BaseAgora, cle_ref
 
 
@@ -68,6 +69,62 @@ def test_fichiers_txt_prioritaire(tmp_path):
     (tmp_path / 'List_Reseller.txt').write_text('')
     assert [(g, n, p.rsplit('/', 1)[-1]) for g, n, p in fichiers_myspace(str(tmp_path))] == [
         ('Parts', 3, 'Parts_3.txt')]
+
+
+def _compte(base, table):
+    with base.connexion() as c:
+        return dict(c.execute(f"SELECT constructeur, COUNT(*) FROM {table} GROUP BY 1"))
+
+
+def test_chargement_garde_les_autres_constructeurs(tmp_path, base, myspace):
+    """Un dossier ne remplace que ses propres fichiers : Whirlpool (2) et Beko (17)
+    restent quand on charge « Autres marques » (10) seul."""
+    nouveau = tmp_path / 'nouveau'
+    nouveau.mkdir()
+    (nouveau / 'Parts_10.txt').write_bytes(
+        _piece('99000001', '', 'FILTRE', 1, 'Disponible').encode('latin-1'))
+    resume = resume_chargement(base, fichiers_myspace(str(nouveau)))
+    assert "Autres marques (n° 10) : pièces, nouveau" in resume
+    assert "Conservés tels quels : Whirlpool (pièces et produits) et Beko (pièces)." in resume
+    assert charger_dossier(base, str(nouveau)) == {'Parts_10.txt': 1}
+    assert _compte(base, 'myspace_pieces') == {2: 8, 10: 1, 17: 2}
+    assert _compte(base, 'myspace_produits') == {2: 3}
+    assert contenu_charge(base) == {'Parts': {2: 8, 10: 1, 17: 2}, 'Products': {2: 3}}
+    assert myspace.famille('481010000001').courante.ref == '481010000003'
+    assert myspace.famille('99000001').trouvee
+    # Recharger Beko seul remplace ses lignes, sans doublon
+    (nouveau / 'Parts_10.txt').unlink()
+    (nouveau / 'Parts_17.txt').write_bytes(
+        _piece('C00866459', '', 'RELAIS', 1, 'disponible').encode('latin-1'))
+    assert "Beko (n° 17) : pièces, remplace le chargement précédent" in resume_chargement(
+        base, fichiers_myspace(str(nouveau)))
+    charger_dossier(base, str(nouveau))
+    assert _compte(base, 'myspace_pieces') == {2: 8, 10: 1, 17: 1}
+
+
+def test_chargement_annule_si_fichier_illisible(tmp_path, base, myspace):
+    """Un fichier illisible en cours de route : rien n'est changé."""
+    nouveau = tmp_path / 'abime'
+    nouveau.mkdir()
+    # Lus dans l'ordre des constructeurs : Whirlpool (2, vide) est effacé, puis
+    # le zip Beko (17) échoue ; la transaction annule l'effacement
+    (nouveau / 'Parts_2.txt').write_bytes(b'')
+    (nouveau / 'Parts_17.zip').write_bytes(b'pas un zip')
+    with pytest.raises(zipfile.BadZipFile):
+        charger_dossier(base, str(nouveau))
+    assert _compte(base, 'myspace_pieces') == {2: 8, 17: 2}
+    assert contenu_charge(base)['Parts'] == {2: 8, 17: 2}
+    with base.connexion() as c:                                 # index retirés puis remis
+        index = {r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type = 'index'")}
+    assert {'idx_ms_pieces_ref', 'idx_ms_produits_com'} <= index
+
+
+def test_contenu_d_un_ancien_chargement(base, myspace):
+    """Base chargée avant la méta `contenu` : comptée une fois, puis mémorisée."""
+    with base.connexion() as c:
+        c.execute("DELETE FROM myspace_meta WHERE cle = 'contenu'")
+    assert contenu_charge(base) == {'Parts': {2: 8, 17: 2}, 'Products': {2: 3}}
+    assert base.meta('contenu')
 
 
 def test_etat_piece():

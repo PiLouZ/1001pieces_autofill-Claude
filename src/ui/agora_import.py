@@ -33,8 +33,10 @@ from src.utils.agora.client import (APPAREILS, INFO, ClientAgora, ErreurAgora,
                                     lire_cle)
 from src.utils.agora.conversion import (cle_marque, code_emg_propose, libelle_piece,
                                         lignes_appareils, prix_emg)
-from src.utils.agora.myspace import (COMMANDABLE, CONSTRUCTEURS, SANS_FICHIER, FamilleAgora,
-                                     FamillesMySpace, charger_dossier, myspace_charge)
+from src.utils.agora.myspace import (COMMANDABLE, CONSTRUCTEURS, GENRES, SANS_FICHIER,
+                                     FamilleAgora, FamillesMySpace, charger_dossier,
+                                     contenu_charge, fichiers_myspace, myspace_charge,
+                                     nom_constructeur, resume_chargement)
 from src.utils.agora.stockage import BaseAgora, cle_ref
 from .style_manager import StyleManager
 
@@ -226,9 +228,13 @@ class SaisieAgora(QDialog):
         charge = myspace_charge(self.base)
         if charge:
             date = (self.base.meta('charge_le') or '')[:10]
-            self.bandeau_myspace.setText(f"Fichiers MySpace chargés le {date}.")
+            contenu = contenu_charge(self.base)
+            noms = [nom_constructeur(n) for n in sorted({n for g in GENRES for n in contenu[g]})]
+            self.bandeau_myspace.setText(
+                f"Fichiers MySpace chargés (dernier chargement le {date})"
+                + (f" : {', '.join(noms)}." if noms else "."))
             self.bandeau_myspace.setStyleSheet(StyleManager.TEXTE_SECONDAIRE)
-            self.bouton_myspace.setText("Recharger…")
+            self.bouton_myspace.setText("Ajouter ou mettre à jour…")
         else:
             self.bandeau_myspace.setText(
                 "Fichiers MySpace non chargés : sans eux, ni famille de références ni marque "
@@ -252,8 +258,31 @@ class SaisieAgora(QDialog):
         dossier = os.path.dirname(self.base.meta('dossier') or '') or os.path.expanduser('~')
         # Sélecteur dessiné par Qt (natif=False) : le natif macOS, ouvert depuis une
         # fenêtre non modale, peut rester invisible et bloquer tous les clics (cf. boites)
+        # Fichiers MySpace montrés (grisés) : on voit ce que contient chaque dossier
         choisir_dossier(self, "Dossier des fichiers MySpace (Parts_N, Products_N)", dossier,
-                        self.charger_myspace, natif=False)
+                        self.confirmer_myspace, natif=False,
+                        fichiers_visibles="Fichiers MySpace (Parts_* Products_*)")
+
+    def confirmer_myspace(self, dossier: str):
+        """Dit ce que le dossier choisi remplace, ajoute et laisse en place, puis
+        charge sur « Oui »."""
+        if not dossier or self._thread is not None:
+            return
+        from src.utils.boites import demander_oui_non
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            fichiers = fichiers_myspace(dossier)
+            resume = resume_chargement(self.base, fichiers) if fichiers else ''
+        finally:
+            QApplication.restoreOverrideCursor()
+        if not fichiers:
+            self.bandeau_myspace.setText(
+                f"Aucun fichier MySpace (Parts_N / Products_N, .zip ou .txt) dans "
+                f"« {os.path.basename(dossier) or dossier} » ni ses sous-dossiers.")
+            self.bandeau_myspace.setStyleSheet(StyleManager.BANDEAU_AVERTISSEMENT)
+            return
+        demander_oui_non(self, "Charger les fichiers MySpace", resume + "\n\nCharger ?",
+                         lambda: self.charger_myspace(dossier), defaut=None)
 
     def charger_myspace(self, dossier: str):
         if not dossier or self._thread is not None:

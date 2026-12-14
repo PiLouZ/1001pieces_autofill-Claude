@@ -115,6 +115,37 @@ def test_dossier_natif_ou_dessine_par_qt(parent, natif):
     d.reject()
 
 
+def test_dossier_fichiers_visibles_grises(parent):
+    """Fichiers du filtre montrés dans le sélecteur de dossier, mais non sélectionnables :
+    « Choisir » rend toujours un dossier."""
+    from PyQt5.QtCore import Qt
+    dossier = tempfile.mkdtemp()
+    for nom in ('Parts_10.txt', 'notes.txt'):
+        open(os.path.join(dossier, nom), 'w').close()
+    os.mkdir(os.path.join(dossier, 'sous'))
+    recus = []
+    d = boites.choisir_dossier(parent, "T", dossier, recus.append, natif=False,
+                               fichiers_visibles="MySpace (Parts_*)")
+    assert not d.testOption(d.ShowDirsOnly)
+    modele = d.proxyModel()
+    assert isinstance(modele, boites._FichiersGrises)
+    source = modele.sourceModel()
+    racine = modele.mapFromSource(source.index(dossier))
+    fichier = modele.mapFromSource(source.index(os.path.join(dossier, 'Parts_10.txt')))
+    sous = modele.mapFromSource(source.index(os.path.join(dossier, 'sous')))
+    assert fichier.isValid() and not fichier.flags() & Qt.ItemIsSelectable
+    assert sous.flags() & Qt.ItemIsSelectable and racine.isValid()
+    d.accept()
+    assert recus and os.path.realpath(recus[0]) == os.path.realpath(dossier)
+
+
+def test_dossier_fichiers_visibles_ignore_en_natif(parent):
+    d = boites.choisir_dossier(parent, "T", tempfile.mkdtemp(), lambda _c: None,
+                               fichiers_visibles="MySpace (Parts_*)")
+    assert d.testOption(d.ShowDirsOnly)
+    d.reject()
+
+
 def test_selecteur_dessine_par_qt_en_francais(parent):
     from PyQt5.QtWidgets import QFileDialog
     d = boites.choisir_dossier(parent, "T", tempfile.mkdtemp(), lambda _c: None, natif=False)
