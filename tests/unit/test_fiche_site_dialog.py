@@ -573,3 +573,13 @@ def test_ouverture_avec_le_style_global(qapp, monkeypatch):
         d.close()
     finally:
         qapp.setStyleSheet(ancien)
+
+
+def test_nom_historique_sans_la_reference_du_titre():
+    """La carte d'historique titre déjà sur le code : le nom ne le répète pas."""
+    from src.ui.agora_fiche import FicheSiteDialog
+    nom = FicheSiteDialog._nom_historique
+    assert nom(FicheSite(code='93X5373', nom='Verin rayflex 400N - 93X5373', libelle='L',
+                         reference='R', prix_ttc=1.0)) == 'Verin rayflex 400N'
+    assert nom(FicheSite(code='X1', nom='Relais - Y2', libelle='L', reference='R', prix_ttc=1.0)) == 'Relais - Y2'
+    assert nom(FicheSite(code='', nom='Relais', libelle='L', reference='R', prix_ttc=1.0)) == 'Relais'

@@ -35,6 +35,8 @@ from .combo_recherche import ComboFiltreColonne
 from .fiche_site_widgets import LONGUEURS_META, JaugeLongueur, TexteMeta
 from .style_manager import StyleManager
 from src.utils.pluriel import accorder
+from .user_interaction_service import (ETIQUETTE_EVERYPARTS, ETIQUETTE_MIS_A_JOUR,
+                                       ligne_etiquetee)
 
 
 def _prix(texte: str) -> Optional[float]:
@@ -1023,7 +1025,8 @@ class FicheSiteDialog(QDialog):
         self.dialogue_envoi = MiseAJourFicheDialog(
             self, self.site, ident, f, r.id_categorie(f.categorie),
             apres=lambda resume: self._apres_ecriture(
-                f, ident, f"{f.code} mise à jour{self._suffixe_env()} · produit n° {ident}\n{f.nom}\n{resume}"))
+                f, ident, f"{f.code} mise à jour{self._suffixe_env()} · produit n° {ident}\n"
+                          f"{self._nom_historique(f)}\n{ligne_etiquetee(ETIQUETTE_MIS_A_JOUR, resume)}"))
         self.dialogue_envoi.show()
 
     def creer(self):
@@ -1102,9 +1105,17 @@ class FicheSiteDialog(QDialog):
                        + (f", sans cover : {erreur_cover}." if erreur_cover else " avec la cover par défaut."))
         # Sans cover : pas bloquant, signalé dans l'historique (à ajouter dans le back-office)
         self._apres_ecriture(f, id_produit,
-                             f"{f.code} créée{self._suffixe_env()} · produit n° {id_produit}\n{f.nom}"
+                             f"{f.code} créée{self._suffixe_env()} · produit n° {id_produit}\n{self._nom_historique(f)}"
                              + (f"\n[!] Sans cover ({erreur_cover}) : à ajouter dans le back-office"
                                 if erreur_cover else ""))
+
+    @staticmethod
+    def _nom_historique(f: FicheSite) -> str:
+        """Nom de la fiche pour l'historique, sans la référence finale « - CODE » que le
+        titre de la carte donne déjà."""
+        nom = f.nom or ''
+        suffixe = f" - {f.code}" if f.code else ''
+        return nom[:-len(suffixe)].rstrip() if suffixe and nom.endswith(suffixe) else nom
 
     def _suffixe_env(self) -> str:
         """« en dev » dans l'historique quand le site visé n'est pas la production."""
@@ -1183,9 +1194,12 @@ class FicheSiteDialog(QDialog):
                 if lignes:
                     from src.utils.everyparts.envoi import mettre_en_file
                     rapprochement, ajoutees = mettre_en_file(base, lignes, id_produit, f.code)
-                    note = (f"EveryParts : {rapprochement.resume()} ; "
-                            f"{accorder(ajoutees, 'nouvelle')} dans la file d'attente")
-                    app_logger.info(f"[Site] {f.code} (produit n° {id_produit}) : {note}")
+                    app_logger.info(f"[Site] {f.code} (produit n° {id_produit}) : EveryParts : "
+                                    f"{rapprochement.resume()} ; "
+                                    f"{accorder(ajoutees, 'nouvelle')} dans la file d'attente")
+                    # Carte d'historique : une ligne par information, étiquette « EveryParts »
+                    note = '\n'.join(ligne_etiquetee(ETIQUETTE_EVERYPARTS, ligne)
+                                      for ligne in rapprochement.lignes_historique(ajoutees))
                     if not rapprochement.restantes:
                         return self.COMPATIBILITES_EN_FILE, note
                     genere = export.exporter_csv_lignes(rapprochement.restantes, f.code, id_produit)

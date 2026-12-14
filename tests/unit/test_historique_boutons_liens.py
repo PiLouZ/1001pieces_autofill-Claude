@@ -93,3 +93,49 @@ def test_entree_ordinaire_sans_rouge():
     from src.ui.user_interaction_service import _COULEUR_ERREUR
     html = _html("Export CSV: fichier.csv (3 lignes)")
     assert _COULEUR_ERREUR not in html.split('</style>')[-1]
+
+
+# --- Carte PrestaShop en deux colonnes (demande du 2026-12-14) ---------------------------
+def _carte_maj():
+    from src.ui.user_interaction_service import (ETIQUETTE_EVERYPARTS, ETIQUETTE_MIS_A_JOUR,
+                                                 LIGNE_CSV_EVERYPARTS, ligne_etiquetee)
+    return "\n".join([
+        "93X5373 mise à jour · produit n° 16917",
+        "Verin rayflex 400N pour four",
+        ligne_etiquetee(ETIQUETTE_MIS_A_JOUR, "Nom, Description, Code EAN"),
+        ligne_etiquetee(ETIQUETTE_EVERYPARTS, "0 compatibilité rapprochée · 0 nouvelle en file d'attente"),
+        ligne_etiquetee(ETIQUETTE_EVERYPARTS, "55 lignes pour le CSV : absentes d'EveryParts"),
+        LIGNE_CSV_EVERYPARTS])
+
+
+def test_carte_prestashop_etiquettes_en_colonne():
+    html = _html(_carte_maj(), liens=liens_fiche("https://dev.exemple.fr", 16917, "admin42"),
+                 type_action='prestashop')
+    lignes = html.splitlines()
+    maj = next(l for l in lignes if "Code EAN" in l)
+    assert '<span class="etiquette">Mis à jour</span>' in maj
+    assert "\t" not in html
+    # « EveryParts » une seule fois pour tout le bloc, CSV compris
+    assert html.count('<span class="etiquette">EveryParts</span>') == 1
+    for texte in ("55 lignes", "généré"):
+        ligne = next(l for l in lignes if texte in l)
+        assert '<span class="etiquette"></span>' in ligne
+    # Le CSV garde les couleurs du logo, les boutons restent sous le texte
+    assert f'<b style="color:{StyleManager.COULEUR_EVERYPARTS_CLAIR};">parts</b>' in html
+    assert html.index("généré") < html.index("Back-office</a>")
+    # Le nom reste une ligne simple, sans étiquette
+    nom = next(l for l in lignes if "Verin rayflex" in l)
+    assert 'class="etiquette"' not in nom
+
+
+def test_csv_non_genere_etiquete_et_rouge():
+    from src.ui.user_interaction_service import LIGNE_CSV_NON_GENERE, _COULEUR_ERREUR
+    html = _html("ASO4121244 créée · produit n° 20903\nCondensateur\n" + LIGNE_CSV_NON_GENERE,
+                 type_action='prestashop')
+    ligne = next(l for l in html.splitlines() if "non généré" in l)
+    assert '<span class="etiquette">EveryParts</span>' in ligne and f'color:{_COULEUR_ERREUR};' in ligne
+
+
+def test_etiquettes_reservees_aux_cartes_prestashop():
+    html = _html("Import CSV : 3 appareils créés\nA\tB")
+    assert 'class="etiquette"' not in html
