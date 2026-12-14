@@ -21,6 +21,11 @@ Quota : rien ne le dépasse. Les fiches passent avant le rattrapage, qui laisse 
 
 Un modèle refusé par EveryParts (« No modele found matching modele_id ») annule tout
 le lot : il est retiré du lot et du référentiel, et le lot repart (3 fois au plus).
+
+EveryParts enregistre les compatibilités pendant l'appel (≈ 0,55 s chacune, mesuré le
+14/12/2026) : un lot de plus de 150 à 180 dépasse les 100 s de Cloudflare, placé devant
+le serveur, qui coupe la réponse (HTTP 524) alors que le serveur finit l'enregistrement.
+Un 524 sur l'envoi compte donc comme envoyé, « réponse coupée, à confirmer dans le panel ».
 """
 
 import math
@@ -32,13 +37,24 @@ from typing import Callable, Iterable, List, Optional, Sequence, Tuple
 from .base import ENVOYEE, ERREUR, FICHE, MODELE_INCONNU, REPRISE, BaseEveryParts
 from .client import TAILLE_LOT, ClientEveryParts, ErreurEveryParts, QuotaEveryParts
 from .rapprochement import Rapprochement, rapprocher
+from src.core.logger import app_logger
 from src.utils.pluriel import accorder, forme
 
 ESSAIS_MODELE_INCONNU = 3
 RESERVE = 50                     # appels gardés pour les fiches quand le rattrapage envoie
+SECONDES_PAR_COMPAT = 0.55       # durée d'enregistrement chez EveryParts, pendant l'appel
+ATTENTE_MAX = 125                # au-delà, Cloudflare a coupé la réponse (524)
+CODE_COUPE = 524
+NOTE_COUPEE = ("réponse coupée par Cloudflare après 100 s (524), EveryParts a poursuivi "
+               "l'enregistrement : à confirmer dans le panel")
 _MODELE_INCONNU = re.compile(r'modele_id\D{0,5}(\d+)', re.I)
 
 Progression = Callable[[int, int, str], None]
+
+
+def attente_estimee(nb_compats: int) -> float:
+    """Secondes d'attente prévues pour un lot : l'enregistrement, ou la coupure de Cloudflare."""
+    return min(nb_compats * SECONDES_PAR_COMPAT, ATTENTE_MAX)
 
 
 def debut_du_jour(maintenant: Optional[datetime] = None) -> datetime:
@@ -69,6 +85,7 @@ class ResultatEnvoi:
     synchronises: List[int] = field(default_factory=list)      # synchro forcée réussie
     reportees_quota: int = 0                                   # compatibilités pour le mois prochain
     modeles_inconnus: int = 0
+    coupees: int = 0                                           # envoyées, réponse coupée (524)
     erreurs: List[str] = field(default_factory=list)
     partiels: List[str] = field(default_factory=list)
     appels: int = 0
@@ -91,6 +108,9 @@ class ResultatEnvoi:
         if self.modeles_inconnus:
             morceaux.append(accorder(self.modeles_inconnus, "modèle inconnu d'EveryParts écarté",
                                      "modèles inconnus d'EveryParts écartés"))
+        if self.coupees:
+            morceaux.append(f"réponse coupée après 100 s pour {accorder(self.coupees, 'compatibilité')}, "
+                            f"à confirmer dans le panel EveryParts")
         if self.partiels:
             morceaux.append("envoi partiel : " + ' ; '.join(self.partiels))
         if self.erreurs:
@@ -123,8 +143,10 @@ def a_envoyer(base: BaseEveryParts, forcer: Iterable[int] = (),
 
 def envoyer_file(base: BaseEveryParts, client: ClientEveryParts, quota: int,
                  forcer: Iterable[int] = (), maintenant: Optional[datetime] = None,
-                 progression: Optional[Progression] = None) -> ResultatEnvoi:
-    """Envoie ce qui est envoyable, dans la limite du quota du mois (voir le module)."""
+                 progression: Optional[Progression] = None,
+                 debut_lot: Optional[Callable[[int], None]] = None) -> ResultatEnvoi:
+    """Envoie ce qui est envoyable, dans la limite du quota du mois (voir le module).
+    `debut_lot(taille)` : appelé juste avant chaque envoi d'un lot (attente affichée)."""
     res = ResultatEnvoi()
     forcer = [int(i) for i in forcer]
     appels_avant = base.appels_du_mois(maintenant)
@@ -152,6 +174,7 @@ def envoyer_file(base: BaseEveryParts, client: ClientEveryParts, quota: int,
             except QuotaEveryParts:
                 raise
             except ErreurEveryParts as e:
+                app_logger.warning(f"[EveryParts] synchro forcée du produit n° {id_produit} refusée : {e}")
                 res.erreurs.append(f"produit n° {id_produit} : synchro refusée ({e})")
                 prets.remove(id_produit)
         avancer("Vérification des produits chez EveryParts")
@@ -169,13 +192,24 @@ def envoyer_file(base: BaseEveryParts, client: ClientEveryParts, quota: int,
             avancer(f"Envoi de {accorder(len(lot), 'compatibilité')}")
             essais = 0
             while lot:
+                if debut_lot is not None:
+                    debut_lot(len(lot))
+                erreur = None
                 try:
                     code, detail = client.envoyer_compats(lot)
                 except QuotaEveryParts:
                     raise
                 except ErreurEveryParts as e:
-                    trouve = _MODELE_INCONNU.search(f"{e} {e.details or ''}")
-                    if e.code == 400 and trouve and essais < ESSAIS_MODELE_INCONNU and restant() >= 1:
+                    erreur = e
+                if erreur is not None and erreur.code == CODE_COUPE:
+                    n = len(lot)
+                    app_logger.warning(f"[EveryParts] {erreur} : {accorder(n, 'compatibilité')} "
+                                       f"{forme(n, 'comptée')} comme {forme(n, 'envoyée')}, {NOTE_COUPEE}")
+                    code, detail, erreur = CODE_COUPE, NOTE_COUPEE, None
+                    res.coupees += n
+                if erreur is not None:
+                    trouve = _MODELE_INCONNU.search(f"{erreur} {erreur.details or ''}")
+                    if erreur.code == 400 and trouve and essais < ESSAIS_MODELE_INCONNU and restant() >= 1:
                         inconnu = int(trouve.group(1))
                         ecartees = [x for x in lot if x[1] == inconnu]
                         base.marquer(ecartees, MODELE_INCONNU, f"modèle n° {inconnu} inconnu d'EveryParts",
@@ -186,10 +220,12 @@ def envoyer_file(base: BaseEveryParts, client: ClientEveryParts, quota: int,
                         essais += 1
                         if ecartees:
                             continue
-                    base.marquer(lot, ERREUR, str(e), maintenant)
-                    res.erreurs.append(str(e))
+                    app_logger.warning(f"[EveryParts] lot de {accorder(len(lot), 'compatibilité')} "
+                                       f"en erreur : {erreur} (détails : {erreur.details or 'aucun'})")
+                    base.marquer(lot, ERREUR, str(erreur), maintenant)
+                    res.erreurs.append(str(erreur))
                     break
-                base.marquer(lot, ENVOYEE, detail if code == 207 else '', maintenant)
+                base.marquer(lot, ENVOYEE, detail if code in (207, CODE_COUPE) else '', maintenant)
                 res.envoyees += len(lot)
                 for p in dict.fromkeys(p for p, _ in lot):
                     if p not in res.produits:

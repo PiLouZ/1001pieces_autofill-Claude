@@ -23,9 +23,10 @@ une fenêtre rouverte le retrouve.
 
 import os
 import threading
+import time
 from typing import Callable, List, Optional
 
-from PyQt5.QtCore import QThread, pyqtSignal
+from PyQt5.QtCore import QThread, QTimer, pyqtSignal
 from PyQt5.QtWidgets import (
     QAbstractItemView, QApplication, QDialog, QHBoxLayout, QHeaderView, QLabel, QMenu,
     QProgressBar, QPushButton, QTableWidget, QTableWidgetItem, QToolButton, QVBoxLayout,
@@ -35,7 +36,8 @@ from src.core.logger import app_logger
 from src.utils.boites import choisir_fichier_a_ouvrir
 from src.utils.everyparts.base import REQUETE_EXPORT, BaseEveryParts
 from src.utils.everyparts.client import ConfigAbsente, lire_config, quota_configure
-from src.utils.everyparts.envoi import RESERVE, a_envoyer, appels_estimes, client_compte, envoyer_file
+from src.utils.everyparts.envoi import (RESERVE, a_envoyer, appels_estimes, attente_estimee, client_compte,
+                                        envoyer_file)
 from src.utils.everyparts.referentiel import (QuotaInsuffisant, appels_chargement_complet,
                                               charger_complet, maj_recente, mettre_a_jour)
 from .style_manager import StyleManager
@@ -49,6 +51,7 @@ _CHARGEMENT = {'tache': None, 'dernier': (0, 0, ''), 'arret': None}   # chargeme
 
 class _Tache(QThread):
     progression = pyqtSignal(int, int, str)
+    lot = pyqtSignal(int)                    # un lot part : son attente s'affiche
     termine = pyqtSignal(object, str)
 
     def __init__(self, fonction: Callable):
@@ -57,7 +60,10 @@ class _Tache(QThread):
 
     def run(self):
         try:
-            self.termine.emit(self.fonction(lambda i, n, t: self.progression.emit(i, n, t)), '')
+            def avancer(i, n, t):
+                self.progression.emit(i, n, t)
+            avancer.lot = self.lot.emit          # appelé juste avant l'envoi d'un lot
+            self.termine.emit(self.fonction(avancer), '')
         except QuotaInsuffisant as e:
             self.termine.emit(None, str(e))
         except Exception as e:
@@ -76,6 +82,11 @@ def _nombre(n: int) -> str:
     return f"{n:,}".replace(',', ' ')
 
 
+def _duree(secondes: float) -> str:
+    s = int(secondes)
+    return f"{s} s" if s < 60 else f"{s // 60} min {s % 60:02d} s"
+
+
 def _vivant(widget) -> bool:
     from PyQt5 import sip
     return widget is not None and not sip.isdeleted(widget)
@@ -91,6 +102,10 @@ class EveryPartsDialog(QDialog):
         self.produits: List[dict] = []
         self._occupe = False
         self._confirmer_complet = False
+        self._lot = None                         # (départ de la barre, taille, début, texte)
+        self._minuterie = QTimer(self)
+        self._minuterie.setInterval(500)
+        self._minuterie.timeout.connect(self._tic_lot)
         self.jeton, self.quota = False, quota_configure()
         self.setWindowTitle("Compatibilités EveryParts")
         self.resize(900, 580)
@@ -151,8 +166,7 @@ class EveryPartsDialog(QDialog):
         self.table.itemSelectionChanged.connect(self._activer)
         l.addWidget(self.table, 1)
 
-        self.barre = QProgressBar()
-        self.barre.setStyleSheet(StyleManager.BARRE_PROGRESSION_DISCRETE)
+        self.barre = QProgressBar()             # style global : bleu, bien visible pendant l'envoi
         self.barre.setVisible(False)
         l.addWidget(self.barre)
         self.etat = QLabel()
@@ -395,7 +409,8 @@ class EveryPartsDialog(QDialog):
                     mettre_a_jour(base, client, quota, avancer)
                 except Exception as e:
                     app_logger.warning(f"[EveryParts] mise à jour du référentiel avant l'envoi : {e}")
-            return envoyer_file(base, client, quota, forcer=ids, progression=avancer)
+            return envoyer_file(base, client, quota, forcer=ids, progression=avancer,
+                                debut_lot=getattr(avancer, 'lot', None))
         self._lancer(envoi, self._envoye)
 
     def _envoye(self, res, erreur: str):
@@ -408,12 +423,40 @@ class EveryPartsDialog(QDialog):
         self._historique(f"EveryParts : {resume}" + ''.join(f"\n[!] {e}" for e in res.erreurs[:5]))
         self.charger()
         self._signaler(resume, StyleManager.TEXTE_ERREUR_SOMBRE if (res.erreurs or res.arret)
-                       else StyleManager.TEXTE_SUCCES)
+                       else StyleManager.TEXTE_AVERTISSEMENT if res.coupees else StyleManager.TEXTE_SUCCES)
 
     # --- Tâche de fond ------------------------------------------------------------------------
+    def _debut_lot(self, taille: int):
+        """Un lot part : EveryParts l'enregistre pendant l'appel (jusqu'à 2 minutes). La barre
+        avance d'après la durée prévue, sans dépasser 95 % avant la réponse."""
+        if not _vivant(self) or taille <= 0:
+            return
+        depart = self.barre.value() if self.barre.maximum() > 0 else 0
+        self._lot = (depart, taille, time.monotonic(), f"Envoi de {accorder(taille, 'compatibilité')}")
+        self._tic_lot()
+        self._minuterie.start()
+
+    def _tic_lot(self):
+        if not _vivant(self) or self._lot is None:
+            self._minuterie.stop()
+            return
+        depart, taille, debut, texte = self._lot
+        ecoule = time.monotonic() - debut
+        prevu = attente_estimee(taille)
+        if self.barre.maximum() > 0:
+            fait = min(0.95, ecoule / prevu) if prevu else 0.95
+            self.barre.setValue(min(self.barre.maximum(), depart + int(taille * fait)))
+        self.etat.setText(f"{texte} : {_duree(ecoule)} sur environ {_duree(prevu)}. "
+                          "EveryParts les enregistre une à une pendant l'appel, patience…")
+
+    def _arreter_lot(self):
+        self._lot = None
+        self._minuterie.stop()
+
     def _progresser(self, i, n, texte):
         if not _vivant(self):
             return
+        self._arreter_lot()
         self.barre.setVisible(True)
         if n:
             self.barre.setRange(0, n)
@@ -428,9 +471,11 @@ class EveryPartsDialog(QDialog):
                 return
             if garder:
                 self._occupe = False
+            self._arreter_lot()
             self.barre.setVisible(False)
             suite(resultat, erreur)
         tache.progression.connect(self._progresser)
+        tache.lot.connect(self._debut_lot)
         tache.termine.connect(_fin)
 
     def _lancer(self, fonction: Callable, suite: Callable, garder: bool = True) -> QThread:

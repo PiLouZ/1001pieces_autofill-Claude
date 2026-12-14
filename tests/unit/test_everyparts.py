@@ -364,3 +364,35 @@ def test_rattrapage_garde_la_reserve_du_quota(base, monkeypatch):
     # quand il ne reste plus que la réserve
     assert res.envoyees == 4 and res.reportees_quota == 3 and res.appels == 3
     assert [p['attente'] for p in sorted(base.produits_en_file(), key=lambda p: p['id_product'])] == [0, 3]
+
+
+def test_reponse_coupee_524_comptee_envoyee(base):
+    # Cas du 14/12/2026 : 1 000 compatibilités, Cloudflare coupe après 100 s (524) alors
+    # qu'EveryParts les enregistre toutes ; le second lot (51) répond normalement.
+    _remplir(base, 1, 1051)
+    t = FauxTransport([PRESENTS, (524, b'<html>A timeout occurred</html>'), (200, {'meta': {'code': 202}})])
+    tailles = []
+    res = envoyer_file(base, client_de(t, base), quota=500, debut_lot=tailles.append)
+    assert tailles == [1000, 51]
+    assert res.envoyees == 1051 and res.coupees == 1000 and not res.erreurs
+    assert "réponse coupée après 100 s pour 1000 compatibilités, à confirmer" in res.resume()
+    [p] = base.produits_en_file()
+    assert p['envoyees'] == 1051 and p['refusees'] == 0 and p['attente'] == 0
+    with base.connexion() as c:
+        notes = {r[0] for r in c.execute("SELECT message FROM ep_file WHERE id_modele <= 1000")}
+    assert len(notes) == 1 and '524' in notes.pop()
+
+
+def test_vraie_erreur_reste_en_erreur(base, caplog):
+    _remplir(base, 1, 3)
+    t = FauxTransport([PRESENTS, (200, {'meta': {'code': 500, 'errorDetails': 'boum'}})])
+    res = envoyer_file(base, client_de(t, base), quota=500)
+    assert res.envoyees == 0 and res.coupees == 0 and len(res.erreurs) == 1
+    [p] = base.produits_en_file()
+    assert p['refusees'] == 3 and 'boum' in p['erreur']
+
+
+def test_attente_estimee():
+    from src.utils.everyparts.envoi import ATTENTE_MAX, attente_estimee
+    assert attente_estimee(100) == pytest.approx(55)
+    assert attente_estimee(1000) == ATTENTE_MAX
