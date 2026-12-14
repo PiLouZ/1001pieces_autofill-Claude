@@ -87,9 +87,10 @@ class ToolbarService:
             QIcon(chemin_everyparts) if chemin_everyparts else qta.icon('fa5s.link', color='#555555'),
             "Compatibilités EveryParts (API)…", mw)
         self.everyparts_action.setIconText("EveryParts")
+        self.everyparts_action.setShortcut(QKeySequence("Ctrl+Shift+E"))
         self.everyparts_action.setToolTip("File d'attente des compatibilités des fiches créées en production : "
                                           "envoi groupé à EveryParts par l'API, référentiel des modèles, "
-                                          "quota du mois")
+                                          "quota du mois (Cmd+Maj+E)")
         self.everyparts_action.triggered.connect(lambda *_: getattr(mw, '_open_everyparts', lambda: None)())
 
         self.pieces_action = QAction(qta.icon('fa5s.puzzle-piece', color='#555555'), "Pièces", mw)

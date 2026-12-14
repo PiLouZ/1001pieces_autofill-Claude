@@ -75,7 +75,7 @@ l'application exportée, contient quelques PDF et un CSV d'exemple.</div>
 <table>
   <tr><th>Élément</th><th>Contenu</th></tr>
   <tr><td><b>Annuler / Rétablir</b></td><td>Icônes : dernière modification du tableau. Pas de bouton Sauvegarder : chaque modification est enregistrée aussitôt (« Sauvegardé » s'affiche un instant en bas à droite) ; Cmd+S reste dans le menu Fichier</td></tr>
-  <tr><td><b>Importer</b> · <b>Agora</b> · <b>EveryParts</b></td><td>Import d'un fichier PDF ou CSV (Cmd+O) ; import depuis Agora, logo Agora (Cmd+Maj+A) ; compatibilités EveryParts par l'API, logo EveryParts (même fenêtre que Site → Compatibilités EveryParts (API)…)</td></tr>
+  <tr><td><b>Importer</b> · <b>Agora</b> · <b>EveryParts</b></td><td>Import d'un fichier PDF ou CSV (Cmd+O) ; import depuis Agora, logo Agora (Cmd+Maj+A) ; compatibilités EveryParts par l'API, logo EveryParts (Cmd+Maj+E ; même fenêtre que Site → Compatibilités EveryParts (API)…)</td></tr>
   <tr><td><b>Pièces</b> · <b>Guide</b></td><td>Gestionnaire des pièces détachées ; ce guide</td></tr>
   <tr><td><b>Compléter</b> (à droite, vert)</td><td>Visible tant qu'il reste des lignes incomplètes. Un clic remplit d'office Type et Marque repris d'une même référence déjà renseignée, puis surligne des propositions à valider d'après des références proches ; un seul compte rendu dans l'historique</td></tr>
   <tr><td><b>N doublons · Nettoyer</b> (à droite, orange)</td><td>Visible seulement quand des doublons attendent d'être traités ; un clic ouvre le nettoyage</td></tr>
@@ -87,7 +87,7 @@ l'application exportée, contient quelques PDF et un CSV d'exemple.</div>
   <tr><td><b>Édition</b></td><td>Annuler (Cmd+Z), rétablir (Cmd+Maj+Z ou Cmd+Y) ; nouvel appareil (Cmd+N), rechercher une pièce (Cmd+F) ; valeurs de la colonne (Cmd+D), libellé de la pièce recherchée (Cmd+Maj+L)</td></tr>
   <tr><td><b>Affichage</b></td><td>Colonnes, aller aux filtres de colonne (Cmd+Alt+F), position de la recherche pièce, <b>hauteur des lignes</b> (compacte, normale, aérée) ; <b>Aller à</b> : cellule vide précédente / suivante (Cmd+Haut / Cmd+Bas), ligne à traiter précédente / suivante (Cmd+Maj+G / Cmd+G) ; rafraîchir (F5 ou Cmd+R)</td></tr>
   <tr><td><b>Données</b></td><td>Compléter le tableau (Cmd+Maj+C), nettoyer les doublons ; pièces (Cmd+Maj+P), nouvelle pièce (Cmd+Maj+N), règles de nomenclature, historique des modifications (Cmd+Maj+H)</td></tr>
-  <tr><td><b>Site</b></td><td>Fiche 1001pieces (Cmd+I), règles des codes produit ; importer les fiches du site (lots), fiches du site à refaire, exporter les fiches reprises (EveryParts)</td></tr>
+  <tr><td><b>Site</b></td><td>Fiche 1001pieces (Cmd+I), règles des codes produit ; importer les fiches du site (lots), fiches du site à refaire, exporter les fiches reprises (EveryParts), compatibilités EveryParts par l'API (Cmd+Maj+E)</td></tr>
   <tr><td><b>Outils</b></td><td>Configuration des exports, configuration du collage ; index de recherche FTS5, chaînes de supersession (CSV), restaurer une sauvegarde ; journal (logs, F12)</td></tr>
   <tr><td><b>Aide</b></td><td>Guide d'utilisation (Cmd+?)</td></tr>
 </table>
@@ -341,6 +341,7 @@ l'application exportée, contient quelques PDF et un CSV d'exemple.</div>
   <tr><td class="key">F5 / Cmd+R</td><td>Actualiser l'affichage</td></tr>
   <tr><td class="key">Cmd+E</td><td>Exporter en CSV (comme le bouton Exporter CSV)</td></tr>
   <tr><td class="key">Cmd+I</td><td>Fiche 1001pieces de la pièce recherchée</td></tr>
+  <tr><td class="key">Cmd+Maj+E</td><td>Compatibilités EveryParts par l'API (comme le bouton EveryParts)</td></tr>
   <tr><td class="key">Cmd+Maj+P</td><td>Gestionnaire de pièces</td></tr>
   <tr><td class="key">Cmd+Maj+H</td><td>Historique des modifications</td></tr>
   <tr><td class="key">Cmd+?</td><td>Guide d'utilisation</td></tr>
@@ -353,7 +354,7 @@ l'application exportée, contient quelques PDF et un CSV d'exemple.</div>
 <h2>Nouveautés depuis la version 3.78</h2>
 <h3>En préparation</h3>
 <ul>
-  <li>Rien pour l'instant.</li>
+  <li><b>Raccourci EveryParts</b> : Cmd+Maj+E ouvre les compatibilités EveryParts par l'API, comme le bouton <b>EveryParts</b> de la barre d'outils.</li>
 </ul>
 <h3>Versions livrées</h3>
 <ul>

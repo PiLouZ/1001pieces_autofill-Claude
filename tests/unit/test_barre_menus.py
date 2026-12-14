@@ -115,6 +115,7 @@ def test_everyparts_a_cote_d_agora_meme_action_que_le_menu(barre):
     actions = toolbar.actions()
     assert actions[actions.index(service.agora_action) + 1] is service.everyparts_action
     assert service.everyparts_action.iconText() == "EveryParts"
+    assert service.everyparts_action.shortcut().toString() == "Ctrl+Shift+E"
     assert not service.everyparts_action.icon().isNull()
     bouton = toolbar.widgetForAction(service.everyparts_action)
     assert bouton.toolButtonStyle() == toolbar.widgetForAction(service.agora_action).toolButtonStyle()
