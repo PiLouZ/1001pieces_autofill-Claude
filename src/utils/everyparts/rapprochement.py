@@ -55,17 +55,33 @@ class Rapprochement:
     def compter(self, statut: str) -> None:
         self.statuts[statut] = self.statuts.get(statut, 0) + 1
 
+    def _raisons_csv(self) -> List[Tuple[int, str]]:
+        """(nombre, raison accordée) des lignes qui partent dans le CSV, dans l'ordre fixe."""
+        return [(n, forme(n, sing, plur)) for statut, sing, plur in
+                ((A_VALIDER, 'à valider', None),
+                 (ABSENT, "absente d'EveryParts", "absentes d'EveryParts"),
+                 (SANS_REFERENCE, 'sans référence', 'sans référence'))
+                if (n := self.statuts.get(statut))]
+
     def resume(self) -> str:
         restantes = len(self.restantes)
         texte = accorder(len(self.ids_modeles), 'compatibilité rapprochée')
         if restantes:
-            detail = ', '.join(f"{n} {forme(n, sing, plur)}" for statut, sing, plur in
-                               ((A_VALIDER, 'à valider', None),
-                                (ABSENT, "absente d'EveryParts", "absentes d'EveryParts"),
-                                (SANS_REFERENCE, 'sans référence', 'sans référence'))
-                               if (n := self.statuts.get(statut)))
+            detail = ', '.join(f"{n} {raison}" for n, raison in self._raisons_csv())
             texte += f", {accorder(restantes, 'ligne')} pour le CSV ({detail})"
         return texte
+
+    def lignes_historique(self, ajoutees: int) -> List[str]:
+        """Lignes de la carte d'historique, sans redite : ce qui part par l'API, puis ce
+        qui part dans le CSV (une seule raison : nommée sans répéter le nombre)."""
+        lignes = [f"{accorder(len(self.ids_modeles), 'compatibilité rapprochée')} · "
+                  f"{accorder(ajoutees, 'nouvelle')} en file d'attente"]
+        if self.restantes:
+            raisons = self._raisons_csv()
+            detail = (raisons[0][1] if len(raisons) == 1
+                      else ', '.join(f"{n} {raison}" for n, raison in raisons))
+            lignes.append(f"{accorder(len(self.restantes), 'ligne')} pour le CSV : {detail}")
+        return lignes
 
 
 def _candidats(base: BaseEveryParts, marque: str, type_: str, reference: str) -> List[Dict]:

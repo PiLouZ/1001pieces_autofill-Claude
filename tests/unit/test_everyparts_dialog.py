@@ -90,7 +90,9 @@ def test_creation_en_production_file_et_csv_restant(qapp, base_ep, monkeypatch):
     assert [l[2] for l in data] == ['INCONNU'] and (code, ident) == ('SCS866459', 20900)
     assert fenetre.export_manager.csv_complet == []
     texte = fenetre.user_interaction_service.entrees[-1]
-    assert "EveryParts : 1 compatibilité rapprochée" in texte
+    # Carte d'historique : lignes à étiquette « EveryParts » (API, puis CSV et sa raison)
+    assert ("EveryParts\t1 compatibilité rapprochée · 1 nouvelle en file d'attente\n"
+            "EveryParts\t1 ligne pour le CSV : absente d'EveryParts\n") in texte
     assert texte.endswith("Fichier CSV everyparts généré")
     assert not d.isVisible()
 
@@ -101,7 +103,7 @@ def test_tout_rapproche_pas_de_csv(qapp, base_ep, monkeypatch):
     fenetre = d._garde
     assert fenetre.export_manager.csv == [] and fenetre.export_manager.csv_complet == []
     texte = fenetre.user_interaction_service.entrees[-1]
-    assert "1 nouvelle dans la file" in texte and "CSV everyparts" not in texte
+    assert "1 nouvelle en file d'attente" in texte and "CSV" not in texte
     assert not d.isVisible()
 
 

@@ -88,6 +88,10 @@ def test_rapprochement(base):
     assert len(r.restantes) == 4
     assert r.resume() == ('4 compatibilités rapprochées, 4 lignes pour le CSV '
                           "(1 à valider, 2 absentes d'EveryParts, 1 sans référence)")
+    # Carte d'historique : une ligne pour l'API, une pour le CSV
+    assert r.lignes_historique(2) == [
+        "4 compatibilités rapprochées · 2 nouvelles en file d'attente",
+        "4 lignes pour le CSV : 1 à valider, 2 absentes d'EveryParts, 1 sans référence"]
 
 
 def test_mise_en_file_sans_doublon(base):
@@ -396,3 +400,14 @@ def test_attente_estimee():
     from src.utils.everyparts.envoi import ATTENTE_MAX, attente_estimee
     assert attente_estimee(100) == pytest.approx(55)
     assert attente_estimee(1000) == ATTENTE_MAX
+
+
+def test_lignes_historique_une_seule_raison():
+    """Une seule raison : nommée sans répéter le nombre (cas 93X5373)."""
+    from src.utils.everyparts.rapprochement import Rapprochement
+    r = Rapprochement(restantes=[()] * 55, statuts={ABSENT: 55})
+    assert r.lignes_historique(0) == [
+        "0 compatibilité rapprochée · 0 nouvelle en file d'attente",
+        "55 lignes pour le CSV : absentes d'EveryParts"]
+    r = Rapprochement(restantes=[()], statuts={ABSENT: 1})
+    assert r.lignes_historique(0)[1] == "1 ligne pour le CSV : absente d'EveryParts"

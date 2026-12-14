@@ -52,6 +52,29 @@ LIGNE_CSV_SANS_APPAREIL = "Pas de fichier CSV everyparts : aucun appareil à exp
 LIGNE_CSV_NON_GENERE = ("Fichier CSV everyparts non généré : "
                         "lancez « Exporter CSV » depuis la fenêtre principale")
 
+# Carte PrestaShop : lignes « étiquette⇥valeur » affichées sur deux colonnes (étiquette
+# grise à gauche, valeurs alignées) ; plusieurs lignes de même étiquette n'en montrent
+# qu'une. Les lignes « Fichier CSV everyparts … » rejoignent le bloc « EveryParts ».
+SEPARATEUR_ETIQUETTE = '\t'
+ETIQUETTE_MIS_A_JOUR = "Mis à jour"
+ETIQUETTE_EVERYPARTS = "EveryParts"
+_LARGEUR_ETIQUETTE = 84        # px : « Mis à jour », « EveryParts » sans retour à la ligne
+
+
+def ligne_etiquetee(etiquette: str, valeur: str) -> str:
+    return f"{etiquette}{SEPARATEUR_ETIQUETTE}{valeur}"
+
+
+def _etiquette_de(ligne: str) -> Tuple[Optional[str], str]:
+    """(étiquette, valeur) d'une ligne de carte PrestaShop ; (None, ligne) sans étiquette."""
+    if SEPARATEUR_ETIQUETTE in ligne:
+        etiquette, valeur = ligne.split(SEPARATEUR_ETIQUETTE, 1)
+        return etiquette.strip(), valeur.strip()
+    if ligne in (LIGNE_CSV_EVERYPARTS, LIGNE_CSV_SANS_APPAREIL, LIGNE_CSV_NON_GENERE):
+        return ETIQUETTE_EVERYPARTS, ligne
+    return None, ligne
+
+
 # Largeur commune des badges, pour que les titres restent alignés malgré des
 # libellés de longueurs différentes (« Pièce » / « Système »).
 _BADGE_WIDTH = max(len(s['label']) for s in _ACTION_STYLES.values())
@@ -598,6 +621,7 @@ class UserInteractionService:
         .badge   { color: #666666; font-size: 11px; }
         .devices { color: #888888; font-size: 11px; }
         .detail  { color: #666666; font-size: 11px; }
+        .etiquette { color: #999999; font-size: 11px; }
         .sep     { color: #bbbbbb; font-size: 11px; }
         """
 
@@ -686,7 +710,12 @@ class UserInteractionService:
             # il faut seulement vérifier.
             details_html = ''
             en_alerte = False
+            etiquetee = entry['action_type'] == 'prestashop'
+            etiquette_precedente = None
             for line in entry['details']:
+                etiquette = None
+                if etiquetee:
+                    etiquette, line = _etiquette_de(line)
                 safe = line.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
                 debut = line.lstrip()
                 # « - » : élément de liste sous le « ==> » précédent (marques
@@ -721,6 +750,18 @@ class UserInteractionService:
                     )
                 else:
                     cellule = f'<td><span class="detail">{indent}{safe}</span></td>'
+                if etiquette is not None:
+                    # Étiquette à gauche (une seule fois par bloc), valeur dans la cellule
+                    # de droite, qui garde ses couleurs (vert everyparts, rouge d'échec)
+                    affichee = '' if etiquette == etiquette_precedente else (
+                        etiquette.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;'))
+                    cellule = (
+                        f'<td><table cellpadding="0" cellspacing="0" width="100%"><tr>'
+                        f'<td width="{_LARGEUR_ETIQUETTE}" valign="top">'
+                        f'<span class="etiquette">{affichee}</span></td>'
+                        f'{cellule}</tr></table></td>'
+                    )
+                etiquette_precedente = etiquette
                 details_html += (
                     f'<tr><td bgcolor="{color}" width="3"></td>'
                     f'<td width="6"></td>'
