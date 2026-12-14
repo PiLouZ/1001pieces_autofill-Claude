@@ -1,0 +1,35 @@
+"""Accord en nombre des messages (src/utils/pluriel.py)."""
+
+from src.utils.pluriel import accorder, forme
+
+
+def test_zero_et_un_au_singulier():
+    assert accorder(0, "erreur") == "0 erreur"
+    assert accorder(1, "compatibilité envoyée") == "1 compatibilité envoyée"
+
+
+def test_pluriel_a_partir_de_deux():
+    assert accorder(2, "compatibilité envoyée") == "2 compatibilités envoyées"
+    assert accorder(3, "synchro forcée") == "3 synchros forcées"
+
+
+def test_mots_invariables_et_abreviations():
+    assert accorder(2, "index") == "2 index"
+    assert accorder(2, "prix gras") == "2 prix gras"
+    assert accorder(2, "réf. associée") == "2 réf. associées"
+
+
+def test_eau_eu():
+    assert accorder(2, "nouveau lieu") == "2 nouveaux lieux"
+
+
+def test_pluriel_donne_en_entier():
+    sing, plur = "modèle inconnu d'EveryParts écarté", "modèles inconnus d'EveryParts écartés"
+    assert accorder(1, sing, plur) == "1 " + sing
+    assert accorder(5, sing, plur) == "5 " + plur
+
+
+def test_forme_seule_et_affichage_du_nombre():
+    assert forme(1, "envoyée") == "envoyée"
+    assert forme(4, "envoyée") == "envoyées"
+    assert accorder(12000, "modèle lu", affiche="12 000") == "12 000 modèles lus"

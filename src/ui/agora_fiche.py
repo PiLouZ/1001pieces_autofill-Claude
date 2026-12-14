@@ -34,6 +34,7 @@ from src.utils.text_utils import cle_tri_naturel
 from .combo_recherche import ComboFiltreColonne
 from .fiche_site_widgets import LONGUEURS_META, JaugeLongueur, TexteMeta
 from .style_manager import StyleManager
+from src.utils.pluriel import accorder
 
 
 def _prix(texte: str) -> Optional[float]:
@@ -1183,7 +1184,7 @@ class FicheSiteDialog(QDialog):
                     from src.utils.everyparts.envoi import mettre_en_file
                     rapprochement, ajoutees = mettre_en_file(base, lignes, id_produit, f.code)
                     note = (f"EveryParts : {rapprochement.resume()} ; "
-                            f"{ajoutees} nouvelle(s) dans la file d'attente")
+                            f"{accorder(ajoutees, 'nouvelle')} dans la file d'attente")
                     app_logger.info(f"[Site] {f.code} (produit n° {id_produit}) : {note}")
                     if not rapprochement.restantes:
                         return self.COMPATIBILITES_EN_FILE, note
@@ -1298,7 +1299,7 @@ class FicheSiteDialog(QDialog):
             self._signaler(f"Écriture impossible : {e}", StyleManager.TEXTE_ERREUR_SOMBRE)
             return
         manques = f.manques()
-        self._signaler(f"Fiche {f.code} ajoutée aux fichiers d'import ({r['fiches']} fiche(s) aujourd'hui)"
+        self._signaler(f"Fiche {f.code} ajoutée aux fichiers d'import ({accorder(r['fiches'], 'fiche')} aujourd'hui)"
                        + (f" — à compléter : {', '.join(manques)}" if manques else "") + ".",
                        StyleManager.TEXTE_AVERTISSEMENT if manques else None)
         self.bouton_dossier.setVisible(True)

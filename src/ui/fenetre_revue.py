@@ -34,6 +34,7 @@ from src.core.config import pluralize
 from src.core.logger import app_logger
 from .style_manager import StyleManager
 from .tri_colonnes import ItemTriable, ROLE_TRI, activer_tri, TriSuspendu
+from src.utils.pluriel import accorder
 
 # ── États ────────────────────────────────────────────────────────────────────
 VALIDE, REFUSE, ATTENTE = 'valide', 'refuse', 'attente'
@@ -592,7 +593,7 @@ class FenetreRevue(QDialog):
         self._resume.setText(f"<span style='color:#198754'>✓ {compte[VALIDE]}</span> · "
                              f"<span style='color:#dc3545'>✗ {compte[REFUSE]}</span> · "
                              f"<span style='color:#6c757d'>· {compte[ATTENTE]}</span>")
-        self._resume.setToolTip(f"{compte[VALIDE]} validée(s), {compte[REFUSE]} refusée(s), "
+        self._resume.setToolTip(f"{accorder(compte[VALIDE], 'validée')}, {accorder(compte[REFUSE], 'refusée')}, "
                                 f"{compte[ATTENTE]} en attente")
         decisions = compte[VALIDE] + compte[REFUSE]
         self._btn_appliquer.setText(f"{self.LIBELLE_APPLIQUER} ({decisions})")
@@ -615,7 +616,7 @@ class FenetreRevue(QDialog):
             n_v = sum(1 for e in enfants if self.etat(e) == VALIDE)
             n_r = sum(1 for e in enfants if self.etat(e) == REFUSE)
             groupe.setText(COL_ETAT, f"{groupe.data(COL_ETAT, ROLE_LIBELLE)} — {len(enfants)}")
-            groupe.setToolTip(COL_ETAT, f"{n_v} validée(s), {n_r} refusée(s), "
+            groupe.setToolTip(COL_ETAT, f"{accorder(n_v, 'validée')}, {accorder(n_r, 'refusée')}, "
                                  f"{len(enfants) - n_v - n_r} en attente")
 
     def _maj_detail(self, item):

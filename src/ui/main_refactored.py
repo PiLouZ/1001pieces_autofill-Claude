@@ -87,6 +87,7 @@ from ..services.event_handlers_service import EventHandlersService
 from ..services.table_fill_service import TableFillService
 
 import qtawesome as qta
+from src.utils.pluriel import accorder, forme
 
 
 class StatusLabel(QWidget):
@@ -2351,8 +2352,9 @@ class MainWindow(QMainWindow):
                       f"la fiche sortira de la liste\n")
         refaites = results.get('fiches_refaites') or []
         if refaites:
-            texte += (f"{retrait}==> Fiche(s) du site refaite(s) : {', '.join(refaites)}, "
-                      f"retirée(s) de la liste à refaire\n")
+            n = len(refaites)
+            texte += (f"{retrait}==> {forme(n, 'Fiche du site refaite', 'Fiches du site refaites')} : "
+                      f"{', '.join(refaites)}, {forme(n, 'retirée')} de la liste à refaire\n")
         return texte
 
     @staticmethod
@@ -2561,7 +2563,7 @@ class MainWindow(QMainWindow):
             apercu = erreurs[:15]
             error_msg = "Erreurs lors de l'import:\n" + "\n".join(apercu)
             if len(erreurs) > len(apercu):
-                error_msg += (f"\n\n… et {len(erreurs) - len(apercu)} autre(s). "
+                error_msg += (f"\n\n… et {accorder(len(erreurs) - len(apercu), 'autre')}. "
                               f"Détail complet dans data/logs/errors.log")
             QMessageBox.warning(self, "Erreurs d'import", error_msg)
 

@@ -31,6 +31,7 @@ from ..utils.text_utils import decouper_refs
 from ..core.config import pluralize
 from .style_manager import StyleManager
 from .ref_chips_input import RefSaisieLineEdit
+from src.utils.pluriel import accorder
 
 # Couleurs alignées sur les bannières du tableau principal (table_controller.py) :
 # succession = famille BLEUE (#E3F2FD/#64B5F6/#0D47A1), équivalence = famille VIOLETTE
@@ -1093,7 +1094,7 @@ class RelationsPanel(QWidget):
         if n_obs:
             parts.append(pluralize(n_obs, 'obsolète'))
         if self.groups_zone and ungrouped:
-            parts.append(f"{ungrouped} non groupée(s)")
+            parts.append(accorder(ungrouped, 'non groupée'))
         if d.phantoms:
             parts.append(f"{pluralize(len(d.phantoms), 'fantôme')} : {', '.join(sorted(d.phantoms))}")
         self.recap.setText(" · ".join(parts))

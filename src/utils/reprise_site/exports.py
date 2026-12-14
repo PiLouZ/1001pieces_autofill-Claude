@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Iterable, Iterator, List, Optional, Set
 
 from src.utils.lecteur_fiche.page_publique import LigneTableSite
+from src.utils.pluriel import forme
 
 COLONNES_PRODUITS = ('id_produit', 'reference', 'nom_produit', 'marque', 'ean', 'categorie',
                      'actif', 'description')
@@ -109,7 +110,7 @@ def _lecteur(chemin, colonnes, nom) -> Iterator[dict]:
         lecteur = csv.DictReader(f, delimiter=';', quotechar='"')
         manquantes = [c for c in colonnes if c not in (lecteur.fieldnames or ())]
         if manquantes:
-            raise ExportInvalide(f"{nom} : colonne(s) manquante(s) : {', '.join(manquantes)}")
+            raise ExportInvalide(f"{nom} : {forme(len(manquantes), 'colonne manquante')} : {', '.join(manquantes)}")
         yield from lecteur
 
 

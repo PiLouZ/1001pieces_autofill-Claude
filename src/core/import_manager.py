@@ -15,6 +15,7 @@ from ..utils.qt_imports import QApplication, QThread, pyqtSignal
 from .logger import app_logger
 from ..utils.error_handler import handle_ui_operation_errors, handle_database_operation_errors
 from ..utils.text_utils import decouper_refs
+from src.utils.pluriel import accorder
 
 
 
@@ -1126,7 +1127,7 @@ class ImportManager:
             # de synthèse (import CSV/collage et import PDF) le consomment tel quel,
             # plutôt que de réévaluer la condition chacun de leur côté.
             results['alerte_mapping'] = (
-                f"{lignes} lignes n'ont produit que {distinctes} identité(s) "
+                f"{lignes} lignes n'ont produit que {accorder(distinctes, 'identité')} "
                 f"d'appareil — vérifiez le mapping des colonnes"
             )
             app_logger.warning(f"[Import] {results['alerte_mapping']}.")

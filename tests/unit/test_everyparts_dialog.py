@@ -90,7 +90,7 @@ def test_creation_en_production_file_et_csv_restant(qapp, base_ep, monkeypatch):
     assert [l[2] for l in data] == ['INCONNU'] and (code, ident) == ('SCS866459', 20900)
     assert fenetre.export_manager.csv_complet == []
     texte = fenetre.user_interaction_service.entrees[-1]
-    assert "EveryParts : 1 compatibilité(s) rapprochée(s)" in texte
+    assert "EveryParts : 1 compatibilité rapprochée" in texte
     assert texte.endswith("Fichier CSV everyparts généré")
     assert not d.isVisible()
 
@@ -101,7 +101,7 @@ def test_tout_rapproche_pas_de_csv(qapp, base_ep, monkeypatch):
     fenetre = d._garde
     assert fenetre.export_manager.csv == [] and fenetre.export_manager.csv_complet == []
     texte = fenetre.user_interaction_service.entrees[-1]
-    assert "1 nouvelle(s) dans la file" in texte and "CSV everyparts" not in texte
+    assert "1 nouvelle dans la file" in texte and "CSV everyparts" not in texte
     assert not d.isVisible()
 
 
@@ -148,11 +148,11 @@ def test_fenetre_envoi_de_la_file(qapp, base_ep, monkeypatch):
     d.show()
     assert d.table.rowCount() == 2 and "<b>2</b> modèles" in d.texte_referentiel.text()
     assert d.bouton_envoyer.text() == "Envoyer la file (2)" and d.bouton_envoyer.isEnabled()
-    assert "ajouté(s) depuis minuit" in d.etat.text()
+    assert "1 produit ajouté depuis minuit" in d.etat.text()
     d.envoyer(forcer=False)
     _attendre(qapp, d)
     assert client.envois == [[(1, 101), (1, 102)]] and client.synchros == []
-    assert "2 compatibilité(s) envoyée(s)" in d.etat.text()
+    assert "2 compatibilités envoyées pour 1 produit" in d.etat.text()
     ligne = next(i for i, p in enumerate(d.produits) if p['id_product'] == 2)
     d.table.selectRow(ligne)
     assert d.bouton_forcer.isEnabled()

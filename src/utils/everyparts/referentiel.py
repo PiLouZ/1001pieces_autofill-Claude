@@ -22,6 +22,7 @@ from typing import Callable, Dict, List, Optional, Tuple
 
 from .base import BaseEveryParts
 from .client import ClientEveryParts
+from src.utils.pluriel import accorder
 
 TAILLE_PAGE = 10000
 TAILLE_MAJ = 2000
@@ -50,10 +51,12 @@ class ResultatReferentiel:
 
     def resume(self, complet: bool = False) -> str:
         if complet and not self.termine:
-            return (f"chargement interrompu ({self.interrompu or 'arrêt demandé'}) : {_nombre(self.modeles)} "
-                    f"modèles lus, {self.appels} appel(s) ; il reprendra là où il s'est arrêté")
+            return (f"chargement interrompu ({self.interrompu or 'arrêt demandé'}) : "
+                    f"{accorder(self.modeles, 'modèle lu', affiche=_nombre(self.modeles))}, "
+                    f"{accorder(self.appels, 'appel')} ; il reprendra là où il s'est arrêté")
         quoi = "référentiel rechargé" if complet else "référentiel mis à jour"
-        return f"{quoi} : {_nombre(self.modeles)} modèle(s) lu(s) sur {_nombre(self.total)}, {self.appels} appel(s)"
+        return (f"{quoi} : {accorder(self.modeles, 'modèle lu', affiche=_nombre(self.modeles))} "
+                f"sur {_nombre(self.total)}, {accorder(self.appels, 'appel')}")
 
 
 def lignes_modeles(items: List[dict], types: Dict[int, str],
@@ -84,8 +87,8 @@ def _noms(base: BaseEveryParts, client: ClientEveryParts, items: List[dict]) -> 
 def _verifier_quota(base: BaseEveryParts, quota: int, besoin: int) -> None:
     deja = base.appels_du_mois()
     if deja + besoin > quota:
-        raise QuotaInsuffisant(f"quota mensuel insuffisant ({deja} appel(s) sur {quota} ce mois-ci, "
-                               f"{besoin} nécessaire(s))")
+        raise QuotaInsuffisant(f"quota mensuel insuffisant ({accorder(deja, 'appel')} sur {quota} ce mois-ci, "
+                               f"{accorder(besoin, 'nécessaire')})")
 
 
 def appels_chargement_complet(base: BaseEveryParts, total: Optional[int] = None) -> int:

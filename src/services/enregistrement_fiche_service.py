@@ -27,6 +27,7 @@ from typing import Dict, List, Optional, Tuple
 
 from ..core.logger import app_logger
 from ..utils.rapprochement_fiche.decisions import PlanEnregistrement
+from src.utils.pluriel import accorder, forme
 
 _ENTETES_HTTP = {'User-Agent': 'Mozilla/5.0 (compatible; lecteur de fiches)'}
 _DELAI_HTTP = 20
@@ -108,11 +109,12 @@ class ResultatEnregistrement:
 
     def resume(self) -> str:
         r = self.relations
-        return (f"pièce {self.piece} ; {self.appareils_crees} appareil(s) créé(s) ; "
-                f"{self.liens_crees} lien(s) créé(s), {self.liens_completes} complété(s) ; "
-                f"{r.get('successions', 0)} remplacement(s), {r.get('equivalences', 0)} "
-                f"équivalence(s)"
-                + (f", {self.paires_liees} paire(s) de réf. associées liée(s)" if self.paires_liees else '')
+        return (f"pièce {self.piece} ; {accorder(self.appareils_crees, 'appareil créé')} ; "
+                f"{accorder(self.liens_crees, 'lien créé')}, {accorder(self.liens_completes, 'complété')} ; "
+                f"{accorder(r.get('successions', 0), 'remplacement')}, "
+                f"{accorder(r.get('equivalences', 0), 'équivalence')}"
+                + (f", {accorder(self.paires_liees, 'paire')} de réf. associées "
+                   f"{forme(self.paires_liees, 'liée')}" if self.paires_liees else '')
                 + (f", {r['errors']} refus" if r.get('errors') else ''))
 
 

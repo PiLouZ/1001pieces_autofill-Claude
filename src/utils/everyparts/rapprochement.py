@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Sequence, Tuple
 
 from .base import BaseEveryParts, cle_modele, cle_texte
+from src.utils.pluriel import accorder, forme
 
 LIE, A_VALIDER, ABSENT, SANS_REFERENCE = 'lie', 'a_valider', 'absent', 'sans_reference'
 
@@ -56,13 +57,14 @@ class Rapprochement:
 
     def resume(self) -> str:
         restantes = len(self.restantes)
-        texte = f"{len(self.ids_modeles)} compatibilité(s) rapprochée(s)"
+        texte = accorder(len(self.ids_modeles), 'compatibilité rapprochée')
         if restantes:
-            detail = ', '.join(f"{n} {libelle}" for statut, libelle in
-                               ((A_VALIDER, 'à valider'), (ABSENT, 'absente(s) d\'EveryParts'),
-                                (SANS_REFERENCE, 'sans référence'))
+            detail = ', '.join(f"{n} {forme(n, sing, plur)}" for statut, sing, plur in
+                               ((A_VALIDER, 'à valider', None),
+                                (ABSENT, "absente d'EveryParts", "absentes d'EveryParts"),
+                                (SANS_REFERENCE, 'sans référence', 'sans référence'))
                                if (n := self.statuts.get(statut)))
-            texte += f", {restantes} ligne(s) pour le CSV ({detail})"
+            texte += f", {accorder(restantes, 'ligne')} pour le CSV ({detail})"
         return texte
 
 

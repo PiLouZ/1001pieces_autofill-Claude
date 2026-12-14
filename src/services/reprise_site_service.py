@@ -43,6 +43,7 @@ from typing import Callable, Dict, List, Optional, Tuple
 from ..core.logger import app_logger
 from .base_service import BaseService
 from .enregistrement_fiche_service import EnregistrementFicheService, ResultatEnregistrement
+from src.utils.pluriel import accorder, forme
 
 Progression = Callable[[int, int, str], None]
 
@@ -77,11 +78,11 @@ class ResultatLot:
 
     def resume(self) -> str:
         croissance = (self.taille_apres - self.taille_avant) / 1e6
-        return (f"{self.fiches_ecrites} fiche(s) enregistrée(s), "
-                f"{self.de_cote} mise(s) de côté ; "
-                f"{self.appareils_crees} appareil(s) créé(s), {self.liens_crees} lien(s) créé(s), "
-                f"{self.liens_completes} complété(s) ; {self.remplacements} remplacement(s), "
-                f"{self.equivalences} équivalence(s) ; {self.ecriture_s:.1f} s, "
+        return (f"{accorder(self.fiches_ecrites, 'fiche enregistrée')}, "
+                f"{accorder(self.de_cote, 'mise')} de côté ; "
+                f"{accorder(self.appareils_crees, 'appareil créé')}, {accorder(self.liens_crees, 'lien créé')}, "
+                f"{accorder(self.liens_completes, 'complété')} ; {accorder(self.remplacements, 'remplacement')}, "
+                f"{accorder(self.equivalences, 'équivalence')} ; {self.ecriture_s:.1f} s, "
                 f"base {croissance:+.1f} Mo")
 
 
@@ -212,8 +213,8 @@ class RepriseSiteService(BaseService):
         from ..utils.reprise_site import mesures_lot
         res = ResultatLot(taille_avant=taille_base(self.db.db_file))
         if plan.fiches_a_completer:
-            res.ok, res.erreur = False, (f"lot non prêt : {len(plan.fiches_a_completer)} "
-                                         f"fiche(s) à compléter")
+            res.ok, res.erreur = False, (f"lot non prêt : "
+                                         f"{accorder(len(plan.fiches_a_completer), 'fiche')} à compléter")
             return res
         debut = time.time()
         try:
@@ -246,7 +247,7 @@ class RepriseSiteService(BaseService):
         self._cumuler(res, resultats)
         if res.annule and not (annule is not None and annule()):
             erreurs = (res.resultats_import or {}).get('errors') or []
-            raise RuntimeError("fiche(s) non importée(s) : " + "; ".join(erreurs[:5]))
+            raise RuntimeError(f"{forme(len(erreurs), 'fiche non importée')} : " + "; ".join(erreurs[:5]))
         if progression is not None:
             progression(len(plan.plans), len(plan.plans), "Fiches enregistrées")
 
