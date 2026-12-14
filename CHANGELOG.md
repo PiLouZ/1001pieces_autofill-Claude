@@ -4,6 +4,30 @@ Toutes les modifications notables de ce projet seront documentées dans ce fichi
 
 ---
 
+## [3.116.0] - 2026-12-14 (PR #219, #220, raccourci Cmd+Maj+E)
+
+Messages au pluriel accordé, quotas des plateformes dans la barre d'état,
+EveryParts plus fiable à l'envoi.
+
+### Pluriels accordés ; quotas Agora et EveryParts dans la barre d'état (PR #219)
+- `src/utils/pluriel.py` (`accorder`, `forme`) : « 3 compatibilités envoyées » au lieu
+  de « 3 compatibilité(s) envoyée(s) » ; `pluralize` de `config.py` délègue.
+- `src/ui/quotas_barre_etat.py` : logo de chaque plateforme et appels restants (Agora
+  du jour, EveryParts du mois), couleurs `StyleManager.COULEURS_QUOTA`, masqué sans clé.
+
+### EveryParts : réponse coupée (524) comptée comme envoyée ; attente visible (PR #220)
+- EveryParts enregistre les compatibilités pendant l'appel (≈ 0,55 s chacune) ; au-delà
+  de 100 s Cloudflare coupe la réponse (524) mais le serveur finit : le lot compte comme
+  envoyé, note « à confirmer dans le panel » (`CODE_COUPE`, `NOTE_COUPEE`).
+- Texte des erreurs EveryParts (synchro, lot) écrit dans `detailed.log`.
+- Fenêtre : barre bleue animée pendant un lot (`attente_estimee`, rappel `debut_lot`),
+  temps écoulé affiché.
+
+### Raccourci EveryParts (commit sur main)
+- Cmd+Maj+E ouvre les compatibilités EveryParts par l'API, comme le bouton de la barre.
+
+---
+
 ## [3.115.0] - 2026-12-14 (PR #214, #215, #216, #217, #218)
 
 Import Agora fiabilisé (références brutes, fichiers MySpace par constructeur),
