@@ -244,6 +244,10 @@ class ImportManager:
         self._ids_session = {}
         self._resultats_par_fichier = {}
         self._index_par_id = None
+        # Comparaison sans la marque collée (« AVEA AC56E » = « AC56E » d'Avea),
+        # construite à la 1ʳᵉ ligne qui ne retrouve rien à l'identique
+        self._index_sans_marque = None
+        self._appareils_bruts = None
 
         # Casse alignée sur la base : marques (v3.82.0, « DELTA » → « Delta ») et
         # types (v3.83.0, « CHAUFFAGE » → « Chauffage »)
@@ -869,6 +873,10 @@ class ImportManager:
         self._ids_session = {}
         self._resultats_par_fichier = {}
         self._index_par_id = None
+        # Comparaison sans la marque collée (« AVEA AC56E » = « AC56E » d'Avea),
+        # construite à la 1ʳᵉ ligne qui ne retrouve rien à l'identique
+        self._index_sans_marque = None
+        self._appareils_bruts = None
         # Typage par règle : constats de la session (typés, contredits, hors liste)
         self._typage.reinitialiser()
 
@@ -1681,6 +1689,7 @@ class ImportManager:
                 'notes': device_data.get('notes', ''),
             }
             self._ids_session[cle] = ident
+            self._retenir_sans_marque(ident, device_data)
 
     def _rattacher_doublon_batch(self, lot, device_data, device_key, references_and_labels,
                                  existing_devices_cache) -> None:
@@ -1729,7 +1738,8 @@ class ImportManager:
             # Type/Fabricant vides en base : le cache filtre en amont, pour ne pas
             # émettre un UPDATE par appareil retrouvé sur un import de 90 000 lignes
             entree = existing_devices_cache.get(device_key) if device_key else None
-            if entree is None and device_data.get(self.CLE_APPAREIL):
+            if entree is None:
+                # Identifié par la source, ou retrouvé sans la marque collée
                 entree = self._appareil_par_id(existing_id)
             champs = self._champs_a_completer(device_data, entree) if entree else {}
             if champs:
@@ -2150,8 +2160,87 @@ class ImportManager:
         if ref_modele or commercial_ref:
             if key in cache:
                 return cache[key]['id']
+            return self._retrouver_sans_marque(device_data, cache)
 
         return None
+
+    # ── Comparaison sans la marque collée (2026-12-14) ─────────────────────
+    # Les références sont gardées telles qu'importées. Une ligne qui ne retrouve
+    # aucun appareil à l'identique est comparée sans le mot de marque collé :
+    # « AVEA AC56E » / « AC56E AVEA » retrouve « AC56E » / « AC56E » d'Avea (ménage
+    # du 2026-11-24, autre source), et l'inverse. La marque doit être la même ;
+    # un seul appareil candidat, sinon rien (on crée, comme avant). Rien n'est
+    # réécrit, ni sur la ligne ni sur l'appareil retrouvé.
+
+    @staticmethod
+    def _cle_brute(ref_modele: str, commercial_ref: str) -> str:
+        return f"{(ref_modele or '').lower()}|{(commercial_ref or '').lower()}"
+
+    def _preparer_index_sans_marque(self, avec_bruts: bool = False) -> None:
+        """Appareils dont une référence porte la marque collée, par clé sans
+        marque ; avec_bruts (chemin standard, sans cache) : aussi tous les
+        appareils par clé brute « réf|réf com. », comme le cache du batch. Une
+        lecture de la base par session d'import."""
+        manque_index = getattr(self, '_index_sans_marque', None) is None
+        manque_bruts = avec_bruts and getattr(self, '_appareils_bruts', None) is None
+        if not (manque_index or manque_bruts):
+            return
+        if manque_index:
+            self._index_sans_marque = {}
+        if manque_bruts:
+            self._appareils_bruts = {}
+        for row in self.db_manager.lire_appareils_pour_import():
+            ident, rm, rc, type_, marque = row[:5]
+            if manque_index:
+                self._indexer_sans_marque(ident, rm, rc, marque, type_)
+            if manque_bruts:
+                self._appareils_bruts.setdefault(self._cle_brute(rm, rc),
+                                                 {'id': ident, 'manufacturer': marque})
+
+    def _indexer_sans_marque(self, ident, ref_modele, commercial_ref, marque, type_) -> None:
+        index = getattr(self, '_index_sans_marque', None)
+        if index is None or not ident:
+            return
+        if ' ' not in (ref_modele or '') and ' ' not in (commercial_ref or ''):
+            return
+        from ..utils.marque_collee import cles_sans_marque
+        for c, srm, src, retire in cles_sans_marque(ref_modele, commercial_ref, marque, type_ or None):
+            if retire:
+                index.setdefault((c, srm, src), set()).add(ident)
+
+    def _retenir_sans_marque(self, ident, device_data: Dict[str, Any]) -> None:
+        """Appareil créé pendant la session : comparable aux lignes suivantes."""
+        rm = (device_data.get('ref_modele') or '').strip()
+        rc = (device_data.get('commercial_ref') or '').strip()
+        self._indexer_sans_marque(ident, rm, rc, device_data.get('manufacturer'),
+                                  device_data.get('type'))
+        bruts = getattr(self, '_appareils_bruts', None)
+        if bruts is not None and ident:
+            bruts.setdefault(self._cle_brute(rm, rc),
+                             {'id': ident, 'manufacturer': device_data.get('manufacturer')})
+
+    def _retrouver_sans_marque(self, device_data: Dict[str, Any],
+                               cache: Optional[Dict[str, Dict]] = None) -> Optional[int]:
+        """Id de l'unique appareil de même marque dont les références ne
+        diffèrent de la ligne que par la marque collée ; None sinon."""
+        from ..utils.marque_collee import cles_sans_marque, cle_marque
+        cles = cles_sans_marque(device_data.get('ref_modele'), device_data.get('commercial_ref'),
+                                device_data.get('manufacturer'), device_data.get('type') or None)
+        if not cles:
+            return None
+        self._preparer_index_sans_marque(avec_bruts=cache is None)
+        if cache is None:
+            cache = self._appareils_bruts
+        trouves = set()
+        for c, srm, src, retire in cles:
+            # La ligne porte la marque collée : appareil aux références sans marque
+            if retire:
+                entree = cache.get(self._cle_brute(srm, src))
+                if entree and cle_marque(entree.get('manufacturer') or '') == c:
+                    trouves.add(entree['id'])
+            # L'appareil porte la marque collée (ou les deux, à des places différentes)
+            trouves |= self._index_sans_marque.get((c, srm, src), set())
+        return next(iter(trouves)) if len(trouves) == 1 else None
     
     def _needs_update(self, device_data: Dict[str, Any]) -> bool:
         """Vérifier si l'appareil a besoin d'une mise à jour (3ème colonne)"""
@@ -2769,6 +2858,9 @@ class ImportManager:
             # replis mono-référence la perdaient (le batch l'écrit pour tout appareil
             # existant), et un doublon la réécrivait — dernière valeur gagnante contre
             # première sur le batch, qui ne traite pas les doublons.
+            if existing_id is None:
+                existing_id = self._retrouver_sans_marque(device_data)
+
             if existing_id is not None:
                 if completer:
                     self._update_existing_device(existing_id, device_data)
@@ -2787,6 +2879,7 @@ class ImportManager:
         device_id = self.db_manager.insert_appareil(donnees_insert)
         if device_id:
             device_data['is_new'] = True
+            self._retenir_sans_marque(device_id, device_data)
             self._tracer_autocompletions([(device_id, device_data, None)])
         return device_id
     

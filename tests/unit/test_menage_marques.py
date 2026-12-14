@@ -275,6 +275,65 @@ def test_meme_appareil_deux_sources_un_seul_appareil(base):
     assert len(_appareils(db)) == avant
 
 
+def _importer(db, chemin_import, lignes):
+    manager = ImportManager(db_manager=db, parent_widget=None)
+    manager._reinitialiser_etat_session()
+    config, fichier = _config()
+    traiter = (manager._process_data_import if chemin_import == 'standard'
+               else manager._process_data_import_batch)
+    traiter(lignes, REFERENCES, config, fichier, set())
+
+
+def _lies_a_ref_test(db):
+    return {r[0] for r in db.execute_query(
+        "SELECT pa.appareil_id FROM piece_associations pa JOIN pieces p ON p.id = pa.piece_id "
+        "WHERE p.ref_piece = 'REF_TEST'")}
+
+
+@pytest.mark.parametrize('chemin_import', ['standard', 'batch'])
+def test_retrouve_sans_la_marque_collee_sans_rien_reecrire(base, chemin_import):
+    """Comparaison sans la marque collée (2026-12-14) : rien n'est réécrit,
+    l'appareil déjà en base est retrouvé dans les deux sens."""
+    db, chemin = base
+    cnx = sqlite3.connect(chemin)
+    cnx.executemany("INSERT INTO appareils(id, type, manufacturer, ref_modele, commercial_ref) "
+                    "VALUES (?, ?, ?, ?, ?)",
+                    [(900, '', 'Avea', 'AC56E', 'AC56E'),            # ménagé
+                     (901, '', '', 'AVEA AC66G', 'AC66G AVEA'),      # PDF, marque vide
+                     (903, '', 'Smeg', 'AC77K', 'AC77K'),            # autre marque
+                     (904, '', 'Avea', 'AC88', 'AC88'),              # deux candidats
+                     (905, '', 'Avea', 'AVEA AC88', 'AC88 AVEA')])
+    cnx.commit()
+    cnx.close()
+    avant = len(_appareils(db))
+    _importer(db, chemin_import, [
+        ['Four', '', 'AVEA AC56E', 'AC56E AVEA'],      # → 900
+        ['', 'Avea', 'AC66G', 'AC66G'],                # → 901
+        ['', '', 'AVEA AC77K', 'AC77K AVEA'],          # marque ≠ : créé
+        ['', 'Avea', 'AC88 AVEA', 'AVEA AC88']])       # 904 ou 905 : créé
+    app = _appareils(db)
+    assert len(app) == avant + 2
+    assert app[900] == ('Avea', 'AC56E', 'AC56E')
+    assert app[901] == ('Avea', 'AVEA AC66G', 'AC66G AVEA')    # marque vide complétée
+    assert {900, 901} <= _lies_a_ref_test(db)
+    assert not {903, 904, 905} & _lies_a_ref_test(db)
+    assert ('', 'AVEA AC77K', 'AC77K AVEA') in app.values()
+    # Type complété sur l'appareil retrouvé (vide en base)
+    assert db.execute_query("SELECT type FROM appareils WHERE id = 900") == [('Four',)]
+
+
+@pytest.mark.parametrize('chemin_import', ['standard', 'batch'])
+def test_cas_900353_pdf_puis_agora(base, chemin_import):
+    """PDF (marque vide, références brutes) puis Agora (marque fournie, mêmes
+    références brutes ou sans marque) : mêmes appareils."""
+    db, _ = base
+    _importer(db, chemin_import, [['', '', 'BURG BCF60ZKB', 'BCF60ZKB BURG']])
+    avant = len(_appareils(db))
+    _importer(db, chemin_import, [['', 'Burg', 'BCF60ZKB', 'BCF60ZKB'],
+                                  ['', 'Burg', 'BURG BCF60ZKB', 'BCF60ZKB BURG']])
+    assert len(_appareils(db)) == avant
+
+
 # ── Liste versionnée ────────────────────────────────────────────────────────
 
 def test_liste_versionnee_lisible():
