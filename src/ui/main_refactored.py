@@ -851,6 +851,11 @@ class MainWindow(QMainWindow):
 
         # Plus de pastille « Connecté » : toujours verte (base locale, jamais mise à jour)
 
+        # Quotas d'API restants (logos Agora / EveryParts), juste avant la version
+        from .quotas_barre_etat import QuotasBarreEtat
+        self.quotas_barre = QuotasBarreEtat(self._open_agora_dialog, self._open_everyparts, self)
+        self.statusbar.addPermanentWidget(self.quotas_barre)
+
         # Version en clair, en gris : une information, pas un état (v3.97.3)
         self.version_label = QLabel(f"v{Config.VERSION}")
         self.version_label.setStyleSheet("color: #90a4ae; font-size: 11px; padding: 0 6px 0 2px;")
@@ -2908,7 +2913,14 @@ class MainWindow(QMainWindow):
         et prix par l'API, puis la fenêtre d'import (src/ui/agora_import.py)."""
         from .agora_import import SaisieAgora
         dialog = SaisieAgora(self)
+        self._rafraichir_quotas_a_la_fermeture(dialog)
         dialog.show()
+
+    def _rafraichir_quotas_a_la_fermeture(self, dialogue):
+        """Quotas de la barre d'état relus quand la fenêtre Agora / EveryParts se ferme."""
+        barre = getattr(self, 'quotas_barre', None)
+        if barre is not None:
+            dialogue.finished.connect(lambda *_: barre.rafraichir())
 
     def _open_fiche_site_agora(self):
         """Fiche PrestaShop et Cogilog de la pièce recherchée (src/ui/agora_fiche.py)."""
@@ -2953,6 +2965,7 @@ class MainWindow(QMainWindow):
         (src/ui/everyparts_dialog.py)."""
         from .everyparts_dialog import EveryPartsDialog
         dialogue = EveryPartsDialog(self)
+        self._rafraichir_quotas_a_la_fermeture(dialogue)
         dialogue.show()
         dialogue.raise_()
         dialogue.activateWindow()
