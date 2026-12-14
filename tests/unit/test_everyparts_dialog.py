@@ -236,3 +236,37 @@ def test_fenetre_rouverte_pendant_un_chargement(qapp, base_ep, monkeypatch):
     assert d.bouton_arreter.isVisibleTo(d) and not d.bouton_complet.isVisibleTo(d)
     assert "Modèles 6 à 7" in d.etat.text() and not d.bouton_envoyer.isEnabled()
     d.close()
+
+
+def test_fenetre_attente_visible_pendant_un_lot(qapp, base_ep, monkeypatch):
+    """Pendant l'appel (lent), la barre avance et le temps écoulé s'affiche."""
+    from src.ui import everyparts_dialog
+    monkeypatch.setattr(everyparts_dialog, 'lire_config', lambda: ('https://ep.test', 'J', 500))
+    monkeypatch.setattr(everyparts_dialog, 'attente_estimee', lambda n: 0.5)
+    vus = []
+
+    class _Lent(_FauxClient):
+        def envoyer_compats(self, paires):
+            fin = time.time() + 1.5
+            while time.time() < fin:
+                time.sleep(0.05)
+            return super().envoyer_compats(paires)
+
+    client = _Lent()
+    monkeypatch.setattr(everyparts_dialog, 'client_compte', lambda base: client)
+    base_ep.ajouter(1, 'HIER', range(101, 121), maintenant=datetime.now() - timedelta(days=1))
+    d = everyparts_dialog.EveryPartsDialog(None, base=base_ep)
+    d.show()
+    d.envoyer(forcer=False)
+    fin = time.time() + 10
+    while d._occupe and time.time() < fin:
+        qapp.processEvents()
+        if d._lot is not None:
+            vus.append((d.barre.value(), d.etat.text()))
+        time.sleep(0.02)
+    assert not d._occupe
+    assert any("Envoi de 20 compatibilités :" in t and "patience" in t for _, t in vus)
+    assert max(v for v, _ in vus) >= 10                   # la barre a bougé pendant l'appel
+    assert d._lot is None and not d._minuterie.isActive()
+    assert "20 compatibilités envoyées" in d.etat.text()
+    d.close()
