@@ -26,6 +26,7 @@ chemins) et par la liste figée du ménage (`scripts/menage_marques.py`).
 
 import re
 import unicodedata
+from functools import lru_cache
 from typing import Optional
 
 from ..core.constants import TypesAppareils
@@ -86,3 +87,64 @@ def _si_reference(reste: list, origine: str, type_appareil: Optional[str]) -> st
     if sans_type and len(reste) >= 3 and not any(c.isdigit() for c in reste[0]):
         return origine          # désignation de gamme d'un appareil sans type
     return texte
+
+
+# ── Comparaison sans la marque collée (import, 2026-12-14) ──────────────────
+#
+# Les références d'appareils sont gardées telles qu'importées (« AVEA AC56E »).
+# Pour ne pas créer de doublon d'un appareil déjà en base sous une autre forme
+# (« AC56E » marque Avea, issu du ménage ou d'une autre source), l'import compare
+# aussi les références SANS la marque collée. Rien n'est réécrit : seule la
+# comparaison ignore le mot de marque.
+
+@lru_cache(maxsize=None)
+def _cle_marque_memo(valeur: str) -> str:
+    return cle_marque(valeur)
+
+
+def _marques_candidates(reference: str):
+    """Mots en tête ou en fin de référence pouvant être une marque collée."""
+    mots = reference.split()
+    for n in range(1, min(_MOTS_MAX, len(mots) - 1) + 1):
+        yield ' '.join(mots[:n])
+        yield ' '.join(mots[-n:])
+
+
+def cles_sans_marque(ref_modele: Optional[str], commercial_ref: Optional[str],
+                     marque: Optional[str], type_appareil: Optional[str] = None):
+    """Clés de comparaison (marque, réf. modèle, réf. commerciale) sans la marque
+    collée, en majuscules, chacune avec un drapeau « un mot a été retiré ».
+
+    Marque connue : une seule clé, pour cette marque (drapeau faux si rien n'est
+    collé). Marque vide : une clé par mot de tête ou de fin qui, retiré, laisse
+    une référence ; la marque de l'appareil retrouvé devra être celle-là.
+
+    >>> cles_sans_marque('AVEA AC56E', 'AC56E AVEA', '')
+    [('avea', 'AC56E', 'AC56E', True)]
+    >>> cles_sans_marque('AC56E', 'AC56E', 'Avea')
+    [('avea', 'AC56E', 'AC56E', False)]
+    """
+    rm = (ref_modele or '').strip()
+    rc = (commercial_ref or '').strip()
+    if not rm and not rc:
+        return []
+    cle = _cle_marque_memo((marque or '').strip())
+    if cle:
+        marques = {cle: marque}
+    else:
+        marques = {}
+        for ref in (rm, rc):
+            if ' ' in ref:
+                for mot in _marques_candidates(ref):
+                    c = _cle_marque_memo(mot)
+                    if c:
+                        marques.setdefault(c, mot)
+    cles = []
+    for c, m in marques.items():
+        srm = retirer_marque_collee(rm, m, type_appareil) if ' ' in rm else rm
+        src = retirer_marque_collee(rc, m, type_appareil) if ' ' in rc else rc
+        retire = (srm, src) != (rm, rc)
+        if not cle and not retire:
+            continue            # marque inconnue et rien de retiré : pas une clé
+        cles.append((c, srm.upper(), src.upper(), retire))
+    return cles

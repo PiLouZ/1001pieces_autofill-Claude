@@ -59,8 +59,9 @@ class _Export:
         return True
 
     def exporter_csv_fiche(self, recherche, code, id_produit=None):
+        from src.services.export_manager import CSV_FICHE_GENERE
         self.csv_complet.append((recherche, code, id_produit))
-        return True
+        return CSV_FICHE_GENERE
 
 
 def _fiche_dialogue(monkeypatch, lignes):

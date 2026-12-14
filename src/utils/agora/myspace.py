@@ -9,10 +9,13 @@ ou déjà extraits (`Parts_3.zip` / `Parts_3.txt` : constructeur 3 = Electrolux)
   marque 40-88 | pays 88-90 | désignation 90-130.
 
 Ni prix, ni appareils compatibles, ni photos : ceux-là viennent de l'API.
-Le chargement remplace les tables MySpace de `agora.db` en une transaction.
+Le chargement d'un dossier remplace, en une transaction, les seuls fichiers qu'il
+contient (pièces ou produits d'un constructeur) : les constructeurs absents du
+dossier restent tels qu'ils étaient chargés.
 """
 
 import io
+import json
 import os
 import re
 import zipfile
@@ -87,19 +90,25 @@ def ref_affichee(ref: str) -> str:
 
 # --- Chargement -----------------------------------------------------------------------
 
-def fichiers_myspace(dossier: str) -> List[Tuple[str, int, str]]:
-    """(genre « Parts » / « Products », constructeur, chemin) des fichiers reconnus.
-    Un `.txt` extrait l'emporte sur le `.zip` du même nom."""
+def fichiers_reconnus(chemins: List[str]) -> List[Tuple[str, int, str]]:
+    """(genre « Parts » / « Products », constructeur, chemin) des fichiers MySpace parmi
+    ces chemins, triés ; les autres noms sont ignorés. Un `.txt` extrait l'emporte sur le
+    `.zip` du même nom."""
     trouves: Dict[Tuple[str, int], str] = {}
-    for racine, _dirs, noms in os.walk(dossier):
-        for nom in sorted(noms):
-            m = _FICHIER.match(nom)
-            if not m:
-                continue
-            cle = (m.group(1).capitalize(), int(m.group(2)))
-            if cle not in trouves or nom.lower().endswith('.txt'):
-                trouves[cle] = os.path.join(racine, nom)
+    for chemin in sorted(chemins):
+        m = _FICHIER.match(os.path.basename(chemin))
+        if not m:
+            continue
+        cle = (m.group(1).capitalize(), int(m.group(2)))
+        if cle not in trouves or chemin.lower().endswith('.txt'):
+            trouves[cle] = chemin
     return [(g, n, chemin) for (g, n), chemin in sorted(trouves.items())]
+
+
+def fichiers_myspace(dossier: str) -> List[Tuple[str, int, str]]:
+    """Fichiers MySpace reconnus dans un dossier et ses sous-dossiers."""
+    return fichiers_reconnus([os.path.join(racine, nom)
+                              for racine, _dirs, noms in os.walk(dossier) for nom in noms])
 
 
 def _lignes(chemin: str) -> Iterator[str]:
@@ -137,29 +146,109 @@ def lire_produit(ligne: str, constructeur: int) -> Optional[tuple]:
             ligne[40:88].strip(), ligne[88:90].strip(), ligne[90:130].strip())
 
 
+GENRES = ('Parts', 'Products')
+_TABLES = {'Parts': 'myspace_pieces', 'Products': 'myspace_produits'}
+_LIBELLE_GENRE = {'Parts': 'pièces', 'Products': 'produits'}
+_INDEX = (('idx_ms_pieces_ref', 'myspace_pieces', 'ref_cle'),
+          ('idx_ms_pieces_liee', 'myspace_pieces', 'ref_liee_cle'),
+          ('idx_ms_produits_tech', 'myspace_produits', 'ref_tech_cle'),
+          ('idx_ms_produits_com', 'myspace_produits', 'ref_com_cle'))
+
+
+def nom_constructeur(numero: int) -> str:
+    return CONSTRUCTEURS.get(numero, f"constructeur {numero}")
+
+
+def contenu_charge(base: BaseAgora) -> Dict[str, Dict[int, int]]:
+    """Lignes chargées par genre puis par constructeur : {'Parts': {1: 418970, …}, …}.
+    Lu dans la méta `contenu` ; un chargement antérieur à cette méta est compté une
+    fois (≈ 1 s sur 5 millions de lignes) puis mémorisé."""
+    brut = base.meta('contenu')
+    if brut:
+        try:
+            lu = json.loads(brut)
+            return {g: {int(n): int(v) for n, v in lu.get(g, {}).items()} for g in GENRES}
+        except (ValueError, AttributeError, TypeError):
+            pass                                            # méta abîmée : on recompte
+    if not myspace_charge(base):
+        return {g: {} for g in GENRES}
+    with base.connexion() as c:
+        contenu = {g: {n: v for n, v in c.execute(
+            f"SELECT constructeur, COUNT(*) FROM {_TABLES[g]} GROUP BY constructeur")}
+            for g in GENRES}
+        base.ecrire_meta(c, 'contenu', json.dumps(contenu))
+    return contenu
+
+
+def _liste(noms: List[str]) -> str:
+    return noms[0] if len(noms) == 1 else f"{', '.join(noms[:-1])} et {noms[-1]}"
+
+
+def resume_chargement(base: BaseAgora, fichiers: List[Tuple[str, int, str]]) -> str:
+    """Ce que charger ces fichiers changera, constructeur par constructeur (texte à
+    confirmer avant le chargement)."""
+    contenu = contenu_charge(base)
+    a_charger: Dict[int, List[str]] = {}
+    for genre, constructeur, _chemin in fichiers:
+        a_charger.setdefault(constructeur, []).append(genre)
+    lignes = ["Fichiers à charger :"]
+    for constructeur, genres in sorted(a_charger.items()):
+        quoi = _liste([_LIBELLE_GENRE[g] for g in GENRES if g in genres])
+        deja = [g for g in genres if contenu[g].get(constructeur)]
+        effet = ("remplace le chargement précédent" if len(deja) == len(genres)
+                 else "nouveau" if not deja
+                 else f"{_liste([_LIBELLE_GENRE[g] for g in deja])} remplacé(e)s, le reste nouveau")
+        lignes.append(f"• {nom_constructeur(constructeur)} (n° {constructeur}) : {quoi}, {effet}")
+    conserves = []
+    for constructeur in sorted({n for g in GENRES for n in contenu[g]}):
+        gardes = [g for g in GENRES if contenu[g].get(constructeur)
+                  and g not in a_charger.get(constructeur, [])]
+        if gardes:
+            conserves.append(f"{nom_constructeur(constructeur)} "
+                             f"({_liste([_LIBELLE_GENRE[g] for g in gardes])})")
+    if conserves:
+        lignes += ["", "Conservés tels quels : " + _liste(conserves) + "."]
+    return "\n".join(lignes)
+
+
 def charger_dossier(base: BaseAgora, dossier: str,
                     progression: Optional[Callable[[str], None]] = None) -> Dict[str, int]:
-    """Charge tous les fichiers MySpace d'un dossier dans `agora.db` (remplace le
-    chargement précédent). Retourne le nombre de lignes par fichier."""
+    """Charge les fichiers MySpace d'un dossier (cf. charger_fichiers)."""
     fichiers = fichiers_myspace(dossier)
     if not fichiers:
         raise ValueError("aucun fichier MySpace (Parts_N / Products_N, .zip ou .txt) dans ce dossier")
+    return charger_fichiers(base, fichiers, progression)
+
+
+def charger_fichiers(base: BaseAgora, fichiers: List[Tuple[str, int, str]],
+                     progression: Optional[Callable[[str], None]] = None) -> Dict[str, int]:
+    """Charge des fichiers MySpace (cf. fichiers_reconnus) dans `agora.db`, en une
+    transaction : chaque fichier remplace les lignes de son genre et de son
+    constructeur, les autres restent. Retourne le nombre de lignes par fichier."""
+    if not fichiers:
+        raise ValueError("aucun fichier MySpace (Parts_N / Products_N, .zip ou .txt)")
+    dossier = os.path.dirname(fichiers[0][2])
+    contenu = contenu_charge(base)
     comptes: Dict[str, int] = {}
     with base.connexion() as c:
-        c.executescript("""
-            DROP TABLE IF EXISTS myspace_pieces;
-            DROP TABLE IF EXISTS myspace_produits;
-            CREATE TABLE myspace_pieces (constructeur INTEGER, ref TEXT, ref_cle TEXT,
-                ref_liee TEXT, ref_liee_cle TEXT, designation TEXT, commandable INTEGER, statut TEXT);
-            CREATE TABLE myspace_produits (constructeur INTEGER, ref_tech TEXT, ref_com TEXT,
-                ref_tech_cle TEXT, ref_com_cle TEXT, code_marque TEXT, marque TEXT, pays TEXT,
-                designation TEXT);
-        """)
+        # Transaction explicite : un fichier illisible en cours de route annule tout,
+        # l'ancien chargement reste intact (connexion() ne valide qu'en fin de bloc)
+        c.execute("BEGIN")
+        c.execute("""CREATE TABLE IF NOT EXISTS myspace_pieces (constructeur INTEGER, ref TEXT,
+            ref_cle TEXT, ref_liee TEXT, ref_liee_cle TEXT, designation TEXT,
+            commandable INTEGER, statut TEXT)""")
+        c.execute("""CREATE TABLE IF NOT EXISTS myspace_produits (constructeur INTEGER,
+            ref_tech TEXT, ref_com TEXT, ref_tech_cle TEXT, ref_com_cle TEXT, code_marque TEXT,
+            marque TEXT, pays TEXT, designation TEXT)""")
+        # Index retirés pendant les insertions (plus rapide), reconstruits à la fin
+        for nom, _table, _colonne in _INDEX:
+            c.execute(f"DROP INDEX IF EXISTS {nom}")
         for genre, constructeur, chemin in fichiers:
             if progression:
                 progression(f"{os.path.basename(chemin)}…")
-            lire, table, n_col = ((lire_piece, 'myspace_pieces', 8) if genre == 'Parts'
-                                  else (lire_produit, 'myspace_produits', 9))
+            table = _TABLES[genre]
+            lire, n_col = (lire_piece, 8) if genre == 'Parts' else (lire_produit, 9)
+            c.execute(f"DELETE FROM {table} WHERE constructeur = ?", (constructeur,))
             requete = f"INSERT INTO {table} VALUES ({','.join('?' * n_col)})"
             paquet, total = [], 0
             for ligne in _lignes(chemin):
@@ -172,16 +261,14 @@ def charger_dossier(base: BaseAgora, dossier: str,
                     paquet = []
             c.executemany(requete, paquet)
             comptes[os.path.basename(chemin)] = total + len(paquet)
+            contenu[genre][constructeur] = total + len(paquet)
         if progression:
             progression("Index…")
-        c.executescript("""
-            CREATE INDEX idx_ms_pieces_ref ON myspace_pieces(ref_cle);
-            CREATE INDEX idx_ms_pieces_liee ON myspace_pieces(ref_liee_cle);
-            CREATE INDEX idx_ms_produits_tech ON myspace_produits(ref_tech_cle);
-            CREATE INDEX idx_ms_produits_com ON myspace_produits(ref_com_cle);
-        """)
+        for nom, table, colonne in _INDEX:
+            c.execute(f"CREATE INDEX {nom} ON {table}({colonne})")
         base.ecrire_meta(c, 'charge_le', datetime.now(timezone.utc).isoformat(timespec='seconds'))
         base.ecrire_meta(c, 'dossier', dossier)
+        base.ecrire_meta(c, 'contenu', json.dumps(contenu))
     return comptes
 
 

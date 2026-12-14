@@ -1123,18 +1123,27 @@ class FicheSiteDialog(QDialog):
             app_logger.warning(f"[Site] dossier du back-office illisible : {e}")
             admin = ''
         liens = liens_fiche(self.site.client.url, id_produit, admin)
+        from src.services.export_manager import (
+            CSV_FICHE_ECHEC, CSV_FICHE_GENERE, CSV_FICHE_SANS_APPAREIL)
         export = getattr(self.main_window, 'export_manager', None)
-        exporte, csv_genere, note_everyparts = self._exporter_compatibilites(export, f, id_produit)
+        issue, note_everyparts = self._exporter_compatibilites(export, f, id_produit)
         # Après l'export : la carte de la fiche (boutons back-office / site) passe au-dessus
-        # de l'entrée « Export CSV », et dit si le fichier everyparts a été généré
+        # de l'entrée « Export CSV », et dit ce qu'il en est du fichier everyparts
         historique = getattr(self.main_window, 'user_interaction_service', None)
         if historique is not None:
-            from .user_interaction_service import LIGNE_CSV_EVERYPARTS
+            from .user_interaction_service import (
+                LIGNE_CSV_EVERYPARTS, LIGNE_CSV_NON_GENERE, LIGNE_CSV_SANS_APPAREIL)
+            # Tout parti par l'API EveryParts : pas de CSV, la note le dit
+            ligne = {CSV_FICHE_GENERE: LIGNE_CSV_EVERYPARTS,
+                     CSV_FICHE_SANS_APPAREIL: LIGNE_CSV_SANS_APPAREIL,
+                     self.COMPATIBILITES_EN_FILE: ''}.get(issue, LIGNE_CSV_NON_GENERE)
             historique.add_to_history(texte_historique
                                       + (f"\n{note_everyparts}" if note_everyparts else "")
-                                      + (f"\n{LIGNE_CSV_EVERYPARTS}" if csv_genere else ""),
+                                      + (f"\n{ligne}" if ligne else ""),
                                       liens=liens, type_action='prestashop')
-        if not exporte:
+        # Pièce sans appareil : pas de fichier everyparts, et c'est normal ; les
+        # fenêtres se ferment comme après un export réussi
+        if issue == CSV_FICHE_ECHEC:
             self._signaler(f"Fiche {f.code} écrite sur le site (produit n° {id_produit}), mais « Exporter CSV » "
                            f"n'a rien produit pour la recherche « {self.recherche} » (voir l'historique). "
                            "Lancez-le depuis la fenêtre principale.", StyleManager.TEXTE_ERREUR_SOMBRE)
@@ -1149,14 +1158,21 @@ class FicheSiteDialog(QDialog):
                 fenetre.raise_()
                 fenetre.activateWindow()
 
+    # Issue de _exporter_compatibilites quand toutes les compatibilités partent par
+    # l'API EveryParts : pas de CSV, et ce n'est pas un échec
+    COMPATIBILITES_EN_FILE = 'file_everyparts'
+
     def _exporter_compatibilites(self, export, f: FicheSite, id_produit: int):
-        """(compatibilités prises en charge, CSV généré, ligne d'historique EveryParts).
+        """(issue, ligne d'historique EveryParts). Issue : CSV_FICHE_GENERE,
+        CSV_FICHE_SANS_APPAREIL, CSV_FICHE_ECHEC ou COMPATIBILITES_EN_FILE.
 
         En production, avec le référentiel EveryParts chargé, les appareils retrouvés entrent
         dans la file d'attente de l'API (menu Site → Compatibilités EveryParts) et seules les
-        autres lignes partent dans le CSV. Sinon, ou en cas de souci, le CSV complet habituel."""
+        autres lignes partent dans le CSV. Sinon, ou en cas de souci, le CSV complet habituel
+        (pièce sans appareil : sans objet, pas un échec)."""
+        from src.services.export_manager import CSV_FICHE_ECHEC, CSV_FICHE_GENERE
         if export is None:
-            return False, False, ''
+            return CSV_FICHE_ECHEC, ''
         try:
             env = getattr(getattr(self.site, 'client', None), 'environnement', '')
             from src.utils.everyparts.base import BaseEveryParts, chemin_par_defaut
@@ -1170,17 +1186,16 @@ class FicheSiteDialog(QDialog):
                             f"{ajoutees} nouvelle(s) dans la file d'attente")
                     app_logger.info(f"[Site] {f.code} (produit n° {id_produit}) : {note}")
                     if not rapprochement.restantes:
-                        return True, False, note
-                    genere = bool(export.exporter_csv_lignes(rapprochement.restantes, f.code, id_produit))
-                    return genere, genere, note
+                        return self.COMPATIBILITES_EN_FILE, note
+                    genere = export.exporter_csv_lignes(rapprochement.restantes, f.code, id_produit)
+                    return (CSV_FICHE_GENERE if genere else CSV_FICHE_ECHEC), note
         except Exception as e:
             app_logger.error(f"[Site] file EveryParts de {f.code} en échec, CSV complet : {e}", exc_info=True)
         try:
-            genere = bool(export.exporter_csv_fiche(self.recherche, f.code, id_produit))
+            return export.exporter_csv_fiche(self.recherche, f.code, id_produit), ''
         except Exception as e:
             app_logger.error(f"[Site] export CSV de {f.code} en échec : {e}", exc_info=True)
-            genere = False
-        return genere, genere, ''
+            return CSV_FICHE_ECHEC, ''
 
     # --- Champs à corriger ---------------------------------------------------------------
     def _verifier(self, f: FicheSite, pour_maj: bool = False) -> bool:

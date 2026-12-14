@@ -89,8 +89,21 @@ class SEOService:
             detailed_message += f"\n==> Fabricants inclus: {result['info']['fabricants_count']}"
         if result['info']['truncated']:
             detailed_message += "\n==> Titre raccourci (mots entiers retirés pour tenir dans la largeur)"
+        if result['info'].get('synonyme'):
+            detailed_message += f"\n==> Nom courant ajouté : « {result['info']['synonyme']} »"
+        lien = None
+        if result['info'].get('libelle_trop_court'):
+            # Libellé d'un seul mot : rien d'automatique ne rend « Support four Neff »
+            # pertinent (audit SEO + SEA 2026-12-11), seul un libellé plus précis
+            from urllib.parse import quote
+            from src.core.constants import UIConfig
+            ref = search_data['reference']
+            detailed_message += ("\n==> Libellé d'un seul mot : le préciser (« Support de "
+                                 "grille » plutôt que « Support ») rendrait le titre plus pertinent")
+            lien = (UIConfig.LIEN_HISTORIQUE_LIBELLE + quote(ref, safe=""),
+                    f"Compléter le libellé de {ref}  (⌘⇧L)")
 
-        self.main_window.user_interaction_service.add_to_history(detailed_message)
+        self.main_window.user_interaction_service.add_to_history(detailed_message, lien=lien)
         self.main_window.statusbar.showMessage(status_msg, 3000)
             
         
@@ -771,5 +784,17 @@ class SEOService:
 
     @classmethod
     def _classer_fabricants(cls, poids_fabricants: Dict[str, int]) -> List[str]:
-        """Fabricants du plus grand au plus petit nombre de modèles compatibles."""
-        return cls._par_poids(poids_fabricants) if poids_fabricants else ["multi-marques"]
+        """
+        Fabricants du plus grand au plus petit nombre de modèles compatibles, les
+        marques connues en France d'abord (MarquesConnues) parmi celles qui équipent
+        au moins PART_MINIMALE des modèles de la première : « Bauknecht, Whirlpool »
+        devient « Whirlpool, Bauknecht ». Le titre de fiche suit le même ordre.
+        """
+        if not poids_fabricants:
+            return ["multi-marques"]
+        from src.core.constants import MarquesConnues
+        par_poids = cls._par_poids(poids_fabricants)
+        seuil = poids_fabricants[par_poids[0]] * MarquesConnues.PART_MINIMALE
+        connues = [m for m in par_poids
+                   if m.casefold() in MarquesConnues.MARQUES and poids_fabricants[m] >= seuil]
+        return connues + [m for m in par_poids if m not in connues]

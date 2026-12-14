@@ -235,3 +235,40 @@ class TestSansService:
                              'modele_name', 'reference_modele', 'commercial_reference']
         assert lignes[1] == ['REF123', 'Aspirateur', 'Samsung',
                              'SC4520 - PowerBrush 20', 'SC4520', 'PowerBrush 20']
+
+
+# --- Export automatique après l'écriture d'une fiche (2026-12-11) -----------------------
+class _FenetreFiche:
+    def __init__(self):
+        self.historique = []
+
+
+def _manager_fiche(monkeypatch, donnees, ecrit=True):
+    from src.services import export_manager as em
+    manager = ExportManagerService(_FenetreFiche())
+    monkeypatch.setattr(manager, '_get_export_data', lambda terme: donnees)
+    monkeypatch.setattr(manager, '_add_to_history', lambda m: manager.main_window.historique.append(m))
+    ecritures = []
+    monkeypatch.setattr(manager, '_execute_csv_export',
+                        lambda data, ref, produit=None: ecritures.append((ref, produit)) or ecrit)
+    return em, manager, ecritures
+
+
+def test_fiche_sans_appareil_csv_sans_objet(monkeypatch):
+    """Pièce sans appareil : rien à écrire, ce n'est pas un échec, et pas de
+    « [!] Export annulé » dans l'historique."""
+    em, manager, ecritures = _manager_fiche(monkeypatch, [])
+    assert manager.exporter_csv_fiche('C1', 'SCS1', 12) == em.CSV_FICHE_SANS_APPAREIL
+    assert ecritures == [] and manager.main_window.historique == []
+
+
+def test_fiche_avec_appareils_csv_genere(monkeypatch):
+    em, manager, ecritures = _manager_fiche(monkeypatch, [('Beko', 'M1', 'Lave-linge', 'C1')])
+    assert manager.exporter_csv_fiche('C1', 'SCS1', 12) == em.CSV_FICHE_GENERE
+    assert ecritures == [('SCS1', {'ref_interne': 'SCS1', 'id_product': 12})]
+
+
+def test_fiche_csv_en_echec(monkeypatch):
+    em, manager, _ = _manager_fiche(monkeypatch, [('Beko', 'M1', 'Lave-linge', 'C1')], ecrit=None)
+    assert manager.exporter_csv_fiche('C1', 'SCS1', 12) == em.CSV_FICHE_ECHEC
+    assert manager.exporter_csv_fiche('', 'SCS1', 12) == em.CSV_FICHE_ECHEC

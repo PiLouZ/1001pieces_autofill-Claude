@@ -33,8 +33,10 @@ from src.utils.agora.client import (APPAREILS, INFO, ClientAgora, ErreurAgora,
                                     lire_cle)
 from src.utils.agora.conversion import (cle_marque, code_emg_propose, libelle_piece,
                                         lignes_appareils, prix_emg)
-from src.utils.agora.myspace import (COMMANDABLE, CONSTRUCTEURS, SANS_FICHIER, FamilleAgora,
-                                     FamillesMySpace, charger_dossier, myspace_charge)
+from src.utils.agora.myspace import (COMMANDABLE, CONSTRUCTEURS, GENRES, SANS_FICHIER,
+                                     FamilleAgora, FamillesMySpace, charger_fichiers,
+                                     contenu_charge, fichiers_reconnus, myspace_charge,
+                                     nom_constructeur, resume_chargement)
 from src.utils.agora.stockage import BaseAgora, cle_ref
 from .style_manager import StyleManager
 
@@ -55,13 +57,13 @@ class ChargementMySpace(QThread):
     etape = pyqtSignal(str)
     termine = pyqtSignal(object, str)          # comptes, erreur
 
-    def __init__(self, base: BaseAgora, dossier: str, parent=None):
+    def __init__(self, base: BaseAgora, fichiers: list, parent=None):
         super().__init__(parent)
-        self.base, self.dossier = base, dossier
+        self.base, self.fichiers = base, fichiers          # cf. fichiers_reconnus
 
     def run(self):
         try:
-            self.termine.emit(charger_dossier(self.base, self.dossier, self.etape.emit), '')
+            self.termine.emit(charger_fichiers(self.base, self.fichiers, self.etape.emit), '')
         except Exception as e:
             self.termine.emit(None, str(e))
 
@@ -226,14 +228,18 @@ class SaisieAgora(QDialog):
         charge = myspace_charge(self.base)
         if charge:
             date = (self.base.meta('charge_le') or '')[:10]
-            self.bandeau_myspace.setText(f"Fichiers MySpace chargés le {date}.")
+            contenu = contenu_charge(self.base)
+            noms = [nom_constructeur(n) for n in sorted({n for g in GENRES for n in contenu[g]})]
+            self.bandeau_myspace.setText(
+                f"Fichiers MySpace chargés (dernier chargement le {date})"
+                + (f" : {', '.join(noms)}." if noms else "."))
             self.bandeau_myspace.setStyleSheet(StyleManager.TEXTE_SECONDAIRE)
-            self.bouton_myspace.setText("Recharger…")
+            self.bouton_myspace.setText("Ajouter ou mettre à jour…")
         else:
             self.bandeau_myspace.setText(
                 "Fichiers MySpace non chargés : sans eux, ni famille de références ni marque "
                 "des appareils. Téléchargez-les sur myspace2.agoraplus.com (un fichier Parts_N "
-                "et Products_N par constructeur), puis chargez le dossier.")
+                "et Products_N par constructeur), puis chargez-les.")
 
     def _maj_quota(self):
         if not lire_cle():
@@ -248,21 +254,47 @@ class SaisieAgora(QDialog):
 
     # --- MySpace ---------------------------------------------------------------------
     def choisir_dossier_myspace(self):
-        from src.utils.boites import choisir_dossier
-        dossier = os.path.dirname(self.base.meta('dossier') or '') or os.path.expanduser('~')
+        from src.utils.boites import choisir_fichiers_a_ouvrir
+        precedent = self.base.meta('dossier') or ''
+        dossier = (precedent if os.path.isdir(precedent)
+                   else os.path.dirname(precedent) or os.path.expanduser('~'))
         # Sélecteur dessiné par Qt (natif=False) : le natif macOS, ouvert depuis une
         # fenêtre non modale, peut rester invisible et bloquer tous les clics (cf. boites)
-        choisir_dossier(self, "Dossier des fichiers MySpace (Parts_N, Products_N)", dossier,
-                        self.charger_myspace, natif=False)
+        choisir_fichiers_a_ouvrir(
+            self, "Fichiers MySpace à charger (Cmd+A : tous)", dossier,
+            "Fichiers MySpace (Parts_*.txt Parts_*.zip Products_*.txt Products_*.zip)"
+            ";;Tous les fichiers (*)",
+            self.confirmer_myspace, natif=False)
 
-    def charger_myspace(self, dossier: str):
-        if not dossier or self._thread is not None:
+    def confirmer_myspace(self, chemins: List[str]):
+        """Dit ce que les fichiers choisis remplacent, ajoutent et laissent en place,
+        puis charge sur « Oui »."""
+        if not chemins or self._thread is not None:
+            return
+        from src.utils.boites import demander_oui_non
+        fichiers = fichiers_reconnus(chemins)
+        retenus = {chemin for _g, _n, chemin in fichiers}
+        ignores = sorted(os.path.basename(c) for c in chemins if c not in retenus)
+        if not fichiers:
+            self.bandeau_myspace.setText(
+                "Aucun fichier MySpace parmi ceux choisis : il faut des Parts_N ou "
+                "Products_N (.txt ou .zip).")
+            self.bandeau_myspace.setStyleSheet(StyleManager.BANDEAU_AVERTISSEMENT)
+            return
+        message = resume_chargement(self.base, fichiers)
+        if ignores:
+            message += "\n\nIgnorés : " + ", ".join(ignores) + "."
+        demander_oui_non(self, "Charger les fichiers MySpace", message + "\n\nCharger ?",
+                         lambda: self.charger_myspace(fichiers), defaut=None)
+
+    def charger_myspace(self, fichiers: list):
+        if not fichiers or self._thread is not None:
             return
         self.bouton_myspace.setEnabled(False)
         from .agora_fiche import _TACHES
         # Sans parent, gardé dans _TACHES : fermer la fenêtre pendant le chargement ne
         # détruit pas le thread en cours (arrêt de l'application)
-        self._thread = ChargementMySpace(self.base, dossier)
+        self._thread = ChargementMySpace(self.base, fichiers)
         _TACHES.add(self._thread)
         self._thread.finished.connect(lambda t=self._thread: _TACHES.discard(t))
         self._thread.etape.connect(self._etape_myspace)

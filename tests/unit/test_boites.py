@@ -115,6 +115,34 @@ def test_dossier_natif_ou_dessine_par_qt(parent, natif):
     d.reject()
 
 
+@pytest.mark.parametrize('natif', [True, False])
+def test_plusieurs_fichiers(parent, natif):
+    """choisir_fichiers_a_ouvrir rend la liste des fichiers choisis."""
+    dossier = tempfile.mkdtemp()
+    chemins = [os.path.join(dossier, n) for n in ('Parts_1.txt', 'Products_1.txt')]
+    for chemin in chemins:
+        open(chemin, 'w').close()
+    recus = []
+    d = boites.choisir_fichiers_a_ouvrir(parent, "T", dossier, "Tous (*)", recus.append,
+                                         natif=natif)
+    assert d.fileMode() == d.ExistingFiles and d.isModal()
+    if not natif:
+        from PyQt5.QtWidgets import QFileDialog
+        assert d.labelText(QFileDialog.Accept) == "Ouvrir"
+        assert d.labelText(QFileDialog.FileName) == "Fichiers :"
+    d.selectFile('"Parts_1.txt" "Products_1.txt"')
+    d.accept()
+    assert len(recus) == 1
+    assert sorted(os.path.realpath(c) for c in recus[0]) == sorted(os.path.realpath(c) for c in chemins)
+
+
+def test_plusieurs_fichiers_annule(parent):
+    recus = []
+    d = boites.choisir_fichiers_a_ouvrir(parent, "T", "", "Tous (*)", recus.append)
+    d.reject()
+    assert recus == []
+
+
 def test_selecteur_dessine_par_qt_en_francais(parent):
     from PyQt5.QtWidgets import QFileDialog
     d = boites.choisir_dossier(parent, "T", tempfile.mkdtemp(), lambda _c: None, natif=False)
