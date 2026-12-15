@@ -2,14 +2,34 @@
 
 Règle française : 0 et 1 au singulier, pluriel à partir de 2.
 
-Le pluriel automatique accorde CHAQUE mot du groupe donné : on n'y met donc que les mots qui
-s'accordent (nom + adjectifs/participes), le reste du message reste en dehors.
+Le pluriel automatique accorde chaque mot du groupe donné, sauf « non », et s'arrête à la
+première préposition (« à valider », « d'EveryParts » restent tels quels). Mieux vaut n'y mettre
+que les mots qui s'accordent (nom + adjectifs/participes), le reste du message en dehors.
     f"{accorder(n, 'fiche ajoutée')} depuis minuit, {forme(n, 'envoyée')} demain"
 Pour un pluriel irrégulier ou un groupe coupé par un mot invariable, donner le pluriel en entier :
     accorder(n, "modèle inconnu d'EveryParts écarté", "modèles inconnus d'EveryParts écartés")
 """
 
 from typing import Optional
+
+
+# Mots qui ne prennent jamais la marque du pluriel (« lignes non importées »)
+_INVARIABLES = {'non'}
+# Prépositions : ce qui suit est un complément, qui garde son propre nombre
+# (« propositions à valider », « lignes pour le CSV ») ; l'accord s'arrête là
+_PREPOSITIONS = {'à', 'au', 'aux', 'de', 'du', 'des', 'en', 'pour', 'sans', 'sur', 'par',
+                 'avec', 'dans', 'chez', 'sous', 'entre', 'vers'}
+
+
+def _pluriel_groupe(singulier: str) -> str:
+    mots = singulier.split(' ')
+    for i, mot in enumerate(mots):
+        bas = mot.lower()
+        if bas in _PREPOSITIONS or bas.startswith(("d'", "d’")):
+            break
+        if bas not in _INVARIABLES:
+            mots[i] = _pluriel_mot(mot)
+    return ' '.join(mots)
 
 
 def _pluriel_mot(mot: str) -> str:
@@ -23,7 +43,7 @@ def _pluriel_mot(mot: str) -> str:
 def forme(n: int, singulier: str, pluriel: Optional[str] = None) -> str:
     """Les mots seuls, accordés à n (sans le nombre)."""
     if n is not None and n > 1:
-        return pluriel if pluriel is not None else ' '.join(_pluriel_mot(m) for m in singulier.split(' '))
+        return pluriel if pluriel is not None else _pluriel_groupe(singulier)
     return singulier
 
 
