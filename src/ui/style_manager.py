@@ -270,17 +270,9 @@ class StyleManager:
         "QPushButton:hover { background-color: #268a4e; }"
     )
 
-    # « Auto-complétés à vérifier (N) | Tout valider » (v3.89.2) : deux moitiés
-    # accolées, même géométrie que le cluster ci-dessus (même hauteur dans la barre
-    # d'état). Bleu = consulter (couleur principale), vert = valider (comme les
-    # actions finales des fenêtres) : deux gestes, deux couleurs.
-    AUTOCOMPLETES_OUVRIR_BTN = (
-        "QPushButton { background-color: #0d6efd; color: white; font-weight: bold;"
-        " border: 2px solid #0d6efd; border-top-left-radius: 4px; border-bottom-left-radius: 4px;"
-        " border-top-right-radius: 0px; border-bottom-right-radius: 0px;"
-        " padding: 3px 9px; font-size: 11px; }"
-        "QPushButton:hover { background-color: #0b5ed7; border-color: #0b5ed7; }"
-    )
+    # « Tout valider » des auto-complétés (v3.89.2), accolé à droite de leur bouton
+    # « filtre | fenêtre » (bleu = consulter, vert = valider : deux gestes, deux
+    # couleurs), même géométrie que le cluster ci-dessus.
     AUTOCOMPLETES_VALIDER_BTN = (
         "QPushButton { background-color: #198754; color: white; font-weight: bold;"
         " border: 2px solid #198754; border-left: 1px solid white;"
@@ -291,22 +283,39 @@ class StyleManager:
         " border-left: 1px solid white; }"
     )
 
-    # « Suggestions à valider (N) » (v3.92.0) : même géométrie que le cluster, en
-    # ambre (couleur historique de l'ancien bandeau) — distinct de l'orange des
-    # incomplètes. Texte foncé : le blanc sur ambre serait illisible.
-    SUGGESTIONS_BTN = (
-        "QPushButton { background-color: #ffc107; color: #4e342e; font-weight: bold;"
-        " border: 2px solid #e0a800; border-radius: 4px; padding: 3px 9px; font-size: 11px; }"
-        "QPushButton:hover { background-color: #e0a800; }"
-    )
+    # Boutons « filtre | fenêtre » de la barre d'état (BoutonFiltreFenetre) :
+    # (fond, survol, enfoncé, texte, trait de séparation entre les moitiés).
+    # Mêmes teintes que les boutons d'origine ; enfoncé = filtre actif.
+    COULEURS_FILTRE_SUGGESTIONS = ("#ffc107", "#e0a800", "#c69500", "#4e342e",
+                                   "rgba(78, 52, 46, 0.35)")
+    COULEURS_FILTRE_AUTOCOMPLETES = ("#0d6efd", "#0b5ed7", "#0a4fb8", "white", "white")
+    COULEURS_FILTRE_TYPES = ("#138a72", "#0f6e5b", "#0b5546", "white", "white")
+    # Contour du filtre actif, le même pour toutes les couleurs
+    CONTOUR_FILTRE_ACTIF = "#263238"
 
-    # « Types proposés (N) » (règles de nomenclature, lot 4) : même géométrie, en
-    # vert d'eau foncé — la teinte claire des cellules Type concernées.
-    TYPES_PROPOSES_BTN = (
-        "QPushButton { background-color: #138a72; color: white; font-weight: bold;"
-        " border: 2px solid #138a72; border-radius: 4px; padding: 3px 9px; font-size: 11px; }"
-        "QPushButton:hover { background-color: #0f6e5b; border-color: #0f6e5b; }"
-    )
+    @staticmethod
+    def bouton_barre_etat_moitie(fond: str, survol: str, enfonce: str, texte: str,
+                                 trait: str, cote: str, icone_seule: bool = False) -> str:
+        """Une moitié d'un bouton accolé de la barre d'état, même géométrie que
+        les autres (bordure 2 px, police 11 px). `cote` : 'gauche' (coins
+        arrondis à gauche), 'milieu' (aucun) ou 'droite' ; les moitiés qui en
+        suivent une autre ont un trait de séparation à gauche. Enfoncée
+        (:checked) : fond plus sombre et contour foncé, c'est le filtre actif."""
+        rayon_g = 4 if cote == 'gauche' else 0
+        rayon_d = 4 if cote == 'droite' else 0
+        trait_g = f" border-left: 1px solid {trait};" if cote != 'gauche' else ""
+        padding = "3px 0px" if icone_seule else "3px 9px"
+        largeur = " min-width: 26px; max-width: 26px;" if icone_seule else ""
+        return (
+            f"QPushButton {{ background-color: {fond}; color: {texte}; font-weight: bold;"
+            f" border: 2px solid {fond};{trait_g}"
+            f" border-top-left-radius: {rayon_g}px; border-bottom-left-radius: {rayon_g}px;"
+            f" border-top-right-radius: {rayon_d}px; border-bottom-right-radius: {rayon_d}px;"
+            f" padding: {padding}; font-size: 11px;{largeur} }}"
+            f"QPushButton:hover {{ background-color: {survol}; border-color: {survol};{trait_g} }}"
+            f"QPushButton:checked {{ background-color: {enfonce};"
+            f" border: 2px solid {StyleManager.CONTOUR_FILTRE_ACTIF}; }}"
+        )
 
     # Bandeau d'alerte d'une règle trouvée sous une zone grise (écran Règles)
     BANDEAU_ZONE_GRISE = (

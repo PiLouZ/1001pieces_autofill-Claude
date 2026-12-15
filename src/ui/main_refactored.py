@@ -774,18 +774,21 @@ class MainWindow(QMainWindow):
         from ..utils.qt_imports import QPushButton, QWidget, QHBoxLayout
         import qtawesome as qta
 
-        # « Suggestions à valider (N) » juste après (remplace le bandeau au-dessus
-        # de la recherche, v3.92.0) : ouvre la fenêtre de validation, masqué tant
+        # « Suggestions à valider (N) | ⧉ » juste après (remplace le bandeau
+        # au-dessus de la recherche, v3.92.0) : le nom filtre le tableau sur ces
+        # appareils, la case accolée ouvre la fenêtre de validation ; masqué tant
         # que N = 0. Pas de « Tout valider » : une suggestion n'est jamais écrite
         # sans regard humain, à la différence d'un auto-complété déjà en base.
-        self.suggestions_btn = QPushButton()
-        self.suggestions_btn.setIcon(qta.icon('fa5s.lightbulb', color='#4e342e'))
-        self.suggestions_btn.setStyleSheet(StyleManager.SUGGESTIONS_BTN)
-        self.suggestions_btn.setToolTip(
+        from .bouton_filtre_fenetre import BoutonFiltreFenetre
+        from ..data.filtre_traitement import SUGGESTIONS, AUTOCOMPLETES
+        self.suggestions_btn = BoutonFiltreFenetre(
+            StyleManager.COULEURS_FILTRE_SUGGESTIONS,
             "Type ou Fabricant proposés d'après des références voisines, pas encore "
-            "écrits.\nClic : fenêtre de validation. Une cellule surlignée se valide "
-            "aussi seule, d'un clic.")
-        self.suggestions_btn.clicked.connect(self._open_suggestion_validation_dialog)
+            "écrits.\nClic : n'afficher que ces appareils dans le tableau (re-clic : "
+            "tout réafficher). Une cellule surlignée se valide seule, d'un clic.",
+            "Ouvrir la fenêtre de validation des suggestions",
+            sur_filtre=lambda: self._basculer_filtre_traitement(SUGGESTIONS),
+            sur_fenetre=self._open_suggestion_validation_dialog)
         self.suggestions_btn.setVisible(False)
         self.statusbar.insertWidget(1, self.suggestions_btn)
         self._rafraichir_bouton_suggestions()
@@ -809,23 +812,22 @@ class MainWindow(QMainWindow):
                 "la colonne sélectionnée", 'a_verifier'))
         self.a_verifier_prev_btn, self.a_verifier_next_btn = fleches_a_verifier
         cadre.addWidget(self.a_verifier_prev_btn)
-        paire = QWidget()
-        groupe = QHBoxLayout(paire)
-        groupe.setContentsMargins(0, 0, 0, 0)
-        groupe.setSpacing(0)
-        cadre.addWidget(paire)
-        self.autocompletes_btn = QPushButton()
-        self.autocompletes_btn.setIcon(qta.icon('fa5s.magic', color='white'))
-        self.autocompletes_btn.setStyleSheet(StyleManager.AUTOCOMPLETES_OUVRIR_BTN)
-        self.autocompletes_btn.setToolTip(
-            "Type ou Fabricant écrits par l'auto-complétion d'un import, à contrôler")
-        self.autocompletes_btn.clicked.connect(self._open_autocompletion_review_dialog)
-        groupe.addWidget(self.autocompletes_btn)
+        # « Auto-complétés à vérifier (N) | ⧉ | Tout valider » : filtre, fenêtre
+        # de vérification, validation en masse
         self.autocompletes_valider_btn = QPushButton("Tout valider")
         self.autocompletes_valider_btn.setIcon(qta.icon('fa5s.check-double', color='white'))
         self.autocompletes_valider_btn.setStyleSheet(StyleManager.AUTOCOMPLETES_VALIDER_BTN)
         self.autocompletes_valider_btn.clicked.connect(self._confirmer_tout_valider_autocompletes)
-        groupe.addWidget(self.autocompletes_valider_btn)
+        self.autocompletes_btn = BoutonFiltreFenetre(
+            StyleManager.COULEURS_FILTRE_AUTOCOMPLETES,
+            "Type ou Fabricant écrits par l'auto-complétion d'un import, à contrôler."
+            "\nClic : n'afficher que ces appareils dans le tableau (re-clic : tout "
+            "réafficher).",
+            "Ouvrir la fenêtre « Auto-complétés à vérifier »",
+            sur_filtre=lambda: self._basculer_filtre_traitement(AUTOCOMPLETES),
+            sur_fenetre=self._open_autocompletion_review_dialog,
+            suite=self.autocompletes_valider_btn)
+        cadre.addWidget(self.autocompletes_btn)
         cadre.addWidget(self.a_verifier_next_btn)
         if hasattr(self, 'table_controller'):
             self.table_controller.set_a_verifier_nav_buttons(*fleches_a_verifier)
@@ -1270,6 +1272,12 @@ class MainWindow(QMainWindow):
         Validation = applique les seules lignes cochées via `_apply_suggestion_decisions`
         (batché, historisé). Non bloquant (show() + callback).
         """
+        from .fenetre_unique import fenetre_ouverte, mettre_au_premier_plan, ouvrir_unique
+        # Déjà ouverte : ramenée devant sans la recharger (cases cochées conservées)
+        existante = fenetre_ouverte(self, 'suggestions')
+        if existante is not None:
+            mettre_au_premier_plan(existante)
+            return
         model = self.table_controller.model
         if not model or not hasattr(model, 'suggestions_snapshot'):
             return
@@ -1303,12 +1311,15 @@ class MainWindow(QMainWindow):
                 db_field, current_value, suggestions=candidates, sur_resultat=sur_resultat
             )
 
-        self._suggestion_validation_dialog = SuggestionValidationDialog(
-            self, snapshot, on_validate=_on_validate, value_picker=_pick_value,
-            on_refuse=self._refuser_suggestions,
-            preuves=lambda entree: self.db_manager.voter_par_pieces(entree['db_id']),
-        )
-        self._suggestion_validation_dialog.show()
+        def _creer():
+            dialogue = SuggestionValidationDialog(
+                self, snapshot, on_validate=_on_validate, value_picker=_pick_value,
+                on_refuse=self._refuser_suggestions,
+                preuves=lambda entree: self.db_manager.voter_par_pieces(entree['db_id']),
+            )
+            dialogue.show()
+            return dialogue
+        self._suggestion_validation_dialog = ouvrir_unique(self, 'suggestions', _creer)
 
     def _rafraichir_bouton_suggestions(self):
         """Compteur et visibilité du bouton « Suggestions à valider (N) », d'après
@@ -1320,6 +1331,10 @@ class MainWindow(QMainWindow):
         n = model.pending_suggestions_count if model is not None else 0
         bouton.setText(f"Suggestions à valider ({n})")
         bouton.setVisible(n > 0)
+        desactiver = getattr(self, '_desactiver_filtre_si_vide', None)
+        if desactiver is not None:
+            from ..data.filtre_traitement import SUGGESTIONS
+            desactiver(SUGGESTIONS, n)
 
     def _rafraichir_bouton_autocompletes(self):
         """Compteur du bouton « Auto-complétés à vérifier (N) » et italique des
@@ -1349,6 +1364,10 @@ class MainWindow(QMainWindow):
                                f"sans ouvrir la fenêtre (une confirmation est demandée)")
         groupe = getattr(self, 'autocompletes_groupe', None)
         (groupe or bouton).setVisible(n > 0)
+        desactiver = getattr(self, '_desactiver_filtre_si_vide', None)
+        if desactiver is not None:
+            from ..data.filtre_traitement import AUTOCOMPLETES
+            desactiver(AUTOCOMPLETES, n)
 
     @staticmethod
     def _repartition_confiance(entrees):
@@ -1466,6 +1485,12 @@ class MainWindow(QMainWindow):
         champ modifié, puis les appareils cochés sont marqués vérifiés.
         """
         from .autocompletion_review_dialog import AutocompletionReviewDialog, regrouper_traces
+        from .fenetre_unique import fenetre_ouverte, mettre_au_premier_plan, ouvrir_unique
+        # Déjà ouverte : ramenée devant sans la recharger (cases cochées conservées)
+        existante = fenetre_ouverte(self, 'autocompletes')
+        if existante is not None:
+            mettre_au_premier_plan(existante)
+            return
         entrees = regrouper_traces(self.db_manager.lire_autocompletions_a_verifier())
         self._rafraichir_bouton_autocompletes()
         if not entrees:
@@ -1488,11 +1513,14 @@ class MainWindow(QMainWindow):
             self.autocompletion_service.show_field_values_dialog(
                 db_field, current_value, suggestions=candidates, sur_resultat=sur_resultat)
 
-        self._autocompletion_review_dialog = AutocompletionReviewDialog(
-            self, entrees, on_validate=_on_validate, value_picker=_pick_value,
-            on_refuse=self._refuser_autocompletions,
-            preuves=lambda entree: self.db_manager.voter_par_pieces(entree['id']))
-        self._autocompletion_review_dialog.show()
+        def _creer():
+            dialogue = AutocompletionReviewDialog(
+                self, entrees, on_validate=_on_validate, value_picker=_pick_value,
+                on_refuse=self._refuser_autocompletions,
+                preuves=lambda entree: self.db_manager.voter_par_pieces(entree['id']))
+            dialogue.show()
+            return dialogue
+        self._autocompletion_review_dialog = ouvrir_unique(self, 'autocompletes', _creer)
 
     @staticmethod
     def _provenance_suggestion(candidate):
@@ -2731,6 +2759,68 @@ class MainWindow(QMainWindow):
                 app_logger.info(f"🔄 Synchronisation incomplete_button_service: filtre {'activé' if checked else 'désactivé'}")
 
             self.sorting_filtering_service.toggle_incomplete_filter()
+            self._synchroniser_boutons_filtre()
+
+    # ── Filtres de la barre d'état (un seul actif à la fois) ─────────────────
+    def _boutons_filtre_traitement(self) -> dict:
+        """{genre: BoutonFiltreFenetre} des filtres autres que « Lignes à traiter »."""
+        from ..data.filtre_traitement import SUGGESTIONS, AUTOCOMPLETES, TYPES_PROPOSES
+        revue = getattr(self, 'revue_nomenclature', None)
+        boutons = {SUGGESTIONS: getattr(self, 'suggestions_btn', None),
+                   AUTOCOMPLETES: getattr(self, 'autocompletes_btn', None),
+                   TYPES_PROPOSES: getattr(revue, 'bouton', None)}
+        return {g: b for g, b in boutons.items() if hasattr(b, 'set_actif')}
+
+    def _basculer_filtre_traitement(self, genre: str):
+        """Clic sur le nom d'un bouton « filtre | fenêtre » : n'afficher que ces
+        appareils (le filtre actif, « Lignes à traiter » compris, est remplacé),
+        ou tout réafficher si ce filtre était déjà actif."""
+        service = getattr(self, 'sorting_filtering_service', None)
+        if not service:
+            return
+        service.basculer_filtre(genre)
+        self._synchroniser_boutons_filtre()
+        from ..data.filtre_traitement import LIBELLES
+        from ..utils.pluriel import accorder
+        if hasattr(self, 'statusbar'):
+            if service.filtre_actif == genre:
+                total = getattr(getattr(self, 'table_controller', None), 'total_rows', 0)
+                self.statusbar.showMessage(
+                    f"Filtre « {LIBELLES[genre]} » : {accorder(total, 'appareil affiché')}",
+                    Config.STATUS_MESSAGE_TIMEOUT)
+            else:
+                self.statusbar.showMessage(f"Filtre « {LIBELLES[genre]} » retiré",
+                                           Config.STATUS_MESSAGE_TIMEOUT)
+
+    def _synchroniser_boutons_filtre(self):
+        """Chaque bouton de filtre enfoncé si, et seulement si, c'est le filtre actif."""
+        from ..data.filtre_traitement import INCOMPLETES
+        service = getattr(self, 'sorting_filtering_service', None)
+        actif = getattr(service, 'filtre_actif', None) if service else None
+        incompletes = actif == INCOMPLETES
+        if hasattr(self, 'incomplete_button_service'):
+            self.incomplete_button_service.set_filter_active(incompletes)
+        bouton = getattr(self, 'incomplete_filter_btn', None)
+        if bouton is not None:
+            bouton.setChecked(incompletes)
+        for genre, bouton in self._boutons_filtre_traitement().items():
+            bouton.set_actif(actif == genre)
+
+    def _desactiver_filtre_si_vide(self, genre: str, n: int):
+        """Plus aucun appareil de ce genre (dernier validé) : son filtre, s'il
+        était actif, se retire de lui-même et le tableau est réaffiché en entier,
+        comme pour « Lignes à traiter »."""
+        service = getattr(self, 'sorting_filtering_service', None)
+        if n > 0 or not service or getattr(service, 'filtre_actif', None) != genre:
+            return
+        from ..data.filtre_traitement import LIBELLES
+        app_logger.info(f"Filtre {genre} : plus aucun appareil, désactivation auto")
+        service.desactiver_filtre(genre)
+        self._synchroniser_boutons_filtre()
+        if hasattr(self, 'statusbar'):
+            self.statusbar.showMessage(
+                f"Plus aucun appareil dans « {LIBELLES[genre]} » : filtre retiré",
+                Config.STATUS_MESSAGE_TIMEOUT)
 
     def _on_incomplete_filter_auto_disabled(self):
         """Gérer la désactivation automatique du filtre lignes incomplètes"""
@@ -2880,11 +2970,18 @@ class MainWindow(QMainWindow):
         """Ouvrir le dialogue de configuration des exports CSV + HTML (éventuellement
         sur l'onglet d'un bouton à gabarits, gabarit sélectionné : aperçu d'export)"""
         from .export_config_dialog import ExportConfigDialog
-        dialog = ExportConfigDialog(self.export_config_service, parent=self)
-        dialog.finished.connect(lambda _: self.ui_component_service.refresh_profile_menus())
-        if genre:
-            dialog.ouvrir_sur(genre, profil)
-        dialog.show()
+        from .fenetre_unique import ouvrir_unique
+
+        def _creer():
+            dialog = ExportConfigDialog(self.export_config_service, parent=self)
+            dialog.finished.connect(lambda _: self.ui_component_service.refresh_profile_menus())
+            if genre:
+                dialog.ouvrir_sur(genre, profil)
+            dialog.show()
+            return dialog
+        # Déjà ouverte : seulement l'onglet demandé, sans perdre la saisie en cours
+        return ouvrir_unique(self, 'config_exports', _creer,
+                             ramener=lambda d: d.ouvrir_sur(genre, profil) if genre else None)
 
     def _open_regles_nomenclature(self):
         """Menu Données → « Règles de nomenclature… » (lot 4, non bloquant)."""
@@ -2895,26 +2992,47 @@ class MainWindow(QMainWindow):
     def _open_history_view(self):
         """Ouvrir le dialogue de consultation de l'historique persistant."""
         from .history_view_dialog import HistoryViewDialog
-        dialog = HistoryViewDialog(self.history_service, parent=self)
-        dialog.show()
+        from .fenetre_unique import ouvrir_unique
+
+        def _creer():
+            dialog = HistoryViewDialog(self.history_service, parent=self)
+            dialog.show()
+            return dialog
+        return ouvrir_unique(self, 'historique', _creer)
 
     def _open_fiche_site_dialog(self, url: str = ''):
         """Lire une fiche du site (lien ou description collée), puis la fenêtre
         d'import, comme pour un PDF (CDC reprise des fiches, § 10.12). Avec `url`
         (lien collé dans le tableau) : la fiche est lue aussitôt."""
         from .fiche_site_import import SaisieFicheSite
-        dialog = SaisieFicheSite(self, url=url)
-        dialog.show()
-        if url:
-            dialog.lire()
+        from .fenetre_unique import ouvrir_unique
+
+        def _creer():
+            dialog = SaisieFicheSite(self, url=url)
+            dialog.show()
+            if url:
+                dialog.lire()
+            return dialog
+
+        def _ramener(dialog):
+            # Lien collé alors que la fenêtre est ouverte : il y est lu aussitôt
+            if url:
+                dialog.champ.setPlainText(url.strip())
+                dialog.lire()
+        return ouvrir_unique(self, 'lire_fiche_site', _creer, ramener=_ramener)
 
     def _open_agora_dialog(self):
         """Importer une pièce depuis Agora : famille MySpace, appareils compatibles
         et prix par l'API, puis la fenêtre d'import (src/ui/agora_import.py)."""
         from .agora_import import SaisieAgora
-        dialog = SaisieAgora(self)
-        self._rafraichir_quotas_a_la_fermeture(dialog)
-        dialog.show()
+        from .fenetre_unique import ouvrir_unique
+
+        def _creer():
+            dialog = SaisieAgora(self)
+            self._rafraichir_quotas_a_la_fermeture(dialog)
+            dialog.show()
+            return dialog
+        return ouvrir_unique(self, 'agora', _creer)
 
     def _rafraichir_quotas_a_la_fermeture(self, dialogue):
         """Quotas de la barre d'état relus quand la fenêtre Agora / EveryParts se ferme."""
@@ -2925,8 +3043,11 @@ class MainWindow(QMainWindow):
     def _open_fiche_site_agora(self):
         """Fiche PrestaShop et Cogilog de la pièce recherchée (src/ui/agora_fiche.py)."""
         from .agora_fiche import ouvrir_fiche_site
+        from .fenetre_unique import ouvrir_unique
         try:
-            ouvrir_fiche_site(self)
+            # Déjà ouverte (même pour une autre pièce) : ramenée devant, la saisie
+            # en cours n'est jamais remplacée
+            ouvrir_unique(self, 'fiche_1001pieces', lambda: ouvrir_fiche_site(self))
         except Exception as e:
             app_logger.error(f"Fiche PrestaShop / Cogilog : {e}", exc_info=True)
             self.statusbar.showMessage(f"Fiche PrestaShop / Cogilog non préparée : {e}", 8000)
@@ -2936,44 +3057,60 @@ class MainWindow(QMainWindow):
     def _open_regles_codes(self):
         """Règles des codes produit des fiches nouvelles (src/ui/agora_regles_codes.py)."""
         from .agora_regles_codes import ReglesCodesDialog
-        ReglesCodesDialog(self).show()
+        from .fenetre_unique import ouvrir_unique
+
+        def _creer():
+            dialog = ReglesCodesDialog(self)
+            dialog.show()
+            return dialog
+        return ouvrir_unique(self, 'regles_codes', _creer)
 
     def _open_reprise_site_dialog(self):
         """Importer les fiches du site en masse, par lots (CDC reprise des fiches,
         étape 4 et refonte) : une seule fenêtre à la fois (elle tient la session)."""
         from .reprise_site_dialog import RepriseSiteDialog
-        dialog = getattr(self, '_reprise_site_dialog', None)
-        if dialog is not None:
-            try:
-                dialog.raise_()
-                dialog.activateWindow()
-                return
-            except RuntimeError:        # fenêtre fermée (WA_DeleteOnClose)
-                pass
-        dialog = RepriseSiteDialog(self.db_manager, main_window=self)
-        dialog.destroyed.connect(lambda *_: setattr(self, '_reprise_site_dialog', None))
-        self._reprise_site_dialog = dialog
-        dialog.show()
+        from .fenetre_unique import ouvrir_unique
+
+        def _creer():
+            dialog = RepriseSiteDialog(self.db_manager, main_window=self)
+            dialog.show()
+            return dialog
+        return ouvrir_unique(self, 'reprise_site', _creer)
 
     def _open_export_fiches_reprises(self):
         """Export EveryParts des fiches reprises du site (§ 10.19)."""
         from .export_fiches_reprises_dialog import ExportFichesReprisesDialog
-        ExportFichesReprisesDialog(self.db_manager, main_window=self).show()
+        from .fenetre_unique import ouvrir_unique
+
+        def _creer():
+            dialog = ExportFichesReprisesDialog(self.db_manager, main_window=self)
+            dialog.show()
+            return dialog
+        return ouvrir_unique(self, 'export_fiches_reprises', _creer)
 
     def _open_everyparts(self):
         """Compatibilités EveryParts par l'API : référentiel, quota, file d'attente
         (src/ui/everyparts_dialog.py)."""
         from .everyparts_dialog import EveryPartsDialog
-        dialogue = EveryPartsDialog(self)
-        self._rafraichir_quotas_a_la_fermeture(dialogue)
-        dialogue.show()
-        dialogue.raise_()
-        dialogue.activateWindow()
+        from .fenetre_unique import ouvrir_unique
+
+        def _creer():
+            dialogue = EveryPartsDialog(self)
+            self._rafraichir_quotas_a_la_fermeture(dialogue)
+            dialogue.show()
+            return dialogue
+        return ouvrir_unique(self, 'everyparts', _creer)
 
     def _open_fiches_a_refaire(self):
         """Fiches du site à refaire depuis les PDF (données en vrac, § 10.14)."""
         from .fiches_a_refaire_dialog import FichesARefaireDialog
-        FichesARefaireDialog(self.db_manager, parent=self).show()
+        from .fenetre_unique import ouvrir_unique
+
+        def _creer():
+            dialog = FichesARefaireDialog(self.db_manager, parent=self)
+            dialog.show()
+            return dialog
+        return ouvrir_unique(self, 'fiches_a_refaire', _creer)
 
     def _apres_fiche_site(self, ref_piece: str, _resultat):
         """Fiche enregistrée : afficher la pièce dans la recherche."""

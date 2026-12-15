@@ -1,6 +1,7 @@
 """
-Service des filtres de table : bascule « lignes incomplètes » et remise à zéro
-des filtres de colonne.
+Service des filtres de table : filtres de la barre d'état (lignes incomplètes,
+suggestions, auto-complétés, types proposés : un seul actif à la fois) et remise
+à zéro des filtres de colonne.
 
 Le tri (clic sur un en-tête, flèches) est géré par TableController ; l'ancienne
 version de ce service, qui le dupliquait, a été retirée.
@@ -9,6 +10,7 @@ version de ce service, qui le dupliquait, a été retirée.
 from ..utils.qt_imports import pyqtSignal, QTableWidget
 
 from .base_service import BaseService, service_operation
+from ..data.filtre_traitement import INCOMPLETES, LIBELLES
 
 class SortingFilteringService(BaseService):
     """Filtres de table (lignes incomplètes, filtres de colonne)"""
@@ -26,7 +28,21 @@ class SortingFilteringService(BaseService):
 
         # État des filtres
         self.active_column_filters = {}  # {column_index: filter_text}
-        self.incomplete_filter_active = False
+        # Filtre de la barre d'état actif (genre de src/data/filtre_traitement.py)
+        # ou None : un seul à la fois
+        self.filtre_actif = None
+
+    @property
+    def incomplete_filter_active(self) -> bool:
+        """Filtre « Lignes à traiter » (incomplètes) actif ? (API historique)"""
+        return self.filtre_actif == INCOMPLETES
+
+    @incomplete_filter_active.setter
+    def incomplete_filter_active(self, actif: bool):
+        if actif:
+            self.filtre_actif = INCOMPLETES
+        elif self.filtre_actif == INCOMPLETES:
+            self.filtre_actif = None
 
     @service_operation("suppression_filtres")
     def clear_column_filters(self):
@@ -44,17 +60,33 @@ class SortingFilteringService(BaseService):
     @service_operation("basculement_filtre_incomplet")
     def toggle_incomplete_filter(self):
         """Activer/désactiver le filtre lignes incomplètes"""
-        self.incomplete_filter_active = not self.incomplete_filter_active
+        self.basculer_filtre(INCOMPLETES)
 
-        status = 'activé' if self.incomplete_filter_active else 'désactivé'
-        self.log_operation("toggle_incomplete_filter", f"Filtre incomplet: {status}", "debug")
+    @service_operation("basculement_filtre_traitement")
+    def basculer_filtre(self, genre: str):
+        """Activer le filtre `genre` (il remplace celui qui était actif), ou le
+        désactiver s'il l'était déjà ; puis recharger le tableau."""
+        self.filtre_actif = None if self.filtre_actif == genre else genre
+
+        status = 'activé' if self.filtre_actif == genre else 'désactivé'
+        self.log_operation("basculer_filtre", f"Filtre {genre}: {status}", "debug")
 
         # Recharger avec le nouveau filtre
         self._reload_with_current_filters()
 
         # Émettre le signal
-        filter_desc = f"Filtre lignes incomplètes {status}"
-        self.filter_applied.emit(filter_desc)
+        libelle = "lignes incomplètes" if genre == INCOMPLETES else LIBELLES.get(genre, genre)
+        self.filter_applied.emit(f"Filtre {libelle} {status}")
+
+    def desactiver_filtre(self, genre: str, recharger: bool = True) -> bool:
+        """Désactiver le filtre `genre` s'il est actif (ex. plus aucune ligne à
+        montrer). True si c'était le cas."""
+        if self.filtre_actif != genre:
+            return False
+        self.filtre_actif = None
+        if recharger:
+            self._reload_with_current_filters()
+        return True
 
     def _reload_with_current_filters(self):
         """Recharger les données avec les filtres et tri actuels"""

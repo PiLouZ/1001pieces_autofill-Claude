@@ -14,10 +14,9 @@ Tout passe par des fenêtres non bloquantes (show() + callbacks).
 
 from typing import Iterable, List, Optional
 
-import qtawesome as qta
 from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QKeySequence
-from PyQt5.QtWidgets import QAction, QHBoxLayout, QMessageBox, QPushButton, QWidget
+from PyQt5.QtWidgets import QAction, QHBoxLayout, QMessageBox, QWidget
 
 from src.core.config import pluralize
 from src.core.logger import app_logger
@@ -52,13 +51,19 @@ class RevueNomenclature:
             for direction, touche, libelle in (
                 ('up', "Ctrl+Alt+Shift+PgUp", "Type proposé précédent"),
                 ('down', "Ctrl+Alt+Shift+PgDown", "Type proposé suivant"))]
-        self.bouton = QPushButton()
-        self.bouton.setIcon(qta.icon('fa5s.tags', color='white'))
-        self.bouton.setStyleSheet(StyleManager.TYPES_PROPOSES_BTN)
-        self.bouton.setToolTip("Types proposés par les règles de nomenclature validées, pas "
-                               "encore écrits.\nClic : fenêtre de revue. Clic droit sur une "
-                               "cellule Type teintée : accepter ou refuser.")
-        self.bouton.clicked.connect(lambda: self.ouvrir_revue())
+        # « Types proposés (N) | ⧉ » : le nom filtre le tableau, la case accolée
+        # ouvre la fenêtre de revue (cf. BoutonFiltreFenetre)
+        from .bouton_filtre_fenetre import BoutonFiltreFenetre
+        from src.data.filtre_traitement import TYPES_PROPOSES
+        self.bouton = BoutonFiltreFenetre(
+            StyleManager.COULEURS_FILTRE_TYPES,
+            "Types proposés par les règles de nomenclature validées, pas encore "
+            "écrits.\nClic : n'afficher que ces appareils dans le tableau (re-clic : "
+            "tout réafficher). Clic droit sur une cellule Type teintée : accepter ou "
+            "refuser.",
+            "Ouvrir la fenêtre de revue des types proposés",
+            sur_filtre=lambda: self.main._basculer_filtre_traitement(TYPES_PROPOSES),
+            sur_fenetre=lambda: self.ouvrir_revue())
         cadre.addWidget(fleches[0])
         cadre.addWidget(self.bouton)
         cadre.addWidget(fleches[1])
@@ -84,6 +89,10 @@ class RevueNomenclature:
             self.bouton.setText(f"Types proposés ({n})")
         if self.groupe is not None:
             self.groupe.setVisible(n > 0)
+        desactiver = getattr(self.main, '_desactiver_filtre_si_vide', None)
+        if desactiver is not None:
+            from src.data.filtre_traitement import TYPES_PROPOSES
+            desactiver(TYPES_PROPOSES, n)
         if self._regles_dialog is not None and self._regles_dialog.isVisible():
             self._regles_dialog.recharger()
         return n
@@ -106,6 +115,14 @@ class RevueNomenclature:
     # ── Revue ────────────────────────────────────────────────────────────────
     def ouvrir_revue(self, regle_id: Optional[int] = None):
         from .propositions_type_dialog import PropositionsTypeDialog
+        from .fenetre_unique import mettre_au_premier_plan
+        # Revue complète déjà ouverte : ramenée devant sans la recharger (cases
+        # cochées conservées). La revue d'une seule règle, demandée depuis
+        # l'écran des règles, la remplace comme avant.
+        if (regle_id is None and self._revue_dialog is not None
+                and self._revue_dialog.isVisible()):
+            mettre_au_premier_plan(self._revue_dialog)
+            return self._revue_dialog
         propositions = self.service.propositions()
         if regle_id is not None:
             propositions = [p for p in propositions if p['regle_id'] == regle_id]

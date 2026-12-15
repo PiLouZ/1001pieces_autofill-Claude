@@ -11,6 +11,7 @@ from ..core.config import Config
 from ..core.constants import DatabaseConfig
 from ..core.logger import app_logger
 from ..utils.filtre_colonne import condition_filtre_colonne
+from .filtre_traitement import FiltreTraitement
 from ..utils.error_handler import (
     handle_db_query_errors,
     handle_database_errors,
@@ -593,8 +594,14 @@ class DatabaseManager(DatabaseFts5Mixin, DatabaseSupersessionMixin, DatabaseSetu
             conditions = [f"(({' AND '.join(conditions)}) OR a.id IN ({marqueurs}))"]
             params = params + ids
 
-        # Filtre pour les lignes incomplètes (champs type OU manufacturer vides)
-        if incomplete_filter:
+        # Filtre de la barre d'état : lignes incomplètes (champs type OU
+        # manufacturer vides), ou suggestions / auto-complétés / types proposés
+        # (FiltreTraitement, cf. src/data/filtre_traitement.py)
+        if isinstance(incomplete_filter, FiltreTraitement):
+            condition, condition_params = incomplete_filter.condition()
+            conditions.append(condition)
+            params = params + condition_params
+        elif incomplete_filter:
             conditions.append(self._get_incomplete_condition())
 
         return conditions, params
