@@ -409,5 +409,7 @@ def test_lignes_historique_une_seule_raison():
     assert r.lignes_historique(0) == [
         "0 compatibilité rapprochée · 0 nouvelle en file d'attente",
         "55 lignes pour le CSV : absentes d'EveryParts"]
+    r = Rapprochement(restantes=[()] * 40, statuts={A_VALIDER: 40})
+    assert r.lignes_historique(0)[1] == "40 lignes pour le CSV : à valider"       # cas ROS41026940
     r = Rapprochement(restantes=[()], statuts={ABSENT: 1})
     assert r.lignes_historique(0)[1] == "1 ligne pour le CSV : absente d'EveryParts"
