@@ -37,6 +37,8 @@ from ..utils.error_handler import (
     handle_database_operation_errors, handle_ui_operation_errors
 )
 from ..data.database_manager import DatabaseManager
+from ..data.filtre_traitement import (
+    FiltreTraitement, genre_du_filtre, INCOMPLETES, SUGGESTIONS, TYPES_PROPOSES)
 from ..services.pieces_count_service import PiecesCountService
 from .pieces_list_service import PieceRelationsPopup
 from .style_manager import StyleManager
@@ -1044,12 +1046,8 @@ class TableController:
                 if filter_text:
                     column_filters[col_idx] = filter_text
 
-        # Filtre lignes incomplètes (même logique)
-        if (hasattr(self.parent_window, 'sorting_filtering_service') and
-            self.parent_window.sorting_filtering_service):
-            incomplete_filter = self.parent_window.sorting_filtering_service.incomplete_filter_active
-        else:
-            incomplete_filter = getattr(self.parent_window, 'show_incomplete_only', False)
+        # Filtre de la barre d'état (même logique)
+        incomplete_filter = self._current_incomplete_filter()
         ids_epingles = self._ids_epingles_pour(search_term, column_filters, incomplete_filter)
         self._filtres_dernier_chargement = dict(column_filters)
         modele = getattr(self, 'model', None)
@@ -1106,7 +1104,7 @@ class TableController:
             count_result = self.db_manager.count_data(
                 self.current_search_term,
                 self.filter_widgets,
-                getattr(self.parent_window, 'show_incomplete_only', False),
+                self._current_incomplete_filter(),
                 ids_epingles=list(getattr(self, '_ids_epingles', ()))
             )
             self.total_rows = count_result if count_result is not None else len(records)
@@ -1536,26 +1534,19 @@ class TableController:
         self._popup_aide_filtres = popup
 
     def _clear_all_column_filters(self, checked=False):
-        """Vider tous les filtres par colonne et recharger les données"""
-        # Bloquer les signaux pour éviter N rechargements consécutifs
-        for widget in self.filter_widgets.values():
-            if widget is None:
-                continue
-            widget.blockSignals(True)
-            try:
-                if isinstance(widget, ComboFiltreColonne):
-                    widget.vider_saisie()
-                elif isinstance(widget, QComboBox):
-                    widget.setCurrentText("")
-                else:
-                    widget.clear()
-            except RuntimeError:
-                pass
-            finally:
-                widget.blockSignals(False)
-
-        # Un seul rechargement après RAZ de tous les champs
+        """Vider tous les filtres par colonne et recharger les données (bouton ✕,
+        Échap). Les champs vidés clignotent et la barre d'état les nomme."""
+        from .raz_filtres import (
+            faire_clignoter, message_filtres_retires, vider_filtres_colonne)
+        # Signaux bloqués dans vider_filtres_colonne : un seul rechargement
+        libelles, widgets = vider_filtres_colonne(self)
         self.load_data(self.current_search_term, is_search=bool(self.current_search_term))
+        if libelles:
+            faire_clignoter(widgets)
+            barre = getattr(self.parent_window, 'statusbar', None)
+            if barre is not None:
+                barre.showMessage(message_filtres_retires(libelles, self.total_rows or 0),
+                                  Config.SEARCH_STATUS_MESSAGE_TIMEOUT)
 
     
     def _perform_delayed_search(self):
@@ -1835,14 +1826,41 @@ class TableController:
 
     # ── Navigation cellule vide (Type/Fabricant) ────────────────────────────
 
-    def _current_incomplete_filter(self) -> bool:
-        """Filtre « Lignes à traiter » actif ? Source : le service de tri/filtrage
-        s'il existe, sinon l'attribut historique de la fenêtre."""
-        # CORRECTION: Utiliser le service de tri/filtrage si disponible
-        if (hasattr(self.parent_window, 'sorting_filtering_service') and
-            self.parent_window.sorting_filtering_service):
-            return self.parent_window.sorting_filtering_service.incomplete_filter_active
+    def _current_incomplete_filter(self):
+        """Filtre de la barre d'état actif, sous la forme passée aux requêtes
+        (paramètre `incomplete_filter`) : True (« Lignes à traiter »), un
+        FiltreTraitement (suggestions, auto-complétés, types proposés) ou False.
+        Source : le service de tri/filtrage s'il existe, sinon l'attribut
+        historique de la fenêtre."""
+        service = getattr(self.parent_window, 'sorting_filtering_service', None)
+        if service:
+            genre = getattr(service, 'filtre_actif', None)
+            if genre is not None and not isinstance(genre, str):
+                # Service sans filtre_actif (simulé) : API historique
+                return service.incomplete_filter_active
+            return self._valeur_filtre(genre)
         return getattr(self.parent_window, 'show_incomplete_only', False)
+
+    def _valeur_filtre(self, genre):
+        """Valeur de `incomplete_filter` pour le filtre `genre`. Suggestions et
+        types proposés : identifiants relus dans le modèle à chaque chargement
+        (ceux qu'on vient de valider sortent du filtre)."""
+        if genre is None:
+            return False
+        if genre == INCOMPLETES:
+            return True
+        model = getattr(self, 'model', None)
+        if genre == SUGGESTIONS:
+            ids = model.ids_suggestions_en_attente() if model is not None else ()
+            return FiltreTraitement(SUGGESTIONS, tuple(sorted(ids)))
+        if genre == TYPES_PROPOSES:
+            ids = model.ids_propositions_type() if model is not None else ()
+            return FiltreTraitement(TYPES_PROPOSES, tuple(sorted(ids)))
+        return FiltreTraitement(genre)
+
+    def _filtre_incompletes_actif(self) -> bool:
+        """Le filtre actif est-il « Lignes à traiter » (incomplètes) ?"""
+        return genre_du_filtre(self._current_incomplete_filter()) == INCOMPLETES
 
     def _live_column_filters(self) -> dict:
         """Filtres de colonne actuellement saisis (même logique que load_data),
@@ -1865,7 +1883,10 @@ class TableController:
         filtre « Lignes à traiter ». Le tri, la page et les cases des bandeaux
         (anciennes réf., équivalents) n'en font pas partie."""
         terme = search_term.strip() if isinstance(search_term, str) else (search_term or '')
-        return (str(terme), tuple(sorted((column_filters or {}).items())), bool(incomplete_filter))
+        # Genre du filtre, pas sa valeur : valider une suggestion change la liste
+        # d'identifiants du filtre, pas ce que l'utilisateur a demandé à voir
+        return (str(terme), tuple(sorted((column_filters or {}).items())),
+                genre_du_filtre(incomplete_filter))
 
     def _ids_epingles_pour(self, search_term, column_filters, incomplete_filter) -> list:
         """Appareils épinglés valables pour ce chargement. Ils ne valent que pour
@@ -2048,7 +2069,7 @@ class TableController:
         model = getattr(self, 'model', None)
         actif = (model is not None and hasattr(model, 'a_des_propositions_type')
                  and model.a_des_propositions_type()
-                 and not self._current_incomplete_filter())
+                 and not self._filtre_incompletes_actif())
         epuise = getattr(self, '_type_propose_epuise', {'up': False, 'down': False})
         self.type_propose_up_btn.setEnabled(actif and not epuise['up'])
         self.type_propose_down_btn.setEnabled(actif and not epuise['down'])
@@ -2063,7 +2084,7 @@ class TableController:
             return
         model = getattr(self, 'model', None)
         actif = (model is not None and model.a_des_autocompletes()
-                 and not self._current_incomplete_filter())
+                 and not self._filtre_incompletes_actif())
         epuise = getattr(self, '_a_verifier_epuise', {'up': False, 'down': False})
         self.a_verifier_up_btn.setEnabled(actif and not epuise['up'])
         self.a_verifier_down_btn.setEnabled(actif and not epuise['down'])

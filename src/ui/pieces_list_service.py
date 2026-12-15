@@ -452,11 +452,16 @@ class PieceItemWidget(QWidget):
             QTimer.singleShot(0, lambda: mw.search_input.setText(ref))
 
     def _search_piece(self):
-        """Lancer une recherche des appareils compatibles dans le champ principal."""
+        """Afficher TOUS les appareils compatibles : filtres de colonne et filtre
+        de la barre d'état retirés (en clignotant), puis recherche de la réf.
+        Différé (QTimer) : le rechargement reconstruit le panneau des pièces et
+        détruit ce widget, qui ne doit plus être en cours d'exécution."""
+        from ..utils.qt_imports import QTimer
+        from .raz_filtres import rechercher_appareils_compatibles
         mw = self._main_window()
         if mw and hasattr(mw, 'search_input'):
-            mw.search_input.setText(self.ref_piece)
-            mw.search_input.setFocus()
+            ref = self.ref_piece
+            QTimer.singleShot(0, lambda: rechercher_appareils_compatibles(mw, ref))
 
     def _edit_piece(self):
         mw = self._main_window()

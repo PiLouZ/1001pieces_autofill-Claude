@@ -358,6 +358,10 @@ class AppareillsTableModel(QAbstractTableModel):
     def a_des_propositions_type(self) -> bool:
         return bool(self._propositions_type)
 
+    def ids_propositions_type(self):
+        """Identifiants des appareils au type proposé (filtre « Types proposés »)."""
+        return list(self._propositions_type)
+
     def set_propositions_type(self, par_appareil):
         """Remplace les types proposés ({db_id: {'type', 'regle', 'force'}}) et
         rafraîchit les cellules Type concernées (anciennes ET nouvelles)."""
@@ -563,6 +567,11 @@ class AppareillsTableModel(QAbstractTableModel):
     def pending_suggestions_count(self):
         """Nombre d'appareils ayant une suggestion en attente (API publique)."""
         return len(self._pending_suggestions)
+
+    def ids_suggestions_en_attente(self):
+        """Identifiants des appareils ayant une suggestion en attente (filtre
+        « Suggestions à valider » de la barre d'état)."""
+        return list(self._pending_suggestions)
 
     def _emit_data_changed_for_db_ids(self, db_ids):
         """Émet dataChanged sur les colonnes Type/Marque des lignes visibles
