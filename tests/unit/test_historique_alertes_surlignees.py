@@ -46,13 +46,14 @@ def test_bloc_alerte_surligne():
 
 def test_bloc_alerte_s_arrete_a_la_ligne_suivante():
     html = _lignes_html(SYNTHESE)
-    assert not _surlignee(html, "Appareils :")
-    assert not _surlignee(html, "Créés : 0")
+    # Affichage regroupé (demande du 2026-12-15) : bloc « Appareils », « 0 créé »
+    assert not _surlignee(html, '<span class="etiquette">Appareils</span>')
+    assert not _surlignee(html, "0 créé")
 
 
 def test_lignes_avant_l_alerte_inchangees():
     html = _lignes_html(SYNTHESE)
-    assert not _surlignee(html, "Lignes traitées : 357")
+    assert not _surlignee(html, "357 lignes extraites, 357 traitées")
 
 
 def test_ligne_alerte_en_gras_detail_non():

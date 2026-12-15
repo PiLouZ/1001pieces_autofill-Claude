@@ -19,6 +19,8 @@ from ..utils.qt_imports import QMessageBox
 from ..utils.ouverture_modale import ouvrir_modal
 
 from src.core.config import Config
+from .historique_presentation import echapper as _echapper, presenter, type_affiche
+from .historique_presentation import regrouper_import as _regrouper_import  # noqa: F401 (tests)
 from src.core.logger import app_logger
 
 
@@ -58,7 +60,7 @@ LIGNE_CSV_NON_GENERE = ("Fichier CSV everyparts non généré : "
 SEPARATEUR_ETIQUETTE = '\t'
 ETIQUETTE_MIS_A_JOUR = "Mis à jour"
 ETIQUETTE_EVERYPARTS = "EveryParts"
-_LARGEUR_ETIQUETTE = 84        # px : « Mis à jour », « EveryParts » sans retour à la ligne
+_LARGEUR_ETIQUETTE = 98        # px : « Presse-papier », « Nouvelle réf. » sans retour à la ligne
 
 
 def ligne_etiquetee(etiquette: str, valeur: str) -> str:
@@ -150,7 +152,8 @@ def _detect_action_type(message: str) -> str:
     if any(k in m for k in ("pièce ajoutée", "pièce modifiée", "pièce supprimée",
                              "pièce '", "association de pièce")):
         return 'piece'
-    if any(k in m for k in ('annulation', 'rétabli', 'undo', 'redo', '↩')):
+    # undo / redo en mots entiers : « Redonnez vie… » (métas SEO) n'est pas une annulation
+    if any(k in m for k in ('annulation', 'rétabli', '↩')) or re.search(r'\b(undo|redo)\b', m):
         return 'undo'
     if any(k in m for k in ('duplication', 'glisser-déposer')):
         return 'system'
@@ -622,6 +625,7 @@ class UserInteractionService:
         .devices { color: #888888; font-size: 11px; }
         .detail  { color: #666666; font-size: 11px; }
         .etiquette { color: #999999; font-size: 11px; }
+        .zero    { color: #aaaaaa; }
         .sep     { color: #bbbbbb; font-size: 11px; }
         """
 
@@ -657,7 +661,8 @@ class UserInteractionService:
             prev_ts = entry['timestamp']
             prev_restauree = restauree
 
-            style = _ACTION_STYLES.get(entry['action_type'], _ACTION_STYLES['system'])
+            type_action = type_affiche(entry)
+            style = _ACTION_STYLES.get(type_action, _ACTION_STYLES['system'])
             color = style['color']
             label = style['label']
             # Badge type : texte blanc sur fond coloré (plus fiable qu'emoji dans Qt).
@@ -670,7 +675,9 @@ class UserInteractionService:
             # Titre et badge ; une erreur s'écrit en rouge, pas seulement son badge
             style_titre = (f' style="color:{_COULEUR_ERREUR};"'
                            if entry['action_type'] == 'error' else '')
-            safe_title = (entry['title']
+            # Titre court et lignes « étiquette | valeur » (src/ui/historique_presentation.py)
+            titre, lignes_detail = presenter(entry)
+            safe_title = (titre
                           .replace('&', '&amp;')
                           .replace('<', '&lt;')
                           .replace('>', '&gt;'))
@@ -690,18 +697,7 @@ class UserInteractionService:
                                    f'{dur_str}</span>')
 
 
-            # Ligne devices (sous-titre)
-            devices_html = ''
-            if entry['devices']:
-                refs = ', '.join(entry['devices'][:8])
-                if len(entry['devices']) > 8:
-                    refs += f', \u2026 (+{len(entry["devices"]) - 8})'
-                safe_refs = refs.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
-                devices_html = (
-                    f'<tr><td bgcolor="{color}" width="3"></td>'
-                    f'<td width="6"></td>'
-                    f'<td><span class="devices">\u2514\u2500 {safe_refs}</span></td></tr>\n'
-                )
+            # Appareils concernés : ligne « Appareil(s) » de presenter(), plus de « └─ »
 
             # Lignes de détail (==>)
             # Bloc d'alerte : une ligne « [!] » et les lignes « ==> » qui la suivent
@@ -712,7 +708,25 @@ class UserInteractionService:
             en_alerte = False
             etiquetee = entry['action_type'] == 'prestashop'
             etiquette_precedente = None
-            for line in entry['details']:
+            for line in lignes_detail:
+                if isinstance(line, tuple):
+                    # Ligne présentée : (étiquette, valeur HTML déjà échappée) ; rouge dans
+                    # une entrée d'erreur, comme les autres lignes
+                    style_valeur = (f' style="color:{_COULEUR_ERREUR};"'
+                                    if entry['action_type'] == 'error' else '')
+                    etiquette, valeur = line
+                    affichee = '' if etiquette == etiquette_precedente else _echapper(etiquette)
+                    etiquette_precedente = etiquette
+                    en_alerte = False
+                    details_html += (
+                        f'<tr><td bgcolor="{color}" width="3"></td>'
+                        f'<td width="6"></td>'
+                        f'<td><table cellpadding="0" cellspacing="0" width="100%"><tr>'
+                        f'<td width="{_LARGEUR_ETIQUETTE}" valign="top">'
+                        f'<span class="etiquette">{affichee}</span></td>'
+                        f'<td><span class="detail"{style_valeur}>{valeur}</span></td></tr></table></td></tr>\n'
+                    )
+                    continue
                 etiquette = None
                 if etiquetee:
                     etiquette, line = _etiquette_de(line)
@@ -814,7 +828,6 @@ class UserInteractionService:
                 f'{badge}'
                 f'{duration_suffix}'
                 f'</td></tr>\n'
-                f'{devices_html}'
                 f'{details_html}'
                 f'</table>\n'
             )
