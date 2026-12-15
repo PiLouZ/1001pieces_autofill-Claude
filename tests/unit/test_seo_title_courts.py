@@ -95,6 +95,6 @@ def test_historique_propose_de_completer_le_libelle(qapp, monkeypatch, libelle, 
     monkeypatch.setattr(service, "preparer_donnees_fiche", lambda *a, **k: (donnees, None))
     service._generer_meta_title(False)
     html = fenetre.user_interaction_service._build_history_html()
-    assert "Méta titre généré pour '12016602'" in html
+    assert "Méta titre généré pour 12016602<" in html          # titre présenté : sans « SEO: » ni guillemets
     assert ('href="libelle:12016602"' in html) is lien_attendu
     assert ("Libellé d'un seul mot" in html) is lien_attendu

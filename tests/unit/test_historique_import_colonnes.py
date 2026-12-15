@@ -5,7 +5,8 @@ Le texte enregistré ne change pas (relu par log_viewer.py et history_view_dialo
 seul l'affichage regroupe Fichier / Appareils / Associations, non nuls d'abord, zéros en gris.
 """
 
-from src.ui.user_interaction_service import UserInteractionService, _regrouper_import
+from src.ui.historique_presentation import regrouper_import as _regrouper_import
+from src.ui.user_interaction_service import UserInteractionService
 
 
 class _Fenetre:
@@ -96,8 +97,3 @@ def test_forme_inattendue_reste_telle_quelle():
     lignes = _lignes(texte)
     assert lignes[0] == ('Fichier', 'CSV : 3 lignes extraites')
     assert lignes[1:] == ["Appareils :", "==> Créés : beaucoup"]
-
-
-def test_autres_entrees_intactes():
-    html = _html("Export CSV : 12 lignes\n==> fichier.csv")
-    assert 'class="etiquette"' not in html

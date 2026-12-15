@@ -19,7 +19,8 @@ from ..utils.qt_imports import QMessageBox
 from ..utils.ouverture_modale import ouvrir_modal
 
 from src.core.config import Config
-from src.utils.pluriel import accorder, forme
+from .historique_presentation import echapper as _echapper, presenter, type_affiche
+from .historique_presentation import regrouper_import as _regrouper_import  # noqa: F401 (tests)
 from src.core.logger import app_logger
 
 
@@ -59,8 +60,7 @@ LIGNE_CSV_NON_GENERE = ("Fichier CSV everyparts non généré : "
 SEPARATEUR_ETIQUETTE = '\t'
 ETIQUETTE_MIS_A_JOUR = "Mis à jour"
 ETIQUETTE_EVERYPARTS = "EveryParts"
-_LARGEUR_ETIQUETTE = 84        # px : « Mis à jour », « EveryParts » sans retour à la ligne
-_LARGEUR_ETIQUETTE_IMPORT = 98   # px : « Associations »
+_LARGEUR_ETIQUETTE = 98        # px : « Presse-papier », « Nouvelle réf. » sans retour à la ligne
 
 
 def ligne_etiquetee(etiquette: str, valeur: str) -> str:
@@ -75,80 +75,6 @@ def _etiquette_de(ligne: str) -> Tuple[Optional[str], str]:
     if ligne in (LIGNE_CSV_EVERYPARTS, LIGNE_CSV_SANS_APPAREIL, LIGNE_CSV_NON_GENERE):
         return ETIQUETTE_EVERYPARTS, ligne
     return None, ligne
-
-
-# Entrée d'import : le texte enregistré garde sa forme (« Appareils : » puis « ==> Créés : 0 »…),
-# relue par log_viewer.py et history_view_dialog.py. Seul l'affichage la regroupe en blocs
-# étiquetés, comme la carte PrestaShop : compteurs non nuls d'abord, zéros en gris.
-_RE_COMPTEUR = re.compile(r"^==>\s*(.+?)\s*:\s*(\d+)\s*$")
-_RE_FICHIER = re.compile(r"^Fichier\s+(.+?)\s*:\s*(\d+)\s+lignes? extraites?\s*$")
-_BLOCS_IMPORT = {"Appareils :": "Appareils", "Associations de pièce :": "Associations"}
-# Compteur de l'import → (singulier, pluriel) écrits après le nombre
-_FORMES_COMPTEURS = {
-    "Créés": ("créé", "créés"),
-    "Déjà en base": ("déjà en base", "déjà en base"),
-    "À compléter": ("à compléter", "à compléter"),
-    "Doublons traités": ("doublon traité", "doublons traités"),
-    "Nouvelles": ("nouvelle", "nouvelles"),
-    "Déjà associées": ("déjà associée", "déjà associées"),
-}
-
-
-def _echapper(texte: str) -> str:
-    return texte.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
-
-
-def _compteurs_html(compteurs: List[Tuple[str, int]]) -> str:
-    """« 434 déjà en base · 0 créé · … » : non nuls d'abord, zéros en gris."""
-    morceaux = []
-    for nom, n in compteurs:
-        sing, plur = _FORMES_COMPTEURS.get(nom, (nom[:1].lower() + nom[1:],) * 2)
-        morceaux.append((n, _echapper(f"{n} {plur if n > 1 else sing}")))
-    pleins = [t for n, t in morceaux if n]
-    zeros = [t for n, t in morceaux if not n]
-    html = ' · '.join(pleins)
-    if zeros:
-        html += (' · ' if pleins else '') + f'<span class="zero">{" · ".join(zeros)}</span>'
-    return html
-
-
-def _regrouper_import(details: List[str]) -> List[Any]:
-    """Lignes d'une entrée d'import pour l'affichage : (étiquette, valeur HTML) pour les
-    fichiers et les blocs de compteurs, la ligne telle quelle pour tout le reste
-    (alignements, complétions, alertes « [!] »…). Une forme inattendue reste telle quelle."""
-    sortie: List[Any] = []
-    fichiers: List[Tuple[str, int]] = []
-    i = 0
-    while i < len(details):
-        ligne = details[i]
-        m = _RE_FICHIER.match(ligne)
-        if m:
-            fichiers.append((m.group(1), int(m.group(2))))
-            sortie.append(['Fichier', f"{_echapper(m.group(1))} : {accorder(int(m.group(2)), 'ligne extraite')}"])
-            i += 1
-            continue
-        m = _RE_COMPTEUR.match(ligne)
-        if m and m.group(1) == 'Lignes traitées' and fichiers:
-            n = int(m.group(2))
-            if len(fichiers) == 1 and sortie and isinstance(sortie[-1], list):
-                sortie[-1][1] += f", {n} {forme(n, 'traitée')}"
-            else:
-                sortie.append(['Fichier', _echapper(f"{accorder(n, 'ligne traitée')} en tout")])
-            i += 1
-            continue
-        if ligne in _BLOCS_IMPORT:
-            compteurs = []
-            j = i + 1
-            while j < len(details) and (c := _RE_COMPTEUR.match(details[j])):
-                compteurs.append((c.group(1), int(c.group(2))))
-                j += 1
-            if compteurs:
-                sortie.append([_BLOCS_IMPORT[ligne], _compteurs_html(compteurs)])
-                i = j
-                continue
-        sortie.append(ligne)
-        i += 1
-    return [tuple(x) if isinstance(x, list) else x for x in sortie]
 
 
 # Largeur commune des badges, pour que les titres restent alignés malgré des
@@ -226,7 +152,8 @@ def _detect_action_type(message: str) -> str:
     if any(k in m for k in ("pièce ajoutée", "pièce modifiée", "pièce supprimée",
                              "pièce '", "association de pièce")):
         return 'piece'
-    if any(k in m for k in ('annulation', 'rétabli', 'undo', 'redo', '↩')):
+    # undo / redo en mots entiers : « Redonnez vie… » (métas SEO) n'est pas une annulation
+    if any(k in m for k in ('annulation', 'rétabli', '↩')) or re.search(r'\b(undo|redo)\b', m):
         return 'undo'
     if any(k in m for k in ('duplication', 'glisser-déposer')):
         return 'system'
@@ -734,7 +661,8 @@ class UserInteractionService:
             prev_ts = entry['timestamp']
             prev_restauree = restauree
 
-            style = _ACTION_STYLES.get(entry['action_type'], _ACTION_STYLES['system'])
+            type_action = type_affiche(entry)
+            style = _ACTION_STYLES.get(type_action, _ACTION_STYLES['system'])
             color = style['color']
             label = style['label']
             # Badge type : texte blanc sur fond coloré (plus fiable qu'emoji dans Qt).
@@ -747,9 +675,8 @@ class UserInteractionService:
             # Titre et badge ; une erreur s'écrit en rouge, pas seulement son badge
             style_titre = (f' style="color:{_COULEUR_ERREUR};"'
                            if entry['action_type'] == 'error' else '')
-            titre = entry['title']
-            if entry['action_type'] == 'import':
-                titre = titre.rstrip(' :')          # « Import 41026940.pdf: » : blocs dessous
+            # Titre court et lignes « étiquette | valeur » (src/ui/historique_presentation.py)
+            titre, lignes_detail = presenter(entry)
             safe_title = (titre
                           .replace('&', '&amp;')
                           .replace('<', '&lt;')
@@ -770,18 +697,7 @@ class UserInteractionService:
                                    f'{dur_str}</span>')
 
 
-            # Ligne devices (sous-titre)
-            devices_html = ''
-            if entry['devices']:
-                refs = ', '.join(entry['devices'][:8])
-                if len(entry['devices']) > 8:
-                    refs += f', \u2026 (+{len(entry["devices"]) - 8})'
-                safe_refs = refs.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
-                devices_html = (
-                    f'<tr><td bgcolor="{color}" width="3"></td>'
-                    f'<td width="6"></td>'
-                    f'<td><span class="devices">\u2514\u2500 {safe_refs}</span></td></tr>\n'
-                )
+            # Appareils concernés : ligne « Appareil(s) » de presenter(), plus de « └─ »
 
             # Lignes de détail (==>)
             # Bloc d'alerte : une ligne « [!] » et les lignes « ==> » qui la suivent
@@ -792,11 +708,12 @@ class UserInteractionService:
             en_alerte = False
             etiquetee = entry['action_type'] == 'prestashop'
             etiquette_precedente = None
-            lignes_detail = (_regrouper_import(entry['details'])
-                             if entry['action_type'] == 'import' else entry['details'])
             for line in lignes_detail:
                 if isinstance(line, tuple):
-                    # Bloc d'import regroupé : (étiquette, valeur HTML déjà échappée)
+                    # Ligne présentée : (étiquette, valeur HTML déjà échappée) ; rouge dans
+                    # une entrée d'erreur, comme les autres lignes
+                    style_valeur = (f' style="color:{_COULEUR_ERREUR};"'
+                                    if entry['action_type'] == 'error' else '')
                     etiquette, valeur = line
                     affichee = '' if etiquette == etiquette_precedente else _echapper(etiquette)
                     etiquette_precedente = etiquette
@@ -805,9 +722,9 @@ class UserInteractionService:
                         f'<tr><td bgcolor="{color}" width="3"></td>'
                         f'<td width="6"></td>'
                         f'<td><table cellpadding="0" cellspacing="0" width="100%"><tr>'
-                        f'<td width="{_LARGEUR_ETIQUETTE_IMPORT}" valign="top">'
+                        f'<td width="{_LARGEUR_ETIQUETTE}" valign="top">'
                         f'<span class="etiquette">{affichee}</span></td>'
-                        f'<td><span class="detail">{valeur}</span></td></tr></table></td></tr>\n'
+                        f'<td><span class="detail"{style_valeur}>{valeur}</span></td></tr></table></td></tr>\n'
                     )
                     continue
                 etiquette = None
@@ -911,7 +828,6 @@ class UserInteractionService:
                 f'{badge}'
                 f'{duration_suffix}'
                 f'</td></tr>\n'
-                f'{devices_html}'
                 f'{details_html}'
                 f'</table>\n'
             )
