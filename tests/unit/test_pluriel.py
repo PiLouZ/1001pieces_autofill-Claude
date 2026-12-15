@@ -33,3 +33,17 @@ def test_forme_seule_et_affichage_du_nombre():
     assert forme(1, "envoyée") == "envoyée"
     assert forme(4, "envoyée") == "envoyées"
     assert accorder(12000, "modèle lu", affiche="12 000") == "12 000 modèles lus"
+
+
+def test_non_reste_invariable():
+    """« lignes nons importées » (signalé le 2026-12-15)."""
+    assert accorder(3, "ligne non importée") == "3 lignes non importées"
+    assert accorder(2, "non groupée") == "2 non groupées"
+
+
+def test_accord_arrete_a_la_preposition():
+    """« 40 lignes pour le CSV : às validers » (signalé le 2026-12-15)."""
+    assert forme(40, "à valider") == "à valider"
+    assert accorder(2, "proposition à valider") == "2 propositions à valider"
+    assert accorder(2, "ligne pour le CSV") == "2 lignes pour le CSV"
+    assert accorder(2, "absente d'EveryParts") == "2 absentes d'EveryParts"
