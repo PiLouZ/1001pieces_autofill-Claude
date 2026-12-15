@@ -69,6 +69,17 @@ class AdvancedSearchService(QObject):
             self.pending_search_term = None
             self._execute_search()
     
+    def rechercher_maintenant(self, text: str):
+        """Comme search_with_debounce, sans délai et même si ce terme vient
+        d'être cherché : les filtres ont pu changer entre-temps (loupe d'une
+        pièce qui retire les filtres puis relance la recherche de sa réf.)."""
+        search_term = text.strip()
+        self.search_timer.stop()
+        self.pending_search_term = search_term or None
+        self.export_buttons_update.emit(self.search_service.is_piece_reference_search(search_term))
+        self._last_processed_term = object()  # jamais égal : recherche forcée
+        self._execute_search()
+
     def _execute_search(self):
         """Exécuter la recherche différée via SearchService"""
         if not hasattr(self, 'pending_search_term'):

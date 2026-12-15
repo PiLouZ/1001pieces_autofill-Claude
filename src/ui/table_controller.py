@@ -1534,26 +1534,19 @@ class TableController:
         self._popup_aide_filtres = popup
 
     def _clear_all_column_filters(self, checked=False):
-        """Vider tous les filtres par colonne et recharger les données"""
-        # Bloquer les signaux pour éviter N rechargements consécutifs
-        for widget in self.filter_widgets.values():
-            if widget is None:
-                continue
-            widget.blockSignals(True)
-            try:
-                if isinstance(widget, ComboFiltreColonne):
-                    widget.vider_saisie()
-                elif isinstance(widget, QComboBox):
-                    widget.setCurrentText("")
-                else:
-                    widget.clear()
-            except RuntimeError:
-                pass
-            finally:
-                widget.blockSignals(False)
-
-        # Un seul rechargement après RAZ de tous les champs
+        """Vider tous les filtres par colonne et recharger les données (bouton ✕,
+        Échap). Les champs vidés clignotent et la barre d'état les nomme."""
+        from .raz_filtres import (
+            faire_clignoter, message_filtres_retires, vider_filtres_colonne)
+        # Signaux bloqués dans vider_filtres_colonne : un seul rechargement
+        libelles, widgets = vider_filtres_colonne(self)
         self.load_data(self.current_search_term, is_search=bool(self.current_search_term))
+        if libelles:
+            faire_clignoter(widgets)
+            barre = getattr(self.parent_window, 'statusbar', None)
+            if barre is not None:
+                barre.showMessage(message_filtres_retires(libelles, self.total_rows or 0),
+                                  Config.SEARCH_STATUS_MESSAGE_TIMEOUT)
 
     
     def _perform_delayed_search(self):

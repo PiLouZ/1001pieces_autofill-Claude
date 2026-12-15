@@ -585,6 +585,12 @@ class StyleManager:
         "QPushButton:hover { background-color: #f8d7da; border-color: #f1aeb5; }"
         "QPushButton:pressed { background-color: #f1aeb5; border-color: #ea868f; }"
     )
+    # Voile orangé posé sur un filtre qu'on vient de vider (cf. raz_filtres),
+    # estompé en 1,5 s : on voit ce que la RAZ a retiré
+    VOILE_RAZ_FILTRE = (
+        "QWidget#voileRaz { background-color: rgba(253, 126, 20, 110);"
+        " border: 2px solid #fd7e14; border-radius: 4px; }"
+    )
     # Bouton « ? » d'aide des filtres de colonne, voisin du RAZ (survol bleu)
     AIDE_FILTRES_BUTTON = (
         "QPushButton { background-color: #f8f9fa; color: #0d6efd;"
