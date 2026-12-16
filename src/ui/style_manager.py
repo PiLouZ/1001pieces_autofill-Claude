@@ -806,6 +806,37 @@ class StyleManager:
     REF_ASSOCIEE_ROLE = 'color: #6c757d; font-size: 11px; background: transparent; border: none;'
     REF_ASSOCIEE_PIECE = ('color: #868e96; font-weight: bold; font-size: 11px; font-family: monospace;'
                           ' background: transparent; border: none;')
+    # « Coller les références du fournisseur » (src/ui/panneau_bloc_fournisseur.py) :
+    # bleu de la succession pour le bouton, violet des réf. associées pour les jumelles
+    BOUTON_COLLER_BLOC = (
+        "QPushButton { background: #e3f2fd; color: #0d47a1; border: 1px solid #90caf9;"
+        " padding: 3px 10px; border-radius: 4px; font-size: 11px; font-weight: bold; }"
+        "QPushButton:hover { background: #bbdefb; }"
+        "QPushButton:checked { background: #bbdefb; border-color: #64b5f6; }"
+    )
+    PANNEAU_COLLAGE = ('QFrame#panneauCollage { background: #f8f9fa; border: 1px solid #90caf9;'
+                       ' border-radius: 6px; }')
+    TITRE_COLLAGE = ('color: #0d47a1; font-size: 12px; font-weight: bold;'
+                     ' background: transparent; border: none;')
+    SAISIE_COLLAGE = ('QPlainTextEdit { background: white; border: 1px solid #ced4da; border-radius: 4px;'
+                      ' font-family: Menlo, monospace; font-size: 11px; color: #212529; }')
+    LIGNE_COLLAGE = 'QWidget#ligneCollage { background: white; border: 1px solid #e9ecef; border-radius: 4px; }'
+    LIGNE_COLLAGE_COURANTE = ('QWidget#ligneCollage { background: #e3f2fd; border: 1px solid #bbdefb;'
+                              ' border-radius: 4px; }')
+    LIGNE_COLLAGE_NON_LUE = ('QWidget#ligneCollage { background: #f1f3f5; border: none;'
+                             ' border-radius: 4px; }')
+    ROLE_COLLAGE = 'color: #1565c0; font-size: 11px; background: transparent; border: none;'
+    REF_COLLAGE = 'color: #212529; font-size: 11px; font-weight: bold; background: transparent; border: none;'
+    JUMELLE_COLLAGE = 'color: #8e44ad; font-size: 11px; font-weight: bold; background: transparent; border: none;'
+    ETAT_COLLAGE = 'color: #546e7a; font-size: 11px; background: transparent; border: none;'
+    ETAT_COLLAGE_CONFLIT = 'color: #bf360c; font-size: 11px; background: transparent; border: none;'
+    BILAN_COLLAGE = ('font-size: 11px; padding: 4px 8px; color: #4a148c; background: #f3e5f5;'
+                     ' border: 1px solid #ce93d8; border-radius: 4px;')
+    # Ligne de contrôle des réf. associées sous la zone des relations
+    CONTROLE_ASSOCIEES_A_FAIRE = ('font-size: 11px; padding: 4px 8px; color: #4a148c; background: #f3e5f5;'
+                                  ' border: 1px solid #ce93d8; border-radius: 4px;')
+    CONTROLE_ASSOCIEES_OK = ('font-size: 11px; padding: 4px 8px; color: #1b5e20; background: #e8f5e9;'
+                             ' border: 1px solid #a5d6a7; border-radius: 4px;')
     # Saisie directe d'une relation dans une carte (src/ui/saisie_relation.py)
     SAISIE_RELATION = ('QLineEdit { background: white; border: 1px solid #ced4da; border-radius: 4px;'
                        ' padding: 2px 6px; font-size: 11px; }'
