@@ -743,6 +743,18 @@ class ImportDialog(QDialog):
                 self.succ_replaces_input.set_refs(proposees.get('remplace') or [])
                 self.succ_replaced_by_input.set_refs(proposees.get('remplacee_par') or [])
                 self.equiv_input.set_refs(proposees.get('equivalentes') or [])
+            if self._fiche is None:
+                # Bloc du fournisseur collé : mêmes pré-remplissages qu'à plusieurs fichiers
+                self._construire_collage_bloc(succ_layout, position=1)
+                self.controle_associees = QLabel("")
+                self.controle_associees.setWordWrap(True)
+                self.controle_associees.setTextFormat(Qt.RichText)
+                self.controle_associees.linkActivated.connect(self._aller_a_la_carte_a_completer)
+                self.controle_associees.setVisible(False)
+                succ_layout.addWidget(self.controle_associees)
+                for chips in (self.succ_replaces_input, self.succ_replaced_by_input, self.equiv_input):
+                    chips.changed.connect(self._maj_controle_associees)
+                self.champ_associee.champ.changed.connect(self._maj_controle_associees)
             self._succ_content.setVisible(True)
             succ_container_layout.addWidget(self._succ_content)
             layout.addWidget(succ_container)
@@ -1096,7 +1108,7 @@ class ImportDialog(QDialog):
         zone.ajouter_refs(boite, membres)
     
     # --- Coller les références du fournisseur (bloc collé) ---------------------------
-    def _construire_collage_bloc(self, rel_layout):
+    def _construire_collage_bloc(self, rel_layout, position: Optional[int] = None):
         """Bouton « Coller les références du fournisseur… », son panneau (caché) et
         le bilan de ce qui a été pré-rempli, au-dessus de la zone des relations."""
         import qtawesome as qta
@@ -1113,24 +1125,38 @@ class ImportDialog(QDialog):
             "et les équivalentes sont pré-remplies, même pour les réf. sans fichier.")
         self.bouton_coller_bloc.toggled.connect(self._basculer_collage)
         tete.addWidget(self.bouton_coller_bloc)
-        rel_layout.addLayout(tete)
         self.panneau_bloc = PanneauBlocFournisseur(statut=self._statut_ligne_bloc)
         self.panneau_bloc.appliquer.connect(self._appliquer_bloc)
         self.panneau_bloc.ferme.connect(lambda: self.bouton_coller_bloc.setChecked(False))
-        rel_layout.addWidget(self.panneau_bloc)
+        self.panneau_bloc.lu.connect(self._ajuster_hauteur_apres_collage)
         self.bilan_collage = QLabel("")
         self.bilan_collage.setWordWrap(True)
         self.bilan_collage.setTextFormat(Qt.RichText)
         self.bilan_collage.setStyleSheet(StyleManager.BILAN_COLLAGE)
         self.bilan_collage.linkActivated.connect(self._oublier_paires_hors_lot)
         self.bilan_collage.setVisible(False)
-        rel_layout.addWidget(self.bilan_collage)
+        if position is None:
+            rel_layout.addLayout(tete)
+            rel_layout.addWidget(self.panneau_bloc)
+            rel_layout.addWidget(self.bilan_collage)
+        else:
+            rel_layout.insertLayout(position, tete)
+            rel_layout.insertWidget(position + 1, self.panneau_bloc)
+            rel_layout.insertWidget(position + 2, self.bilan_collage)
 
     def _basculer_collage(self, ouvert: bool):
         if ouvert:
             self.panneau_bloc.ouvrir()
-        elif self.panneau_bloc.isVisible():
+        elif not self.panneau_bloc.isHidden():
             self.panneau_bloc.fermer()
+        self._ajuster_hauteur_apres_collage()
+
+    def _ajuster_hauteur_apres_collage(self):
+        """Fichier seul : la fenêtre suit l'ouverture / la fermeture du panneau. Au
+        tour suivant de la boucle : les mises en page imbriquées (section
+        Succession) ne sont recalculées qu'à la réception de leur LayoutRequest."""
+        if self.import_config.import_type != ImportType.MULTI_FILE:
+            QTimer.singleShot(0, self._ajuster_hauteur_fichier_unique)
 
     def _champs_par_reference(self) -> Dict[str, ChampReferenceAssociee]:
         """{réf. de la carte : son champ « Réf. associée »} (cartes du lot)."""
@@ -1143,7 +1169,9 @@ class ImportDialog(QDialog):
         from .champ_reference_associee import (PROPOSEE_AUTRE, PROPOSEE_DEJA_LA,
                                                PROPOSEE_IMPOSSIBLE)
         champs = self._champs_par_reference()
-        parts = ["carte du lot" if ligne.reference in champs else "hors lot"]
+        seul = self._relations_groups_zone is None
+        parts = [("ce fichier" if seul else "carte du lot") if ligne.reference in champs
+                 else "hors lot"]
         conflit = False
         if ligne.jumelle:
             sur_carte, _ = repartir_paires([(ligne.reference, ligne.jumelle)], set(champs))
@@ -1194,6 +1222,9 @@ class ImportDialog(QDialog):
         from ..utils.rapprochement_fiche.bloc_fournisseur import repartir_paires
         from .champ_reference_associee import PROPOSEE_DEJA_LA, PROPOSEE_REMPLIE
         zone = self._relations_groups_zone
+        if zone is None:
+            self._appliquer_bloc_fichier_seul(plan)
+            return
         champs = self._champs_par_reference()
         bilan, non_poses = [], []
 
@@ -1261,6 +1292,81 @@ class ImportDialog(QDialog):
         self.panneau_bloc.fermer()
         self._maj_controle_associees()
 
+    def _appliquer_bloc_fichier_seul(self, plan):
+        """Fichier seul : la pièce importée prend dans les champs de la section
+        Succession la place que le bloc lui donne (courante : ses anciennes et ses
+        équivalentes ; ancienne : remplacée par la courante ; équivalente :
+        équivalente à la courante). Les relations entre AUTRES références du bloc
+        ne s'expriment pas ici : elles sont listées comme non posées. Les paires
+        sans la pièce sont écrites à l'import."""
+        from ..utils.rapprochement_fiche.bloc_fournisseur import repartir_paires
+        from .champ_reference_associee import PROPOSEE_DEJA_LA, PROPOSEE_REMPLIE
+        champ = self.champ_associee
+        piece = champ.reference
+        bilan, non_poses = [], []
+        jumelles = {}
+        for p, j in plan.paires:
+            jumelles[p], jumelles[j] = j, p
+        # La pièce, ou sa jumelle si c'est elle que le bloc range (488000507320.pdf)
+        role_de = {plan.courante: 'courante'} if plan.courante else {}
+        role_de.update({r: 'ancienne' for r in plan.anciennes})
+        role_de.update({r: 'equivalente' for r in plan.equivalentes})
+        role_de.update({r: 'remplacante' for r in plan.remplacee_par})
+        place = piece if piece in role_de else jumelles.get(piece, '')
+        role = role_de.get(place, '')
+
+        sur_piece, hors_lot = repartir_paires(plan.paires, {piece} if piece else set())
+        for _, associee in sur_piece:
+            issue = champ.proposer(associee)
+            if issue == PROPOSEE_REMPLIE:
+                bilan.append(f"réf. associée {associee}")
+            elif issue != PROPOSEE_DEJA_LA:
+                non_poses.append(f"{piece} ⇄ {associee}")
+        deja = {frozenset(p) for p in self._paires_hors_lot}
+        for paire in hors_lot:
+            if frozenset(paire) not in deja:
+                self._paires_hors_lot.append(paire)
+                deja.add(frozenset(paire))
+
+        def ajouter(chips, refs, libelle):
+            nouvelles = [r for r in refs if r and r != piece and r not in chips.refs()]
+            if nouvelles:
+                chips.add_refs(nouvelles)
+                bilan.append(f"{libelle} : " + " ".join(nouvelles))
+
+        def remplacee_par(remplacante):
+            actuelles = self.succ_replaced_by_input.refs()
+            if not actuelles:
+                self.succ_replaced_by_input.set_refs([remplacante])
+                bilan.append(f"remplacée par {remplacante}")
+            elif actuelles[0] != remplacante:
+                non_poses.append(f"remplacée par {remplacante} (déjà {actuelles[0]})")
+
+        autres = []
+        if role == 'courante':
+            ajouter(self.succ_replaces_input, plan.anciennes, "remplace")
+            ajouter(self.equiv_input, plan.equivalentes, "équivalente à")
+            for r in plan.remplacee_par[:1]:
+                remplacee_par(r)
+        elif role == 'ancienne':
+            remplacee_par(plan.courante)
+            autres = [r for r in plan.anciennes + plan.equivalentes if r != place]
+        elif role == 'equivalente':
+            ajouter(self.equiv_input, [plan.courante], "équivalente à")
+            autres = [r for r in plan.anciennes + plan.equivalentes if r != place]
+        elif piece:
+            non_poses.append(f"{piece} n'est pas dans le bloc : seules les paires sont reprises")
+        else:
+            non_poses.append("référence de la pièce vide : seules les paires sont reprises")
+        if autres:
+            non_poses.append("relations entre les autres réf. du bloc ("
+                             + " ".join(autres) + ") : importez-les ensemble pour les déclarer")
+        self._bilan_collage = (bilan, non_poses)
+        self._afficher_bilan_collage()
+        app_logger.info(f"[Import] Bloc fournisseur appliqué (fichier seul, {piece}) : {plan}")
+        self.panneau_bloc.fermer()
+        self._maj_controle_associees()
+
     def _afficher_bilan_collage(self):
         bilan, non_poses = getattr(self, '_bilan_collage', ([], []))
         parts = list(bilan)
@@ -1283,7 +1389,7 @@ class ImportDialog(QDialog):
         """Infobulle des tuiles hors lot qui ont une jumelle collée."""
         zone = getattr(self, '_relations_groups_zone', None)
         if zone is None:
-            return
+            return              # fichier seul : pas de tuiles, le bilan suffit
         jumelles = {}
         for p, j in self._paires_hors_lot:
             jumelles[p], jumelles[j] = j, p
@@ -1297,7 +1403,8 @@ class ImportDialog(QDialog):
     def _oublier_paires_hors_lot(self, *_):
         """Lien « oublier » du bilan : les paires hors lot ne seront pas écrites."""
         self._paires_hors_lot = []
-        for boite in self._relations_groups_zone.all_boxes():
+        zone = self._relations_groups_zone
+        for boite in (zone.all_boxes() if zone is not None else []):
             for i in range(boite.members.count()):
                 item = boite.members.item(i)
                 if item.toolTip().startswith("Réf. associée : "):
@@ -1311,14 +1418,23 @@ class ImportDialog(QDialog):
         sans jumelle connue. Cachée si aucune réf. n'en attend."""
         label = getattr(self, 'controle_associees', None)
         zone = getattr(self, '_relations_groups_zone', None)
-        if label is None or zone is None:
+        if label is None:
             return
+        seul = zone is None
         from ..utils.rapprochement_fiche.associee import origine_associable
         concernes = [c for _, c in self._champs_associes
                      if c.reference and (c.a_completer or c.valeur())]
         sans = [c for _, c in self._champs_associes if c.a_completer]
         appariees = {r for paire in self._paires_hors_lot for r in paire}
-        hors_lot = [r for r in zone.refs_hors_lot() if origine_associable(r)]
+        if seul:
+            # Fichier seul : les réf. des champs de la section Succession
+            refs = []
+            for chips in (self.succ_replaces_input, self.succ_replaced_by_input, self.equiv_input):
+                refs += [r for r in chips.refs() if r not in refs]
+        else:
+            refs = zone.refs_hors_lot()
+        pieces = {c.reference for _, c in self._champs_associes}
+        hors_lot = [r for r in refs if r not in pieces and origine_associable(r)]
         hors_lot_sans = [r for r in hors_lot
                          if r not in appariees and not self._etat_paire_connue(r)]
         if not concernes and not hors_lot:
@@ -1326,11 +1442,14 @@ class ImportDialog(QDialog):
             return
         parts = []
         if sans:
-            parts.append("<a href='carte'>" + accorder(len(sans), "réf. du lot sans réf. associée",
-                                                         "réf. du lot sans réf. associée") + "</a>")
+            parts.append("<a href='carte'>" + (
+                "la pièce n'a pas de réf. associée" if seul else
+                accorder(len(sans), "réf. du lot sans réf. associée",
+                         "réf. du lot sans réf. associée")) + "</a>")
         if hors_lot_sans:
-            parts.append(accorder(len(hors_lot_sans), "réf. hors lot sans jumelle",
-                                  "réf. hors lot sans jumelle")
+            parts.append(accorder(len(hors_lot_sans),
+                                  "réf. liée sans jumelle" if seul else "réf. hors lot sans jumelle",
+                                  "réf. liées sans jumelle" if seul else "réf. hors lot sans jumelle")
                          + " (collez le bloc du fournisseur)")
         if parts:
             label.setText("À compléter : " + " · ".join(parts))

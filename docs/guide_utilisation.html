@@ -187,6 +187,8 @@ l'application exportée, contient quelques PDF et un CSV d'exemple.</div>
 <h3>À l'import d'un seul fichier</h3>
 <ul>
   <li>Section <b>Succession</b> : « Cette réf. remplace », « est remplacée par » et « est équivalente à ». Plusieurs références sont possibles (séparées par un espace), sauf pour « remplacée par » : <b>une pièce n'a qu'une seule remplaçante</b>.</li>
+  <li><b>Coller les références du fournisseur…</b>, dans la section Succession : même panneau et même aperçu qu'à plusieurs fichiers (la pièce y est marquée « ce fichier »). <b>Appliquer</b> remplit, sans rien remplacer : la <b>Réf. associée</b> de la pièce, puis les champs selon sa place dans le bloc. Pièce en tête du bloc : « remplace » reçoit les anciennes et « équivalente à » les équivalentes. Pièce parmi les anciennes : « remplacée par » reçoit la 1ʳᵉ référence. Pièce parmi les équivalentes : « équivalente à » reçoit la 1ʳᵉ référence. Les relations entre les <b>autres</b> références du bloc ne peuvent pas s'écrire depuis un seul fichier (le bilan les cite : importez-les ensemble) ; leurs paires de réf. associées, elles, sont écrites à l'import. Fichier de la jumelle (488000507320.pdf pour un bloc qui commence par C00507320) : la pièce prend la place de sa jumelle.</li>
+  <li><b>Ligne de contrôle</b>, sous les champs : « la pièce n'a pas de réf. associée », ou des réf. Whirlpool, Indesit ou Beko des champs dont la jumelle n'est pas connue ; verte quand tout est complet.</li>
 </ul>
 
 <h3>Référence associée (Whirlpool, Indesit, Beko)</h3>
@@ -361,7 +363,7 @@ l'application exportée, contient quelques PDF et un CSV d'exemple.</div>
 <h2>Nouveautés depuis la version 3.78</h2>
 <h3>En préparation</h3>
 <ul>
-  <li><b>Import de plusieurs fichiers : coller les références du fournisseur</b> : un bouton au-dessus des relations lit le bloc d'un fournisseur (la référence et sa jumelle, « Remplace les références », « Références équivalentes ») et pré-remplit les réf. associées des cartes, la lignée et les équivalentes, après un aperçu à cocher. Les anciennes références sans fichier reçoivent aussi leur jumelle (C00518024 ⇄ 488000518024), ce qui n'était possible qu'après l'import, dans le gestionnaire de pièces. Une ligne de contrôle signale les références encore sans réf. associée.</li>
+  <li><b>Import de plusieurs fichiers : coller les références du fournisseur</b> : un bouton au-dessus des relations (dans la section Succession pour un seul fichier) lit le bloc d'un fournisseur (la référence et sa jumelle, « Remplace les références », « Références équivalentes ») et pré-remplit les réf. associées des cartes, la lignée et les équivalentes, après un aperçu à cocher. Les anciennes références sans fichier reçoivent aussi leur jumelle (C00518024 ⇄ 488000518024), ce qui n'était possible qu'après l'import, dans le gestionnaire de pièces. Une ligne de contrôle signale les références encore sans réf. associée.</li>
 </ul>
 <h3>Versions livrées</h3>
 <ul>

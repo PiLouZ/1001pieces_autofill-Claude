@@ -41,6 +41,7 @@ class PanneauBlocFournisseur(QFrame):
 
     appliquer = pyqtSignal(object)          # PlanBloc
     ferme = pyqtSignal()
+    lu = pyqtSignal()                       # aperçu reconstruit (la fenêtre peut grandir)
 
     def __init__(self, statut: Optional[Statut] = None, parent=None):
         super().__init__(parent)
@@ -118,6 +119,10 @@ class PanneauBlocFournisseur(QFrame):
     # --- Lecture -------------------------------------------------------------------
     def lire(self):
         """Lit le bloc collé et reconstruit l'aperçu."""
+        self._lire()
+        self.lu.emit()
+
+    def _lire(self):
         self._vider_apercu()
         bloc = lire_bloc(self.saisie.toPlainText())
         self._lignes = lignes_du_bloc(bloc)
