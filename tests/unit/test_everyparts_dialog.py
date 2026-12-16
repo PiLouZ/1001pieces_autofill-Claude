@@ -86,6 +86,7 @@ def test_creation_en_production_file_et_csv_restant(qapp, base_ep, monkeypatch):
     d._cree(d._relever(), (20900, ''), '')
     fenetre = d._garde
     assert base_ep.en_attente([20900]) == [(20900, 101)]
+    assert [p['libelle'] for p in base_ep.produits_en_file()] == ['Relais']
     [(data, code, ident)] = fenetre.export_manager.csv
     assert [l[2] for l in data] == ['INCONNU'] and (code, ident) == ('SCS866459', 20900)
     assert fenetre.export_manager.csv_complet == []
@@ -140,28 +141,169 @@ def _attendre(qapp, dialogue, delai=10):
 
 
 def test_fenetre_envoi_de_la_file(qapp, base_ep, monkeypatch):
-    from src.ui import everyparts_dialog
-    monkeypatch.setattr(everyparts_dialog, 'lire_config', lambda: ('https://ep.test', 'J', 500))
+    from src.ui import everyparts_dialog as ed
+    monkeypatch.setattr(ed, 'lire_config', lambda: ('https://ep.test', 'J', 500))
     client = _FauxClient()
-    monkeypatch.setattr(everyparts_dialog, 'client_compte', lambda base: client)
-    base_ep.ajouter(1, 'HIER', [101, 102], maintenant=datetime.now() - timedelta(days=1))
+    monkeypatch.setattr(ed, 'client_compte', lambda base: client)
+    base_ep.ajouter(1, 'HIER', [101, 102], maintenant=datetime.now() - timedelta(days=1), libelle='Relais')
     base_ep.ajouter(2, 'AUJOURDHUI', [101])
-    d = everyparts_dialog.EveryPartsDialog(None, base=base_ep)
+    d = ed.EveryPartsDialog(None, base=base_ep)
     d.show()
-    assert d.table.rowCount() == 2 and "<b>2</b> modèles" in d.texte_referentiel.text()
-    assert d.bouton_envoyer.text() == "Envoyer la file (2)" and d.bouton_envoyer.isEnabled()
-    assert "1 produit ajouté depuis minuit" in d.etat.text()
+    # À l'ouverture : l'onglet des fiches prêtes, la fiche d'hier choisie et détaillée
+    assert d.onglet == ed.PRETS and d.tuiles[ed.PRETS].isChecked()
+    assert d.table.rowCount() == 1 and d.table.item(0, 0).text() == 'HIER'
+    assert d.table.item(0, 1).text() == 'Relais' and d.table.item(0, 4).text() == 'Prête'
+    assert d.tuiles[ed.PRETS].chiffre.text() == '2' and d.tuiles[ed.NUIT].chiffre.text() == '1'
+    assert d.detail_titre.text() == 'Relais' and d.nb_marques.text() == '1 marque'
+    assert "<b>2</b> modèles" in d.texte_referentiel.text()
+    assert d.bouton_envoyer.text() == "Envoyer 2 compatibilités" and d.bouton_envoyer.isEnabled()
+    assert "1 fiche demain" in d.resume.text()
+    assert not d.bouton_forcer.isVisibleTo(d) and d.bouton_retirer.isVisibleTo(d)
     d.envoyer(forcer=False)
     _attendre(qapp, d)
     assert client.envois == [[(1, 101), (1, 102)]] and client.synchros == []
     assert "2 compatibilités envoyées pour 1 produit" in d.etat.text()
-    ligne = next(i for i, p in enumerate(d.produits) if p['id_product'] == 2)
-    d.table.selectRow(ligne)
-    assert d.bouton_forcer.isEnabled()
+    # Fiche du jour : onglet « cette nuit », synchro forcée depuis son détail
+    assert d.tuiles[ed.PRETS].chiffre.text() == '0'
+    d.choisir_onglet(ed.NUIT)
+    assert d.table.rowCount() == 1 and d.table.item(0, 4).text() == 'Demain matin'
+    assert d.bouton_forcer.isVisibleTo(d) and d.bouton_forcer.isEnabled()
+    assert "Rien ne peut partir avant l'import de cette nuit" in d.resume.text()
+    assert not d.bouton_envoyer.isEnabled()
     d.envoyer(forcer=True)
     _attendre(qapp, d)
     assert client.synchros == [2] and client.envois[-1] == [(2, 101)]
+    d.choisir_onglet(ed.ENVOYEES)
+    assert sorted(d.table.item(i, 0).text() for i in range(d.table.rowCount())) == ['AUJOURDHUI', 'HIER']
+    d.choisir_onglet(ed.PRETS)
+    assert d.pile_liste.currentIndex() == 1 and "Rien n'attend" in d.vide.text()
     d.close()
+
+
+class _RefusClient(_FauxClient):
+    """EveryParts refuse le modèle 102 (supprimé chez lui), accepte le reste."""
+
+    def envoyer_compats(self, paires):
+        from src.utils.everyparts.client import ErreurEveryParts
+        if any(m == 102 for _, m in paires):
+            self.envois.append(list(paires))
+            raise ErreurEveryParts("HTTP 400", code=400,
+                                   details="Process aborted: No modele found matching modele_id: 102")
+        return super().envoyer_compats(paires)
+
+
+def test_fenetre_modele_refuse_part_dans_le_csv(qapp, base_ep, monkeypatch):
+    from PyQt5.QtWidgets import QWidget
+    from src.ui import everyparts_dialog as ed
+    from src.utils.everyparts.envoi import mettre_en_file
+    monkeypatch.setattr(ed, 'lire_config', lambda: ('https://ep.test', 'J', 500))
+    client = _RefusClient()
+    monkeypatch.setattr(ed, 'client_compte', lambda base: client)
+    lignes = [('Lave-linge', 'Whirlpool', 'AWO/D 7012', 'AWOD7012', '', 'C1'),
+              ('Lave-linge', 'Whirlpool', '857049110010', 'FL 5064', '', 'C1')]
+    mettre_en_file(base_ep, lignes, 30, 'SCS30', maintenant=datetime.now() - timedelta(days=1), libelle='Joint')
+    fenetre = QWidget()
+    fenetre.user_interaction_service = _Historique()
+    fenetre.export_manager = _Export([])
+    d = ed.EveryPartsDialog(fenetre, base=base_ep)
+    d.show()
+    d.envoyer(forcer=False)
+    _attendre(qapp, d)
+    # Comme à la création d'une fiche : l'appareil refusé part dans le CSV EveryParts
+    [(data, code, ident)] = fenetre.export_manager.csv
+    assert [l[2] for l in data] == ['857049110010'] and (code, ident) == ('SCS30', 30)
+    assert "1 appareil refusé dans le CSV EveryParts" in d.etat.text()
+    assert any("mis dans le CSV pour SCS30" in e for e in fenetre.user_interaction_service.entrees)
+    d.choisir_onglet(ed.REFUS)
+    assert d.table.item(0, 4).text() == 'CSV généré' and not d.bouton_csv.isEnabled()
+    assert "Appareils mis dans le CSV EveryParts" in d.detail_etat.text()
+    assert "n° 102" in d.detail_etat.text() and d.nb_marques.text() == '1 marque'
+    # Rien en double : un second passage ne refait pas de CSV
+    assert d.generer_csv(base_ep.produits_en_file()) == 0 and len(fenetre.export_manager.csv) == 1
+    d.close()
+    fenetre.close()
+
+
+def test_fenetre_csv_genere_a_la_main(qapp, base_ep, monkeypatch):
+    """Refus d'un envoi passé sans CSV (export absent à ce moment-là) : bouton « Générer le CSV »."""
+    from PyQt5.QtWidgets import QWidget
+    from src.ui import everyparts_dialog as ed
+    from src.utils.everyparts.base import MODELE_INCONNU
+    monkeypatch.setattr(ed, 'lire_config', lambda: ('https://ep.test', 'J', 500))
+    base_ep.ajouter(31, 'SCS31', [102], lignes={102: ('Lave-linge', 'Whirlpool', '857049110010', 'FL 5064', '', 'C')})
+    base_ep.marquer([(31, 102)], MODELE_INCONNU, "modèle n° 102 inconnu d'EveryParts")
+    fenetre = QWidget()
+    fenetre.user_interaction_service = _Historique()
+    fenetre.export_manager = _Export([])
+    d = ed.EveryPartsDialog(fenetre, base=base_ep)
+    assert d.onglet == ed.REFUS and d.table.item(0, 4).text() == 'CSV à générer'
+    assert "CSV à générer" in d.tuiles[ed.REFUS].sous.text()
+    assert d.bouton_csv.isEnabled()
+    d.generer_csv()
+    assert len(fenetre.export_manager.csv) == 1 and d.table.item(0, 4).text() == 'CSV généré'
+    d.close()
+    fenetre.close()
+
+
+def test_fenetre_marquer_comme_confirmee(qapp, base_ep, monkeypatch):
+    from src.ui import everyparts_dialog as ed
+    from src.utils.everyparts.base import ENVOYEE
+    from src.utils.everyparts.envoi import NOTE_COUPEE
+    monkeypatch.setattr(ed, 'lire_config', lambda: ('https://ep.test', 'J', 500))
+    base_ep.ajouter(40, 'COUPE', [101, 102])
+    base_ep.marquer([(40, 101), (40, 102)], ENVOYEE, NOTE_COUPEE)
+    d = ed.EveryPartsDialog(None, base=base_ep)
+    d.show()
+    assert d.onglet == ed.ENVOYEES and d.table.item(0, 4).text() == 'À confirmer'
+    assert "2 à confirmer" in d.tuiles[ed.ENVOYEES].sous.text()
+    assert "À confirmer dans le panel" in d.detail_etat.text() and d.bouton_confirmer.isEnabled()
+    d.confirmer()
+    assert d.table.item(0, 4).text() == 'Envoyée' and not d.bouton_confirmer.isEnabled()
+    assert "2 compatibilités confirmées" in d.etat.text()
+    d.close()
+
+
+def test_fenetre_liste_complete_filtree(qapp, base_ep, monkeypatch):
+    from src.ui import everyparts_dialog as ed
+    monkeypatch.setattr(ed, 'lire_config', lambda: ('https://ep.test', 'J', 500))
+    base_ep.ajouter(50, 'L', [101, 102], maintenant=datetime.now() - timedelta(days=1))
+    d = ed.EveryPartsDialog(None, base=base_ep)
+    d.show()
+    d.champ_modele.setText('fl 5064')
+    d.liste_complete()
+    [liste] = d._listes
+    assert liste.modele.rowCount() == 2 and liste.proxy.rowCount() == 1
+    assert liste.proxy.index(0, 2).data() == '857049110010' and liste.proxy.index(0, 5).data() == 'En attente'
+    liste.filtre.clear()
+    assert liste.proxy.rowCount() == 2 and liste.compte.text() == '2 modèles'
+    liste.close()
+    d.close()
+
+
+def test_gros_envoi_signale(qapp, base_ep, monkeypatch):
+    from src.ui import everyparts_dialog as ed
+    monkeypatch.setattr(ed, 'lire_config', lambda: ('https://ep.test', 'J', 500))
+    monkeypatch.setattr(ed, 'GROS_ENVOI', 1)
+    base_ep.ajouter(60, 'GROS', [101, 102])
+    d = ed.EveryPartsDialog(None, base=base_ep)
+    assert d.onglet == ed.NUIT and d.detail_gros.isVisibleTo(d)
+    assert "1 lot de 1 000, environ 1 appel et 1 s" in d.detail_gros.text()
+    assert ed.duree_envoi(2500) == ed.attente_estimee(1000) * 2 + ed.attente_estimee(500)
+    d.close()
+
+
+def test_classer_par_onglet():
+    from src.ui.everyparts_dialog import ENVOYEES, NUIT, PRETS, REFUS, classer
+    base = dict(attente=0, envoyees=0, refusees=0, origine='fiche', ajoute_le='', envoye_le='', refuse_le='')
+    hier = (datetime.now() - timedelta(days=1)).strftime('%Y-%m-%d %H:%M:%S')
+    maintenant = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+    produits = [dict(base, id_product=1, attente=2, ajoute_le=hier),
+                dict(base, id_product=2, attente=1, ajoute_le=maintenant),
+                dict(base, id_product=3, attente=1, ajoute_le=maintenant, origine='reprise'),
+                dict(base, id_product=4, envoyees=3, refusees=1)]
+    o = classer(produits)
+    assert [p['id_product'] for p in o[PRETS]] == [3, 1] and [p['id_product'] for p in o[NUIT]] == [2]
+    assert [p['id_product'] for p in o[ENVOYEES]] == [4] and [p['id_product'] for p in o[REFUS]] == [4]
 
 
 def test_fenetre_sans_jeton(qapp, base_ep, monkeypatch):
