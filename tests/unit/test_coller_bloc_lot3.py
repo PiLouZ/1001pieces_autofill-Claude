@@ -68,6 +68,21 @@ class TestPanneau:
         dlg.panneau_bloc.fermer()
         assert not dlg.bouton_coller_bloc.isChecked()
 
+    def test_zone_repliee_pendant_le_collage(self, qapp, test_db_manager):
+        """Panneau ouvert : la zone des lignées se replie (sinon, sur un écran bas,
+        Qt faisait chevaucher l'aperçu et son récap) ; elle revient ensuite."""
+        dlg, _ = _dialog(test_db_manager)
+        zone = dlg._relations_groups_zone
+        assert not zone.isHidden()
+        panneau = _coller(dlg)
+        assert zone.isHidden()
+        panneau._sur_appliquer()
+        assert not zone.isHidden() and panneau.isHidden()
+        dlg.bouton_coller_bloc.setChecked(True)
+        assert zone.isHidden()
+        dlg.panneau_bloc.fermer()
+        assert not zone.isHidden()
+
     def test_apercu_du_cas_reel(self, qapp, test_db_manager):
         dlg, _ = _dialog(test_db_manager)
         panneau = _coller(dlg)

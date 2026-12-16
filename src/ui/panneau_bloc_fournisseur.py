@@ -19,7 +19,7 @@ from typing import Callable, Dict, List, Optional, Set, Tuple
 
 from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtWidgets import (QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel, QPlainTextEdit,
-                             QPushButton, QScrollArea, QVBoxLayout, QWidget)
+                             QPushButton, QScrollArea, QSizePolicy, QVBoxLayout, QWidget)
 import qtawesome as qta
 
 from src.utils.pluriel import accorder, forme
@@ -51,6 +51,8 @@ class PanneauBlocFournisseur(QFrame):
         self._choix_roles: Dict[str, QComboBox] = {}
         self.setObjectName("panneauCollage")
         self.setStyleSheet(StyleManager.PANNEAU_COLLAGE)
+        # Jamais plus haut que son contenu : l'espace libre va sous le panneau
+        self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Maximum)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(10, 8, 10, 8)
         lay.setSpacing(6)
@@ -145,7 +147,6 @@ class PanneauBlocFournisseur(QFrame):
         self._maj_recap()
 
     _HAUTEUR_APERCU_MAX = 230
-    _HAUTEUR_APERCU_MIN = 4 * 28
     _LARGEUR_ETAT = 300
 
     def _ajuster_hauteur(self):
@@ -157,10 +158,11 @@ class PanneauBlocFournisseur(QFrame):
         lignes = [w for w in lignes if w is not None]
         hauteur = (sum(w.sizeHint().height() for w in lignes)
                    + self._lignes_lay.spacing() * max(len(lignes) - 1, 0) + 4)
-        # Jusqu'à 4 lignes réclamées ; au-delà l'aperçu grandit s'il y a la place,
-        # sinon il défile (un écran de portable ne doit rien faire chevaucher)
-        self.defilement.setMaximumHeight(min(hauteur, self._HAUTEUR_APERCU_MAX))
-        self.defilement.setMinimumHeight(min(hauteur, self._HAUTEUR_APERCU_MIN))
+        # Toutes les lignes jusqu'à 230 px, puis défilement. La place existe : la
+        # zone des lignées est repliée tant que le panneau est ouvert.
+        hauteur = min(hauteur, self._HAUTEUR_APERCU_MAX)
+        self.defilement.setMaximumHeight(hauteur)
+        self.defilement.setMinimumHeight(hauteur)
 
     def _vider_apercu(self):
         self._lignes, self._cases, self._choix_roles = [], {}, {}

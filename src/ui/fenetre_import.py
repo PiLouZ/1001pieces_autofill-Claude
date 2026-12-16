@@ -862,6 +862,10 @@ class ImportDialog(QDialog):
                 self.controle_associees.linkActivated.connect(self._aller_a_la_carte_a_completer)
                 self.controle_associees.setVisible(False)
                 rel_layout.addWidget(self.controle_associees)
+                # Ressort : prend la place de la zone repliée pendant le collage
+                from PyQt5.QtWidgets import QSpacerItem
+                self._ressort_collage = QSpacerItem(0, 0, QSizePolicy.Minimum, QSizePolicy.Minimum)
+                rel_layout.addItem(self._ressort_collage)
                 self._relations_groups_zone.changed.connect(self._maj_controle_associees)
                 rel_group.setLayout(rel_layout)
                 rel_group.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
@@ -1149,6 +1153,18 @@ class ImportDialog(QDialog):
             self.panneau_bloc.ouvrir()
         elif not self.panneau_bloc.isHidden():
             self.panneau_bloc.fermer()
+        zone = self._relations_groups_zone
+        if zone is not None:
+            # Panneau ouvert : la zone des lignées et groupes se replie. Leurs deux
+            # minimums réunis dépassent la hauteur d'un écran de portable, et Qt
+            # faisait alors chevaucher l'aperçu et son récap. Elle revient, déjà
+            # remplie, à « Appliquer » ou « Annuler ».
+            zone.setVisible(not ouvert)
+            ressort = getattr(self, '_ressort_collage', None)
+            if ressort is not None:
+                ressort.changeSize(0, 0, QSizePolicy.Minimum,
+                                   QSizePolicy.Expanding if ouvert else QSizePolicy.Minimum)
+                self.panneau_bloc.parentWidget().layout().invalidate()
         self._ajuster_hauteur_apres_collage()
 
     def _ajuster_hauteur_apres_collage(self):
