@@ -965,7 +965,9 @@ class ImportDialog(QDialog):
                 )
                 ref_display.setObjectName(f"ref_display_{file.path}")
                 row1.addWidget(ref_display)
-                row1.addWidget(self._champ_associee_carte(file, ref_label=ref_display))
+                # Proposition de la source comme pour un collage ('' sans relations_source)
+                row1.addWidget(self._champ_associee_carte(
+                    file, ref_label=ref_display, proposee=self._associee_proposee(file)))
 
             file_label = QLabel(file.filename)
             file_label.setObjectName(f"nom_fichier_{file.path}")
@@ -1066,33 +1068,15 @@ class ImportDialog(QDialog):
         proposees = self._relations_proposees()
         if zone is None or not proposees or zone.groups():
             return
+        from ..services.import_relations import KIND_SUCCESSION, lignee_proposee
         refs_fichiers = {f.path: f.suggested_reference for f in self.import_config.files}
-        courantes = [refs_fichiers[p] for p, rs in proposees.items() if 'remplace' in rs]
-        if len(courantes) == 1:
-            courante = courantes[0]
-            anciennes = list(proposees[next(p for p, rs in proposees.items()
-                                            if 'remplace' in rs)].get('remplace') or [])
-        else:
-            # Courante sans appareils chez Agora (pas de carte) : celle que désignent
-            # les « Remplacée par » des fichiers, si elle est unique
-            cibles = {r for rs in proposees.values() for r in (rs.get('remplacee_par') or [])}
-            if len(cibles) != 1:
-                return
-            courante, anciennes = cibles.pop(), []
-        for p, rs in proposees.items():
-            if courante in (rs.get('remplacee_par') or []):
-                anciennes.append(refs_fichiers[p])
-        vus = {courante}
-        anciennes = [r for r in anciennes if r and not (r in vus or vus.add(r))]
-        if not anciennes:
+        lignee = lignee_proposee(proposees, refs_fichiers)
+        if lignee is None:
             return
-        from ..services.import_relations import KIND_SUCCESSION
+        courante, membres = lignee
         # La lignée vide ouverte à l'affichage, sinon une nouvelle
         boite = zone.definir_courante('', courante) or zone.add_group(KIND_SUCCESSION)
         boite.courante_input.setText(courante)
-        # Courante du lot : membre ET courante, comme après un double-clic (elle
-        # quitte « Non groupées » sans être traitée en ancienne version)
-        membres = ([courante] if courante in refs_fichiers.values() else []) + anciennes
         zone.ajouter_refs(boite, membres)
     
     def _build_relations_zone(self):
