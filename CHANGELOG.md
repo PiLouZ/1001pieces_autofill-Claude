@@ -4,6 +4,52 @@ Toutes les modifications notables de ce projet seront documentées dans ce fichi
 
 ---
 
+## [3.117.0] - 2026-12-16 (PR #222 à #229)
+
+Fenêtre EveryParts qui montre le contenu de la file, historique harmonisé, filtres de la
+barre d'état, imports Agora de plusieurs références complets.
+
+### Historique : entrée PrestaShop sur deux colonnes (PR #222)
+- Lignes `étiquette⇥valeur` (`ligne_etiquetee`) rendues en deux colonnes pour les cartes
+  `prestashop` : « Mis à jour », « EveryParts » (API puis CSV et sa raison), nom de la fiche
+  sans le « - CODE » final ; `Rapprochement.lignes_historique`.
+
+### Pluriels : « à valider » et « non » invariables (PR #223)
+- `forme()` arrête l'accord à la première préposition ; « non » invariable.
+
+### Historique : toutes les entrées harmonisées (PR #224)
+- `src/ui/historique_presentation.py::presenter` au rendu : titre court, étiquettes grises,
+  sans `==>` ni crochets ; import en trois blocs (zéros en gris) ; badge SEO corrigé.
+
+### Barre d'état : filtrer les appareils en attente de validation (PR #225)
+- Suggestions à valider, Auto-complétés à vérifier, Types proposés filtrent le tableau
+  (`src/data/filtre_traitement.py`, un seul filtre actif) ; fenêtres secondaires uniques
+  (`src/ui/fenetre_unique.py`) ; loupe d'une pièce : RAZ des filtres visible (`VoileRaz`).
+
+### Import Agora multi-références : référence de chaque carte (PR #226)
+- Cartes multi-fichiers d'un collage : « Référence pièce » reprend `suggested_reference` ;
+  avertissement par fichier sans référence, réuni avec l'alerte d'équivalence.
+
+### Import Agora multi-références : relations, fiche du site, courante (PR #227)
+- `_preremplir_lignee_source`, `_associee_proposee` : lignée et réf. associée proposées.
+- `produits_existants(refs, codes=)` : codes d'abord (fiche d'une longue famille retrouvée).
+- Courante d'une lignée remise en service (`unmark_obsolete`).
+
+### Fenêtre EveryParts : contenu de la file visible, refus dans le CSV (PR #228)
+- Quatre tuiles-onglets (prêtes, après l'import de cette nuit, envoyées, refusées), jauge du
+  quota, libellé des fiches, détail (état, répartition par marque, liste complète filtrable),
+  référentiel dans le pied (« Plus… »), bouton Envoyer chiffré.
+- « Marquer comme confirmée » (`ep_file.confirme_le`) pour les réponses coupées (524).
+- Modèle refusé par EveryParts : ses appareils partent dans le CSV EveryParts habituel
+  (`ep_file.ligne` gardée à la mise en file, `csv_le`).
+- Copie des codes, n° et références (Cmd+C, clic droit) pour contrôler dans le panel.
+
+### Fusion de doublons : le tableau ne montre plus l'appareil supprimé (PR #229)
+- `doublons.py` vide le cache de recherche et le préchargement après une fusion
+  (sinon `FOREIGN KEY constraint failed` en ajoutant une pièce à la ligne périmée).
+
+---
+
 ## [3.116.0] - 2026-12-14 (PR #219, #220, raccourci Cmd+Maj+E)
 
 Messages au pluriel accordé, quotas des plateformes dans la barre d'état,
