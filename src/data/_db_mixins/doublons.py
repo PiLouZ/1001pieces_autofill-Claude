@@ -44,7 +44,20 @@ class DatabaseDoublonsMixin:
             # 3. Supprimer l'appareil doublon
             operations.append(("DELETE FROM appareils WHERE id = ?", (duplicate_id,)))
 
-        return self.execute_write_batch(operations)
+        ok = self.execute_write_batch(operations)
+        if ok:
+            # Sans cela, le rechargement qui suit la fusion resservait la page
+            # d'avant depuis le cache de load_data : le doublon supprimé restait
+            # affiché, et lui ajouter une pièce échouait (FOREIGN KEY, 2026-12-16).
+            self._invalider_caches_apres_doublons("suppression", len(duplicate_ids))
+        return ok
+
+    def _invalider_caches_apres_doublons(self, operation: str, nombre: int) -> None:
+        """Vider le cache de recherche (et le total) et prévenir les abonnés
+        (préchargement de page du tableau), comme une suppression d'appareils."""
+        self.invalidate_search_cache(invalidate_total_count=True)
+        if hasattr(self, 'cache_invalidation'):
+            self.cache_invalidation.invalidate_after_device_modification(operation, nombre)
 
     def renommer_decisions_reference(self, paires) -> bool:
         """Décisions « appareils distincts / à fusionner » (`reference_decisions`,
@@ -63,10 +76,13 @@ class DatabaseDoublonsMixin:
 
         Returns: nombre de lignes supprimées, ou -1 en cas d'échec.
         """
-        return self.execute_write("""
+        supprimees = self.execute_write("""
         DELETE FROM pieces
         WHERE ref_piece = ?
         AND id NOT IN (
             SELECT MAX(id) FROM pieces WHERE ref_piece = ?
         )
         """, (ref_piece, ref_piece))
+        if supprimees and supprimees > 0:
+            self._invalider_caches_apres_doublons("nettoyage pièces", supprimees)
+        return supprimees
