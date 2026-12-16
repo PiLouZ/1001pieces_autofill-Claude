@@ -356,9 +356,9 @@ class SaisieAgora(QDialog):
         from src.utils.agora.codes import code_produit
         from .agora_fiche import lancer_tache
         refs = self._refs_famille()
-        refs += [c for c in (code_produit(r, self.constructeur) for r in list(refs)) if c]
+        codes = [c for c in (code_produit(r, self.constructeur) for r in refs) if c]
         site, saisie = self._site, self.champ.text().strip()
-        self._tache_site = lancer_tache(lambda: site.produits_existants(refs),
+        self._tache_site = lancer_tache(lambda: site.produits_existants(refs, codes=codes),
                                         lambda produits, err: self._site_verifie(saisie, produits, err), self)
 
     def _site_verifie(self, saisie: str, produits, erreur: str):

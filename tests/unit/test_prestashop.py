@@ -59,6 +59,30 @@ def test_anti_doublon():
     assert 'filter%5Breference%5D=%[748045]%' in t.appels[0][1] or 'filter[reference]=%[748045]%' in t.appels[0][1]
 
 
+def test_anti_doublon_code_produit_d_une_longue_famille():
+    """NON-RÉGRESSION (2026-12-16) : lignée BSH de 13 références, code GAU778368
+    ajouté après elles et coupé par la limite : la fiche n° 14866 n'était pas
+    trouvée. Les codes passent en premier, avec leur propre limite."""
+    from src.utils.prestashop.site import MAX_REFS_DOUBLON
+    t = _Transport({'products': (200, {'products': [
+        {'id': 14866, 'reference': 'GAU778368', 'active': '1', 'name': 'Joint'}]})})
+    site = SitePrestaShop(ClientPrestaShop('https://dev.1001pieces.com', 'x', t))
+    famille = ['00778368'] + [f'0068{i:04d}' for i in range(12)]
+    trouves = site.produits_existants(famille, codes=['GAU778368'])
+    assert '%5BGAU778368%5D' in t.appels[0][1] or '[GAU778368]' in t.appels[0][1]
+    assert [p.id for p in trouves] == [14866]
+    # Références brutes : toujours au plus MAX_REFS_DOUBLON, après les codes
+    assert len(t.appels) == 1 + MAX_REFS_DOUBLON
+
+
+def test_anti_doublon_code_cherche_une_seule_fois():
+    """Une référence qui est aussi un code n'est pas demandée deux fois."""
+    t = _Transport({'products': (200, {'products': []})})
+    site = SitePrestaShop(ClientPrestaShop('https://dev.1001pieces.com', 'x', t))
+    site.produits_existants(['EL140180056172', '140180056172'], codes=['EL140180056172'])
+    assert len(t.appels) == 2
+
+
 def test_prix_du_produit_en_ligne():
     from src.utils.prestashop.site import ProduitSite, _nombre
     assert ProduitSite(1, 'A', True).prix_ttc is None
