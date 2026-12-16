@@ -414,3 +414,43 @@ def test_fenetre_attente_visible_pendant_un_lot(qapp, base_ep, monkeypatch):
     assert d._lot is None and not d._minuterie.isActive()
     assert "20 compatibilités envoyées" in d.etat.text()
     d.close()
+
+
+def test_copier_les_references_pour_le_panel(qapp, base_ep, monkeypatch):
+    """Codes, n° et références copiés (un par ligne) pour contrôler dans le panel EveryParts."""
+    from PyQt5.QtCore import Qt
+    from PyQt5.QtGui import QKeySequence
+    from PyQt5.QtWidgets import QApplication
+    from src.ui import everyparts_dialog as ed
+    monkeypatch.setattr(ed, 'lire_config', lambda: ('https://ep.test', 'J', 500))
+    hier = datetime.now() - timedelta(days=1)
+    base_ep.ajouter(70, 'GAU778368', [101, 102], maintenant=hier, libelle='Panier')
+    base_ep.ajouter(71, 'EL140180056172', [101], maintenant=hier - timedelta(hours=1))
+    d = ed.EveryPartsDialog(None, base=base_ep)
+    d.show()
+    d.table.selectAll()
+    assert d._copie.key().matches(QKeySequence(QKeySequence.Copy)) and d._copie.context() == Qt.WidgetShortcut
+    d._copie.activated.emit()                     # Cmd+C (offscreen : la fenêtre n'est jamais active)
+    assert QApplication.clipboard().text() == 'GAU778368\nEL140180056172'
+    assert d.etat.text() == "2 valeurs copiées (une par ligne)"
+    [code, numero, libelle] = [f for _, f in d._entrees_copie()]
+    numero()
+    assert QApplication.clipboard().text() == '70\n71'
+    d.table.selectRow(0)
+    d.bouton_copier.click()
+    assert QApplication.clipboard().text() == 'GAU778368' and d.etat.text() == "Copié : GAU778368"
+    # Liste complète : références, n° EveryParts, lignes entières
+    d.liste_complete()
+    [liste] = d._listes
+    liste.vue.selectAll()
+    liste._copie.activated.emit()
+    assert QApplication.clipboard().text() == '857049110010\nAWO/D 7012'
+    liste.copier_colonne(4)
+    assert QApplication.clipboard().text() == '102\n101'
+    liste.filtre.setText('FL 5064')
+    liste.vue.selectAll()
+    liste.copier_colonne(None)
+    assert QApplication.clipboard().text().split('\t')[:3] == ['Whirlpool', 'Lave-linge', '857049110010']
+    assert liste.message.text().startswith("Copié : Whirlpool")
+    liste.close()
+    d.close()

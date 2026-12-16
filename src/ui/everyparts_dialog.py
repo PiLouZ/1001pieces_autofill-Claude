@@ -28,10 +28,10 @@ from typing import Callable, Dict, List, Optional
 
 from PyQt5.QtCore import (QAbstractTableModel, QItemSelectionModel, QModelIndex, QSortFilterProxyModel, Qt, QThread, QTimer, QUrl,
                           pyqtSignal)
-from PyQt5.QtGui import QColor, QDesktopServices
+from PyQt5.QtGui import QColor, QDesktopServices, QKeySequence
 from PyQt5.QtWidgets import (
     QAbstractItemView, QApplication, QButtonGroup, QDialog, QFrame, QGridLayout, QHBoxLayout, QHeaderView,
-    QLabel, QLineEdit, QMenu, QProgressBar, QPushButton, QSplitter, QStackedWidget, QTableView,
+    QLabel, QLineEdit, QMenu, QProgressBar, QPushButton, QShortcut, QSplitter, QStackedWidget, QTableView,
     QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
@@ -187,6 +187,37 @@ def libelle_depuis_base(db, p: Dict) -> str:
         return ''
 
 
+def copier(valeurs: List[str]) -> str:
+    """Copie les valeurs (une par ligne, sans doublon ni vide) ; renvoie le message à afficher."""
+    valeurs = [v for v in dict.fromkeys(str(v).strip() for v in valeurs) if v]
+    if not valeurs:
+        return ''
+    QApplication.clipboard().setText('\n'.join(valeurs))
+    return f"Copié : {valeurs[0]}" if len(valeurs) == 1 else f"{len(valeurs)} valeurs copiées (une par ligne)"
+
+
+def brancher_copie(vue, menu: Callable[[], List[tuple]], copier_defaut: Callable[[], None]):
+    """Cmd+C sur la vue (valeur par défaut) et clic droit : les autres valeurs à copier.
+    `menu()` donne les entrées (libellé, fonction)."""
+    raccourci = QShortcut(QKeySequence.Copy, vue)
+    raccourci.setContext(Qt.WidgetShortcut)
+    raccourci.activated.connect(copier_defaut)
+    vue.setContextMenuPolicy(Qt.CustomContextMenu)
+
+    def _ouvrir(position):
+        entrees = menu()
+        if not entrees:
+            return
+        m = QMenu(vue)
+        for i, (libelle, fonction) in enumerate(entrees):
+            action = m.addAction(libelle, fonction)
+            if i == 0:
+                action.setShortcut(QKeySequence.Copy)        # rappel de la touche, déclenchée par la vue
+        m.popup(vue.viewport().mapToGlobal(position))
+    vue.customContextMenuRequested.connect(_ouvrir)
+    return raccourci
+
+
 # --- Liste complète des modèles d'une fiche --------------------------------------------------
 class _ModeleListe(QAbstractTableModel):
     ENTETES = ("Marque", "Type", "Référence", "Nom commercial", "N° EveryParts", "État")
@@ -259,16 +290,41 @@ class ListeModelesDialog(QDialog):
         self.vue.setColumnWidth(3, 170)
         StyleManager.appliquer_selection_tableau(self.vue)
         l.addWidget(self.vue, 1)
+        self._copie = brancher_copie(self.vue, self._entrees_copie, lambda: self.copier_colonne(2))
         self.compte = QLabel()
         self.compte.setStyleSheet(StyleManager.TEXTE_SECONDAIRE)
+        self.message = QLabel("Cmd+C copie les références sélectionnées, clic droit pour le reste")
+        self.message.setStyleSheet(StyleManager.TEXTE_SECONDAIRE)
         pied = QHBoxLayout()
-        pied.addWidget(self.compte, 1)
+        pied.addWidget(self.compte)
+        pied.addWidget(self.message, 1)
         fermer = QPushButton("Fermer")
         fermer.clicked.connect(self.close)
         pied.addWidget(fermer)
         l.addLayout(pied)
         self.filtre.textChanged.connect(self._filtrer)
         self._filtrer(filtre)
+
+    def selection(self) -> List[Dict]:
+        lignes = sorted({i.row() for i in self.vue.selectionModel().selectedIndexes()})
+        return [self.modele.lignes[self.proxy.mapToSource(self.proxy.index(i, 0)).row()] for i in lignes]
+
+    def _entrees_copie(self):
+        if not self.selection():
+            return []
+        return [("Copier la référence", lambda: self.copier_colonne(2)),
+                ("Copier le nom commercial", lambda: self.copier_colonne(3)),
+                ("Copier le n° EveryParts", lambda: self.copier_colonne(4)),
+                ("Copier les lignes (marque, type, réf., nom, n°)", lambda: self.copier_colonne(None))]
+
+    def copier_colonne(self, colonne: Optional[int]):
+        """Valeur d'une colonne des modèles sélectionnés ; None : la ligne entière (tabulations)."""
+        cles = ('constructeur', 'type', 'reference', 'commercial', 'id_modele')
+        valeurs = [str(m[cles[colonne]]) if colonne is not None
+                   else '\t'.join(str(m[c]) for c in cles) for m in self.selection()]
+        message = copier(valeurs)
+        if message:
+            self.message.setText(message)
 
     def _filtrer(self, texte: str):
         self.proxy.setFilterFixedString(texte.strip())
@@ -388,6 +444,7 @@ class EveryPartsDialog(QDialog):
             entetes.setSectionResizeMode(col, QHeaderView.Stretch if col == 1 else QHeaderView.ResizeToContents)
         StyleManager.appliquer_selection_tableau(self.table)
         self.table.itemSelectionChanged.connect(self._selection_changee)
+        self._copie = brancher_copie(self.table, self._entrees_copie, lambda: self.copier('code'))
         self.vide = QLabel()
         self.vide.setAlignment(Qt.AlignCenter)
         self.vide.setWordWrap(True)
@@ -487,10 +544,20 @@ class EveryPartsDialog(QDialog):
         self.detail_sous = QLabel()
         self.detail_sous.setWordWrap(True)
         self.detail_sous.setStyleSheet("font-size: 12px; color: #495057;")
+        self.detail_sous.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.bouton_copier = QPushButton("Copier le code")
+        self.bouton_copier.setToolTip("Code produit de la fiche, pour la retrouver dans le panel EveryParts "
+                                      "(dans la liste : Cmd+C, clic droit pour le n° de produit ou le libellé)")
+        self.bouton_copier.setStyleSheet(StyleManager.SECONDARY_COMPACT_BUTTON)
+        self.bouton_copier.clicked.connect(lambda: self.copier('code'))
+        ligne_code = QHBoxLayout()
+        ligne_code.addWidget(self.detail_sous, 1)
+        ligne_code.addWidget(self.bouton_copier)
         entete = QVBoxLayout()
         entete.setSpacing(1)
-        for w in (self.detail_origine, self.detail_titre, self.detail_sous):
-            entete.addWidget(w)
+        entete.addWidget(self.detail_origine)
+        entete.addWidget(self.detail_titre)
+        entete.addLayout(ligne_code)
         l.addLayout(entete)
         self.detail_etat = QLabel()
         self.detail_etat.setWordWrap(True)
@@ -996,6 +1063,19 @@ class EveryPartsDialog(QDialog):
         self.charger()
         self._signaler(f"{accorder(n, 'compatibilité confirmée', affiche=_nombre(n))} dans le panel EveryParts.",
                        StyleManager.TEXTE_SUCCES)
+
+    def _entrees_copie(self):
+        if not self.selection():
+            return []
+        return [("Copier le code produit", lambda: self.copier('code')),
+                ("Copier le n° de produit", lambda: self.copier('id_product')),
+                ("Copier le libellé", lambda: self.copier('libelle'))]
+
+    def copier(self, cle: str):
+        """Code, n° ou libellé des fiches sélectionnées, une par ligne (contrôle dans le panel)."""
+        message = copier([p[cle] for p in self.selection()])
+        if message:
+            self._signaler(message)
 
     def ouvrir_panel(self):
         try:
