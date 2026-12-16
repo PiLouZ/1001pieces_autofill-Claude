@@ -144,18 +144,27 @@ class SitePrestaShop:
                     modele[champ] = p[champ]
         return modele
 
-    def produits_existants(self, references: List[str]) -> List[ProduitSite]:
-        """Produits du site dont la référence contient une des références (code produit
-        EMG = préfixe + référence) : l'anti-doublon avant de créer une fiche."""
+    def produits_existants(self, references: List[str], codes: List[str] = ()) -> List[ProduitSite]:
+        """Produits du site dont la référence finit par un code produit ou une des
+        références (code produit EMG = préfixe + référence) : l'anti-doublon avant de
+        créer une fiche. Les codes passent en premier, avec leur propre limite : ce
+        sont les clés exactes des fiches. Mêlés en fin de liste aux références d'une
+        longue famille, ils étaient coupés par la limite (GAU778368 cherché en 14ᵉ
+        position d'une lignée de 13 références : fiche n° 14866 jamais trouvée)."""
         trouves: Dict[int, ProduitSite] = {}
-        for ref in [r for r in dict.fromkeys(cle(x).upper() for x in references) if len(r) >= 5][:MAX_REFS_DOUBLON]:
-            for p in self.client.lister('products', '[id,reference,active,name,price,id_manufacturer]',
-                                        {'reference': f'%[{ref}]%'}, limite='20'):
-                if re.search(rf'{re.escape(ref)}$', cle(p.get('reference')).upper()):
-                    trouves[int(p['id'])] = ProduitSite(int(p['id']), p.get('reference', ''),
-                                                       str(p.get('active')) == '1', _texte(p.get('name')),
-                                                       _nombre(p.get('price')),
-                                                       int(_nombre(p.get('id_manufacturer')) or 0) or None)
+        vues = set()
+        for lot in (codes, references):
+            cles = [r for r in dict.fromkeys(cle(x).upper() for x in lot or ())
+                    if len(r) >= 5 and r not in vues][:MAX_REFS_DOUBLON]
+            vues.update(cles)
+            for ref in cles:
+                for p in self.client.lister('products', '[id,reference,active,name,price,id_manufacturer]',
+                                            {'reference': f'%[{ref}]%'}, limite='20'):
+                    if re.search(rf'{re.escape(ref)}$', cle(p.get('reference')).upper()):
+                        trouves[int(p['id'])] = ProduitSite(int(p['id']), p.get('reference', ''),
+                                                           str(p.get('active')) == '1', _texte(p.get('name')),
+                                                           _nombre(p.get('price')),
+                                                           int(_nombre(p.get('id_manufacturer')) or 0) or None)
         return list(trouves.values())
 
     def type_piece_propose(self, id_categorie: int) -> Optional[str]:

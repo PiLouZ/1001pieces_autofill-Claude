@@ -758,12 +758,13 @@ class FicheSiteDialog(QDialog):
             return
         from src.utils.agora.codes import code_produit
         constructeur = self.agora.get('constructeur')
-        refs = list(self.famille) + [self.fiche.code] + [
-            c for c in (code_produit(r, constructeur) for r in self.famille) if c]
+        refs = list(self.famille)
+        # Code de la fiche d'abord, puis ceux que donnerait chaque référence
+        codes = [self.fiche.code] + [c for c in (code_produit(r, constructeur) for r in refs) if c]
         site = self.site
 
         def lire():
-            return site.referentiels(), site.produits_existants(refs)
+            return site.referentiels(), site.produits_existants(refs, codes=codes)
         self._lancer(lire, self._site_lu)
 
     def _site_lu(self, resultat, erreur: str):

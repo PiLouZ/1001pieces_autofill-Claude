@@ -384,6 +384,25 @@ class _Applicateur:
         except Exception:
             self.counts['errors'] += 1
 
+    def remettre_en_service(self, ref):
+        """Courante d'une lignée marquée obsolète (souvent : ancienne version d'une
+        lignée précédente, inversée depuis) : la marque est retirée, une référence
+        qui remplace les autres est fabriquée. Laissée telle quelle si la pièce
+        est encore remplacée en base. Duck-typing : sans les primitives, rien."""
+        statut = getattr(self.db, 'get_piece_status', None)
+        retirer = getattr(self.db, 'unmark_obsolete', None)
+        if statut is None or retirer is None:
+            return
+        try:
+            etat = statut(ref) or {}
+            if not etat.get('is_obsolete') or etat.get('status') == 'superseded':
+                return
+            if retirer(ref) and self.journal is not None:
+                self.journal.append(f"{ref} n'est plus obsolète (courante de la lignée)")
+        except Exception as e:
+            from ..core.logger import app_logger
+            app_logger.warning(f"Marque obsolète non retirée de {ref} : {e}")
+
     def appliquer_groupes(self, groups: List[Group], remplacantes, obsoletes: Set[str]):
         """Lignées (successions + anciennes marquées obsolètes) et groupes
         d'équivalence (le 1er membre, ou la repère, relié à chacun des autres)."""
@@ -425,6 +444,13 @@ def apply_relations(groups: List[Group], cards: List[CardData], db,
 
     for ref in obsoletes:
         app.obsolete(ref)
+
+    # Courante d'une lignée : fabriquée, sauf si l'import la déclare obsolète
+    # (00778368 restée obsolète après l'inversion de sa lignée, 2026-12-16)
+    for g in groups:
+        if (g.kind == KIND_SUCCESSION and g.courante and g.courante not in obsoletes
+                and liens_lignee(g, remplacantes_des_cartes(cards))):
+            app.remettre_en_service(g.courante)
 
     # Checkbox « équivalente entre groupes » : relier les ancres cochées
     cross = cross_anchors(groups)
