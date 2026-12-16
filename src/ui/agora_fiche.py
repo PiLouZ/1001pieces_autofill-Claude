@@ -758,12 +758,13 @@ class FicheSiteDialog(QDialog):
             return
         from src.utils.agora.codes import code_produit
         constructeur = self.agora.get('constructeur')
-        refs = list(self.famille) + [self.fiche.code] + [
-            c for c in (code_produit(r, constructeur) for r in self.famille) if c]
+        refs = list(self.famille)
+        # Code de la fiche d'abord, puis ceux que donnerait chaque référence
+        codes = [self.fiche.code] + [c for c in (code_produit(r, constructeur) for r in refs) if c]
         site = self.site
 
         def lire():
-            return site.referentiels(), site.produits_existants(refs)
+            return site.referentiels(), site.produits_existants(refs, codes=codes)
         self._lancer(lire, self._site_lu)
 
     def _site_lu(self, resultat, erreur: str):
@@ -1193,7 +1194,8 @@ class FicheSiteDialog(QDialog):
                 lignes = export.donnees_recherche(self.recherche) if base.nb_modeles() else []
                 if lignes:
                     from src.utils.everyparts.envoi import mettre_en_file
-                    rapprochement, ajoutees = mettre_en_file(base, lignes, id_produit, f.code)
+                    rapprochement, ajoutees = mettre_en_file(base, lignes, id_produit, f.code,
+                                                              libelle=f.libelle or f.nom)
                     app_logger.info(f"[Site] {f.code} (produit n° {id_produit}) : EveryParts : "
                                     f"{rapprochement.resume()} ; "
                                     f"{accorder(ajoutees, 'nouvelle')} dans la file d'attente")

@@ -1048,6 +1048,98 @@ class TestReferenceAgoraMultiFichiers:
         assert "(sans équivalence)" not in captured['msg']
 
 
+class TestRelationsAgoraMultiFichiers:
+    """Import Agora de plusieurs références : les relations lues dans MySpace
+    (Remplace, Remplacée par, Réf. associée) n'étaient reprises qu'en import
+    d'une seule pièce. Avec plusieurs cartes, la zone des lignées restait vide
+    et les remplacements n'étaient écrits que s'ils étaient déclarés à la main."""
+
+    COURANTE, JUMELLE = '4298130200', 'C00868066'
+    ANCIENNE, ANCIENNE_SANS_CARTE = '4298130100', '4298130000'
+
+    def _dialog(self, test_db_manager, rel=None):
+        from src.ui.fenetre_import import ImportDialog
+        im = ImportManager(db_manager=test_db_manager, parent_widget=None)
+        if rel is None:
+            rel = {self.COURANTE: {'remplace': [self.ANCIENNE, self.ANCIENNE_SANS_CARTE],
+                                   'associee': self.JUMELLE},
+                   self.JUMELLE: {'associee': self.COURANTE},
+                   self.ANCIENNE: {'remplacee_par': [self.COURANTE]}}
+        files = []
+        for i, (r, rs) in enumerate(rel.items()):
+            f = ImportFile(path=f"Agora {r}", type=FileType.CLIPBOARD, suggested_reference=r,
+                           suggested_label='Joint', relations_source=dict(rs, info='MySpace'))
+            f.data = [['Ref technique', 'Ref commerciale', 'Marque', 'Type', 'Autre référence'],
+                      [f'MOD{i}', f'COM{i}', 'Beko', 'Lave-linge', '']]
+            files.append(f)
+        cfg = ImportConfiguration(files=files, has_headers=True,
+                                  import_type=ImportType.MULTI_FILE)
+        dlg = ImportDialog(None, cfg, im)
+        dlg._load_data_deferred()
+        return dlg
+
+    def test_lignee_proposee(self, qapp, test_db_manager):
+        from src.services.import_relations import KIND_SUCCESSION
+        dlg = self._dialog(test_db_manager)
+        lignees = [g for g in dlg._relations_groups_zone.groups() if g.kind == KIND_SUCCESSION]
+        assert len(lignees) == 1
+        g = lignees[0]
+        assert g.courante == self.COURANTE
+        assert {self.ANCIENNE, self.ANCIENNE_SANS_CARTE} <= set(g.members)
+        assert self.JUMELLE not in g.members                   # jumelle ≠ ancienne
+        assert self.JUMELLE in dlg._relations_groups_zone.reservoir.refs()
+
+    def test_remplacements_et_obsoletes_prevus(self, qapp, test_db_manager):
+        """Ce que l'import écrira : 2 successions vers la courante, 2 obsolètes,
+        la courante jamais obsolète."""
+        from src.services.import_relations import count_planned_relations
+        dlg = self._dialog(test_db_manager)
+        dlg._validate_and_accept()
+        rc = dlg.result_config
+        assert rc is not None
+        counts = count_planned_relations(rc.relations_groups, rc.relations_cards or [])
+        assert counts['successions'] == 2
+        assert counts['obsoletes'] == 2
+
+    def test_associee_proposee_par_la_seule_courante(self, qapp, test_db_manager):
+        dlg = self._dialog(test_db_manager)
+        par_fichier = {f.suggested_reference: dlg._associee_proposee(f)
+                       for f in dlg.import_config.files}
+        assert par_fichier[self.COURANTE] == self.JUMELLE
+        assert par_fichier[self.JUMELLE] == ''              # pas de paire inverse
+        assert par_fichier[self.ANCIENNE] == ''
+        # Le champ de la carte connaît sa référence (remplie avant d'être branchée)
+        # et la paire part avec l'import
+        dlg._validate_and_accept()
+        assert dlg.result_config.references_associees == {self.COURANTE: self.JUMELLE}
+
+    def test_courante_sans_carte(self, qapp, test_db_manager):
+        """Courante sans appareils chez Agora (pas de carte) : désignée par les
+        « Remplacée par » des fichiers, et saisie hors lot dans la lignée."""
+        from src.services.import_relations import KIND_SUCCESSION
+        dlg = self._dialog(test_db_manager, rel={
+            self.ANCIENNE: {'remplacee_par': [self.COURANTE]},
+            self.ANCIENNE_SANS_CARTE: {'remplacee_par': [self.COURANTE]}})
+        lignees = [g for g in dlg._relations_groups_zone.groups() if g.kind == KIND_SUCCESSION]
+        assert len(lignees) == 1
+        assert lignees[0].courante == self.COURANTE
+        assert set(lignees[0].members) == {self.ANCIENNE, self.ANCIENNE_SANS_CARTE}
+
+    def test_sans_relations_source_rien_n_est_propose(self, qapp, test_db_manager):
+        """NON-RÉGRESSION : collages sans relations de la source → zone vide."""
+        dlg = self._dialog(test_db_manager, rel={'REF_A': {}, 'REF_B': {}})
+        assert dlg._relations_groups_zone.groups() == []
+
+    def test_lignee_modifiable_avant_import(self, qapp, test_db_manager):
+        """Simple proposition : la lignée vidée, rien n'est écrit."""
+        dlg = self._dialog(test_db_manager)
+        zone = dlg._relations_groups_zone
+        boite = next(b for b in zone._succ_boxes if b.to_group().courante)
+        zone._remove_box(boite)
+        dlg._validate_and_accept()
+        assert not [g for g in (dlg.result_config.relations_groups or []) if g.courante]
+
+
 class TestLigneEnTeteIgnoree:
     """L'option « 1ʳᵉ ligne = en-têtes (ignorée) » était enregistrée dans
     ImportConfiguration.has_headers mais JAMAIS lue : la ligne d'en-tête d'un CSV ou

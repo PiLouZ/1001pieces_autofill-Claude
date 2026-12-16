@@ -955,7 +955,8 @@ class ImportDialog(QDialog):
                     "padding: 3px 6px; border: 2px solid #0066cc; border-radius: 4px; background: white;"
                 )
                 row1.addWidget(ref_input_edit)
-                row1.addWidget(self._champ_associee_carte(file, ref_input_edit))
+                row1.addWidget(self._champ_associee_carte(
+                    file, ref_input_edit, proposee=self._associee_proposee(file)))
             else:
                 ref_display = QLabel(f"→ Réf. : {file.suggested_reference}")
                 ref_display.setStyleSheet(
@@ -1030,7 +1031,69 @@ class ImportDialog(QDialog):
 
         # Autocomplétion pour les champs de succession (fichier unique)
         self._setup_succession_autocomplete()
+        self._preremplir_lignee_source()
         self._pousser_cartes_relations()
+
+    # --- Relations proposées par la source (Agora), plusieurs références ------------
+    def _relations_proposees(self):
+        """{chemin : relations_source} des fichiers du lot qui en ont."""
+        return {f.path: f.relations_source for f in self.import_config.files
+                if getattr(f, 'relations_source', None)}
+
+    def _associee_proposee(self, file) -> str:
+        """Réf. associée proposée par la source pour la carte d'un fichier. Agora la
+        donne dans les deux sens (courante ↔ jumelle) : quand la jumelle est aussi
+        une carte du lot, seule la courante (celle qui a « Remplace ») la propose,
+        sinon les deux cartes se contrediraient sur la principale de la paire."""
+        if len(self.import_config.files) < 2:
+            return ''
+        rs = file.relations_source or {}
+        associee = (rs.get('associee') or '').strip()
+        if not associee or 'remplace' in rs:
+            return associee
+        partenaire = next((f for f in self.import_config.files
+                           if f.suggested_reference == associee), None)
+        if partenaire is not None and 'remplace' in (partenaire.relations_source or {}):
+            return ''                   # la courante du lot porte déjà la paire
+        return associee
+
+    def _preremplir_lignee_source(self):
+        """Lignée de succession proposée par la source (Agora, plusieurs références) :
+        courante = la référence qui « Remplace », anciennes = ses références remplacées
+        et les fichiers « Remplacée par » elle. Simple proposition : modifiable ou
+        supprimable avant l'import, comme les relations d'une pièce seule."""
+        zone = getattr(self, '_relations_groups_zone', None)
+        proposees = self._relations_proposees()
+        if zone is None or not proposees or zone.groups():
+            return
+        refs_fichiers = {f.path: f.suggested_reference for f in self.import_config.files}
+        courantes = [refs_fichiers[p] for p, rs in proposees.items() if 'remplace' in rs]
+        if len(courantes) == 1:
+            courante = courantes[0]
+            anciennes = list(proposees[next(p for p, rs in proposees.items()
+                                            if 'remplace' in rs)].get('remplace') or [])
+        else:
+            # Courante sans appareils chez Agora (pas de carte) : celle que désignent
+            # les « Remplacée par » des fichiers, si elle est unique
+            cibles = {r for rs in proposees.values() for r in (rs.get('remplacee_par') or [])}
+            if len(cibles) != 1:
+                return
+            courante, anciennes = cibles.pop(), []
+        for p, rs in proposees.items():
+            if courante in (rs.get('remplacee_par') or []):
+                anciennes.append(refs_fichiers[p])
+        vus = {courante}
+        anciennes = [r for r in anciennes if r and not (r in vus or vus.add(r))]
+        if not anciennes:
+            return
+        from ..services.import_relations import KIND_SUCCESSION
+        # La lignée vide ouverte à l'affichage, sinon une nouvelle
+        boite = zone.definir_courante('', courante) or zone.add_group(KIND_SUCCESSION)
+        boite.courante_input.setText(courante)
+        # Courante du lot : membre ET courante, comme après un double-clic (elle
+        # quitte « Non groupées » sans être traitée en ancienne version)
+        membres = ([courante] if courante in refs_fichiers.values() else []) + anciennes
+        zone.ajouter_refs(boite, membres)
     
     def _build_relations_zone(self):
         """Construit la zone de relations « par groupes » (lignées de succession +
@@ -1707,6 +1770,10 @@ class ImportDialog(QDialog):
         if ref_edit is not None:
             saisie = ref_edit
             saisie.textChanged.connect(champ.definir_reference)
+            if saisie.text():
+                # Référence déjà proposée par la source (Agora) : le signal n'a
+                # pas été émis pour elle, le champ ne la connaîtrait pas
+                champ.definir_reference(saisie.text())
         else:
             champ.definir_reference(file.suggested_reference)
         return champ

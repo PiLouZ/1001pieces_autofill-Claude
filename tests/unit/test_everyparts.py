@@ -413,3 +413,87 @@ def test_lignes_historique_une_seule_raison():
     assert r.lignes_historique(0)[1] == "40 lignes pour le CSV : à valider"       # cas ROS41026940
     r = Rapprochement(restantes=[()], statuts={ABSENT: 1})
     assert r.lignes_historique(0)[1] == "1 ligne pour le CSV : absente d'EveryParts"
+
+
+# --- Contenu de la file, pour la fenêtre (libellé, lignes gardées, refus en CSV, confirmation) ----
+def test_mise_en_file_garde_libelle_et_lignes(base):
+    lignes = [ligne('Lave-linge', 'Whirlpool', 'AWO/D 7012', 'AWOD7012', 'C1'),
+              ligne('Lave-linge', 'Whirlpool', '857049110010', 'FL 5064', 'C1'),
+              ligne('Lave-linge', 'Whirlpool', 'INCONNU', 'X', 'C1')]
+    _, ajoutees = mettre_en_file(base, lignes, 20500, 'SCS1', libelle='Relais')
+    assert ajoutees == 2
+    [p] = base.produits_en_file()
+    assert p['libelle'] == 'Relais' and p['attente'] == 2
+    with base.connexion() as c:
+        gardees = dict(c.execute("SELECT id_modele, ligne FROM ep_file"))
+    assert json.loads(gardees[101])[:3] == ['Lave-linge', 'Whirlpool', 'AWO/D 7012']
+    # Fiche mise à jour plus tard : son dernier libellé fait foi, rien n'est dupliqué
+    mettre_en_file(base, lignes[:1], 20500, 'SCS1', libelle='Relais neuf')
+    assert [p['libelle'] for p in base.produits_en_file()] == ['Relais neuf']
+
+
+def test_repartition_et_liste_des_modeles(base):
+    base.ajouter(1, 'A', [101, 102, 103, 105])
+    assert base.repartition(1, ('attente',)) == [('Whirlpool', 2), ('Bosch', 1), ('Hotpoint-Ariston', 1)]
+    assert base.repartition(1, ('envoyee',)) == []
+    modeles = base.modeles_du_produit(1)
+    assert [(m['constructeur'], m['reference'], m['commercial']) for m in modeles][:1] == \
+        [('Bosch', 'SMS50E92EU/19', 'SMS50E92EU/19 - SMS50E92EU')]
+
+
+def test_modele_refuse_ligne_gardee_pour_le_csv(base):
+    lignes = [ligne('Lave-linge', 'Whirlpool', 'AWO/D 7012', 'AWOD7012', 'C2'),
+              ligne('Lave-linge', 'Whirlpool', '857049110010', 'FL 5064', 'C2')]
+    mettre_en_file(base, lignes, 7, 'CODE7', maintenant=datetime.now() - timedelta(days=1))
+    t = FauxTransport([PRESENTS, (200, {'meta': {'code': 400, 'errorDetails':
+                                       'Process aborted: No modele found matching modele_id: 102'}}),
+                       (200, {'meta': {'code': 202}})])
+    res = envoyer_file(base, client_de(t, base), quota=500)
+    assert res.modeles_inconnus == 1 and res.envoyees == 1
+    [p] = base.produits_en_file()
+    assert (p['inconnus'], p['sans_csv'], p['sans_ligne'], p['csv_le']) == (1, 1, 0, '')
+    # Le modèle a quitté le référentiel : la marque et la liste viennent de la ligne gardée
+    assert base.repartition(7, ('modele_inconnu', 'erreur')) == [('Whirlpool', 1)]
+    refuse = next(m for m in base.modeles_du_produit(7) if m['statut'] == MODELE_INCONNU)
+    assert (refuse['reference'], refuse['commercial']) == ('857049110010', 'FL 5064')
+    assert base.lignes_refusees(7) == [['Lave-linge', 'Whirlpool', '857049110010', 'FL 5064', '', 'C2']]
+    assert base.marquer_csv(7) == 1 and base.lignes_refusees(7) == [] and base.marquer_csv(7) == 0
+    [p] = base.produits_en_file()
+    assert p['sans_csv'] == 0 and p['csv_le']
+
+
+def test_refus_d_avant_sans_ligne(base):
+    base.ajouter(8, 'VIEUX', [101])                # mise en file sans ligne (ancienne version)
+    base.marquer([(8, 101)], MODELE_INCONNU, "modèle n° 101 inconnu d'EveryParts")
+    [p] = base.produits_en_file()
+    assert (p['sans_csv'], p['sans_ligne']) == (0, 1)
+    assert base.lignes_refusees(8) == []
+
+
+def test_reponse_coupee_puis_confirmee(base):
+    from src.utils.everyparts.base import PREFIXE_COUPEE
+    from src.utils.everyparts.envoi import NOTE_COUPEE
+    assert NOTE_COUPEE.startswith(PREFIXE_COUPEE)
+    _remplir(base, 1, 1051)
+    t = FauxTransport([PRESENTS, (524, b'<html>A timeout occurred</html>'), (200, {'meta': {'code': 202}})])
+    envoyer_file(base, client_de(t, base), quota=500)
+    [p] = base.produits_en_file()
+    assert p['a_confirmer'] == 1000 and p['envoye_le']
+    assert base.confirmer(p['id_product']) == 1000 and base.confirmer(p['id_product']) == 0
+    [p] = base.produits_en_file()
+    assert p['a_confirmer'] == 0 and p['envoyees'] == 1051
+
+
+def test_base_d_avant_migree(tmp_path):
+    import sqlite3
+    chemin = str(tmp_path / 'ancienne.db')
+    c = sqlite3.connect(chemin)
+    c.execute("CREATE TABLE ep_file (id_product INTEGER NOT NULL, id_modele INTEGER NOT NULL, code TEXT, "
+              "ajoute_le TEXT NOT NULL, statut TEXT NOT NULL DEFAULT 'attente', traite_le TEXT, message TEXT, "
+              "PRIMARY KEY (id_product, id_modele))")
+    c.execute("INSERT INTO ep_file (id_product, id_modele, code, ajoute_le) VALUES (5, 1, 'X', '2026-12-01 10:00:00')")
+    c.commit()
+    c.close()
+    b = BaseEveryParts(chemin)
+    [p] = b.produits_en_file()
+    assert (p['origine'], p['libelle'], p['a_confirmer'], p['sans_csv']) == ('fiche', '', 0, 0)

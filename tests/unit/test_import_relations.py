@@ -129,6 +129,68 @@ class TestApplyRealDB:
         assert len({x[0] for x in g}) == 1 and len(g) == 2
 
 
+class TestCouranteRemiseEnService:
+    """NON-RÉGRESSION (2026-12-16) : lignée de 00685706 inversée par un second
+    import (00778368 devenue courante). 00778368, marquée obsolète comme ancienne
+    au premier import, l'était restée."""
+
+    @staticmethod
+    def _pieces(db, *refs, obsolete=()):
+        for ref in refs:
+            db.execute_query("INSERT OR IGNORE INTO pieces(ref_piece, is_obsolete) VALUES (?, ?)",
+                             [ref, 1 if ref in obsolete else 0])
+        db.conn.commit()
+
+    @staticmethod
+    def _obsolete(db, ref):
+        return db.execute_query("SELECT is_obsolete FROM pieces WHERE ref_piece=?", [ref])[0][0]
+
+    def test_lignee_inversee(self, test_db_manager):
+        db = test_db_manager
+        self._pieces(db, '00778368', '00685706', '00680383')
+        apply_relations([Group(KIND_SUCCESSION, courante='00685706',
+                               members=['00778368', '00680383'])], [], db)
+        assert self._obsolete(db, '00778368') == 1
+        # Lien 00778368 → 00685706 retiré à la main (sinon l'inversion est un cycle,
+        # refusé) : la marque obsolète, elle, restait
+        db.remove_supersession('00778368')
+        journal = []
+        apply_relations([Group(KIND_SUCCESSION, courante='00778368',
+                               members=['00685706', '00680383'])], [], db, journal=journal)
+        assert self._obsolete(db, '00778368') == 0
+        assert self._obsolete(db, '00685706') == 1
+        assert "00778368 n'est plus obsolète (courante de la lignée)" in journal
+
+    def test_courante_declaree_obsolete_sur_sa_carte(self, test_db_manager):
+        """La case « Obsolète » cochée sur la carte de la courante est respectée."""
+        db = test_db_manager
+        self._pieces(db, 'NEW', 'OLD', obsolete=('NEW',))
+        apply_relations([Group(KIND_SUCCESSION, courante='NEW', members=['OLD'])],
+                        [CardData('NEW', is_obsolete=True), CardData('OLD')], db)
+        assert self._obsolete(db, 'NEW') == 1
+
+    def test_courante_encore_remplacee(self, test_db_manager):
+        """Courante elle-même remplacée en base : on n'y touche pas."""
+        db = test_db_manager
+        self._pieces(db, 'NEW', 'OLD', 'PLUS_RECENTE', obsolete=('NEW',))
+        db.add_supersession('NEW', 'PLUS_RECENTE')
+        apply_relations([Group(KIND_SUCCESSION, courante='NEW', members=['OLD'])], [], db)
+        assert self._obsolete(db, 'NEW') == 1
+
+    def test_lignee_sans_lien_ne_change_rien(self, test_db_manager):
+        """Courante seule (aucune ancienne) : pas de déclaration, rien n'est retiré."""
+        db = test_db_manager
+        self._pieces(db, 'SEULE', obsolete=('SEULE',))
+        apply_relations([Group(KIND_SUCCESSION, courante='SEULE', members=[])], [], db)
+        assert self._obsolete(db, 'SEULE') == 1
+
+    def test_double_sans_primitives(self):
+        """Duck-typing : un double sans get_piece_status ne casse rien."""
+        counts = apply_relations([Group(KIND_SUCCESSION, courante='N', members=['O'])], [],
+                                 FakeDB())
+        assert counts['errors'] == 0
+
+
 class TestCountPlanned:
     """count_planned_relations = miroir sans écriture d'apply_relations (v3.62.0).
     Alimente le récap en direct du panneau et le garde-fou à la validation."""

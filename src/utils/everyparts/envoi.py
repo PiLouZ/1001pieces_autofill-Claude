@@ -66,12 +66,18 @@ def debut_du_jour(maintenant: Optional[datetime] = None) -> datetime:
 # --- Mise en file --------------------------------------------------------------------------
 def mettre_en_file(base: BaseEveryParts, lignes: Sequence[Sequence], id_produit: int, code: str,
                    maintenant: Optional[datetime] = None,
-                   origine: str = FICHE) -> Tuple[Rapprochement, int]:
-    """Rapproche les lignes d'appareils d'un produit et met en file celles qui sont liées.
+                   origine: str = FICHE, libelle: str = '') -> Tuple[Rapprochement, int]:
+    """Rapproche les lignes d'appareils d'un produit et met en file celles qui sont liées,
+    avec leur ligne d'appareil (CSV si EveryParts refuse le modèle) et le libellé de la fiche.
     (rapprochement, compatibilités ajoutées à la file)."""
     resultat = rapprocher(base, lignes)
-    ajoutees = (base.ajouter(id_produit, code, resultat.ids_modeles, maintenant, origine)
-                if resultat.liees else 0)
+    ajoutees = 0
+    if resultat.liees:
+        lignes_par_modele = {}
+        for ligne, id_modele in resultat.liees:
+            lignes_par_modele.setdefault(id_modele, ligne)
+        ajoutees = base.ajouter(id_produit, code, resultat.ids_modeles, maintenant, origine,
+                                libelle=libelle, lignes=lignes_par_modele)
     return resultat, ajoutees
 
 
