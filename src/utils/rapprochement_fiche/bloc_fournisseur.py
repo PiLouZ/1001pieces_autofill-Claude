@@ -192,3 +192,90 @@ def lire_bloc(texte: str, origine: Optional[Callable[[str], str]] = None) -> Blo
     if reste:
         _lire_role(A_CLASSER, reste, bloc.courante, origine, vues, bloc)
     return bloc
+
+
+# --- Aperçu et plan d'application (lot 3) -----------------------------------------
+COURANTE = 'courante'
+LIBELLES_LIGNES = {COURANTE: "Courante", REMPLACE: "Ancienne", EQUIVALENTES: "Équivalente",
+                   REMPLACEE_PAR: "Remplacée par", A_CLASSER: "À classer"}
+# Une ligne « à classer » (bloc sans en-tête) se range en ancienne par défaut
+ROLES_A_CLASSER = (REMPLACE, EQUIVALENTES)
+ROLE_A_CLASSER_DEFAUT = REMPLACE
+
+
+@dataclass
+class LigneBloc:
+    """Une ligne de l'aperçu : une référence (avec sa jumelle) et son rôle."""
+    role: str                           # COURANTE ou un rôle de ROLES
+    reference: str
+    jumelle: str = ''
+
+    @property
+    def cle(self) -> str:
+        return self.reference
+
+
+@dataclass
+class PlanBloc:
+    """Ce que « Appliquer » pose dans la fenêtre (rien n'est écrit en base)."""
+    courante: str = ''
+    anciennes: List[str] = field(default_factory=list)
+    equivalentes: List[str] = field(default_factory=list)
+    remplacee_par: List[str] = field(default_factory=list)
+    paires: List[Tuple[str, str]] = field(default_factory=list)     # (principale, jumelle)
+
+
+def lignes_du_bloc(bloc: BlocFournisseur) -> List[LigneBloc]:
+    """Lignes de l'aperçu, dans l'ordre : courante, puis chaque rôle."""
+    lignes = [LigneBloc(COURANTE, bloc.courante, bloc.associee)] if bloc.courante else []
+    for role in ROLES:
+        lignes += [LigneBloc(role, r.reference, r.jumelle) for r in bloc.du_role(role)]
+    return lignes
+
+
+def planifier_bloc(lignes: Sequence[LigneBloc], decochees: Set[str] = frozenset(),
+                   roles_choisis: Optional[dict] = None) -> PlanBloc:
+    """Plan des lignes cochées. `roles_choisis` : {clé : REMPLACE ou EQUIVALENTES}
+    pour les lignes à classer (défaut : ancienne). Une ligne décochée n'apporte
+    rien, ni relation ni paire. Sans courante (décochée ou absente), les
+    anciennes et équivalentes n'ont pas de cible : seules leurs paires restent."""
+    roles_choisis = roles_choisis or {}
+    plan = PlanBloc()
+    for ligne in lignes:
+        if ligne.cle in decochees:
+            continue
+        role = ligne.role
+        if role == A_CLASSER:
+            role = roles_choisis.get(ligne.cle, ROLE_A_CLASSER_DEFAUT)
+            if role not in ROLES_A_CLASSER:
+                role = ROLE_A_CLASSER_DEFAUT
+        if role == COURANTE:
+            plan.courante = ligne.reference
+        elif role == REMPLACE:
+            plan.anciennes.append(ligne.reference)
+        elif role == EQUIVALENTES:
+            plan.equivalentes.append(ligne.reference)
+        elif role == REMPLACEE_PAR:
+            plan.remplacee_par.append(ligne.reference)
+        if ligne.jumelle:
+            plan.paires.append((ligne.reference, ligne.jumelle))
+    if not plan.courante:
+        plan.anciennes, plan.equivalentes, plan.remplacee_par = [], [], []
+    return plan
+
+
+def repartir_paires(paires: Sequence[Tuple[str, str]], refs_cartes: Set[str]
+                    ) -> Tuple[List[Tuple[str, str]], List[Tuple[str, str]]]:
+    """(paires à poser sur une carte du lot, paires hors lot). Sur une carte :
+    (réf. de la carte, réf. associée), la principale d'abord si elle a sa carte,
+    sinon la jumelle (la paire part alors dans l'autre sens). Hors lot : aucune
+    des deux n'a de carte, la paire est écrite à l'import."""
+    sur_cartes, hors_lot = [], []
+    for principale, jumelle in paires:
+        if principale in refs_cartes:
+            sur_cartes.append((principale, jumelle))
+        elif jumelle in refs_cartes:
+            sur_cartes.append((jumelle, principale))
+        else:
+            hors_lot.append((principale, jumelle))
+    return sur_cartes, hors_lot

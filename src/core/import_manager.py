@@ -131,6 +131,9 @@ class ImportConfiguration:
     references_associees: Optional[Dict[str, Optional[str]]] = None
     # Groupe déclaré (Whirlpool / Indesit / Beko) des réf. hors des formats connus
     origines_declarees: Optional[Dict[str, str]] = None
+    # Paires de réf. associées sans carte (bloc fournisseur collé) : (principale, jumelle),
+    # écrites après les réponses des cartes ; une réponse déjà mémorisée l'emporte
+    paires_hors_lot: Optional[List[Tuple[str, str]]] = None
 
     def __post_init__(self):
         if self.label_config is None:
@@ -997,6 +1000,9 @@ class ImportManager:
 
         # Après la fiche du site : la réponse de la fenêtre l'emporte sur son code produit
         self._appliquer_references_associees(config, results)
+        # Après les relations (lignée : l'ancienne sans fichier y est créée) et
+        # les réponses des cartes
+        self._lier_paires_hors_lot(config, results)
 
         if hasattr(self.db_manager, 'cache_invalidation'):
             self.db_manager.cache_invalidation.invalidate_after_import(results)
@@ -1031,6 +1037,23 @@ class ImportManager:
             results['references_associees'] = dict(reponses)
             app_logger.info("[Import] Références associées : " + ", ".join(
                 f"{r} ≡ {a or 'aucune'}" for r, a in reponses.items()))
+
+    def _lier_paires_hors_lot(self, config: ImportConfiguration, results: Dict[str, Any]) -> None:
+        """Paires de réf. associées sans carte (bloc fournisseur collé) : liées comme
+        les paires des lignes « Remplace » d'une fiche (`lier_paires_fiche` : réf.
+        absente créée en fantôme, réponse déjà mémorisée jamais remplacée). Non bloquant."""
+        paires = getattr(config, 'paires_hors_lot', None)
+        lier = getattr(self.db_manager, 'lier_paires_fiche', None)
+        if not paires or lier is None:
+            return
+        try:
+            n = lier(paires, datetime.now().isoformat(timespec='seconds'))
+        except Exception as e:
+            app_logger.warning(f"Paires hors lot non enregistrées : {e}")
+            return
+        results['paires_hors_lot'] = n
+        app_logger.info(f"[Import] Paires hors lot : {n}/{len(paires)} liées ("
+                        + ", ".join(f"{p} ≡ {j}" for p, j in paires) + ")")
 
     def _solder_fiches_a_refaire(self, config: ImportConfiguration, results: Dict[str, Any]) -> None:
         """Une pièce dont la fiche du site était « à refaire depuis les PDF » sort de

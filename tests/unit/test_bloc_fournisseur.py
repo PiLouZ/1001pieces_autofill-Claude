@@ -180,3 +180,68 @@ class TestBordures:
         assert bloc.du_role(REMPLACE) is bloc.anciennes
         assert bloc.du_role(EQUIVALENTES) is bloc.equivalentes
         assert bloc.du_role(REMPLACEE_PAR) == [] and bloc.du_role(A_CLASSER) == []
+
+
+# --- Aperçu et plan (lot 3) -------------------------------------------------------
+from src.utils.rapprochement_fiche.bloc_fournisseur import (  # noqa: E402
+    COURANTE, LigneBloc, lignes_du_bloc, planifier_bloc, repartir_paires,
+)
+
+CAS_UTILISATEUR = ("C00507320 488000507320\nRemplace les références : \n"
+                   "C00259740 482000023060\nC00508039 488000508039\nC00518024 488000518024")
+
+
+class TestLignesEtPlan:
+    def test_lignes_dans_l_ordre(self):
+        lignes = lignes_du_bloc(_lire(PAR_LIGNES))
+        assert [(l.role, l.reference, l.jumelle) for l in lignes][:2] == [
+            (COURANTE, 'C00507320', '488000507320'), (REMPLACE, 'C00259740', '482000023060')]
+        assert [l.role for l in lignes].count(EQUIVALENTES) == 3
+
+    def test_plan_cas_utilisateur(self):
+        plan = planifier_bloc(lignes_du_bloc(_lire(CAS_UTILISATEUR)))
+        assert plan.courante == 'C00507320'
+        assert plan.anciennes == ['C00259740', 'C00508039', 'C00518024']
+        assert plan.paires == [('C00507320', '488000507320'), ('C00259740', '482000023060'),
+                               ('C00508039', '488000508039'), ('C00518024', '488000518024')]
+
+    def test_a_classer_en_ancienne_par_defaut(self):
+        plan = planifier_bloc(lignes_du_bloc(_lire(SANS_EN_TETE)))
+        assert plan.anciennes == ['C00259740', 'C00508039', 'C00518024', 'C00316028',
+                                  '93467637', '72X0079']
+        assert plan.equivalentes == []
+
+    def test_a_classer_choisi_en_equivalente(self):
+        choix = {'C00316028': EQUIVALENTES, '93467637': EQUIVALENTES, '72X0079': 'nimporte'}
+        plan = planifier_bloc(lignes_du_bloc(_lire(SANS_EN_TETE)), roles_choisis=choix)
+        assert plan.equivalentes == ['C00316028', '93467637']
+        assert plan.anciennes[-1] == '72X0079'          # rôle inconnu : défaut
+
+    def test_ligne_decochee_n_apporte_rien(self):
+        plan = planifier_bloc(lignes_du_bloc(_lire(CAS_UTILISATEUR)), decochees={'C00508039'})
+        assert 'C00508039' not in plan.anciennes
+        assert ('C00508039', '488000508039') not in plan.paires
+
+    def test_courante_decochee_garde_les_paires_seules(self):
+        plan = planifier_bloc(lignes_du_bloc(_lire(CAS_UTILISATEUR)), decochees={'C00507320'})
+        assert plan.courante == '' and plan.anciennes == []
+        assert len(plan.paires) == 3
+
+    def test_remplacee_par(self):
+        plan = planifier_bloc([LigneBloc(COURANTE, 'C00259740'),
+                               LigneBloc(REMPLACEE_PAR, 'C00507320', '488000507320')])
+        assert plan.remplacee_par == ['C00507320']
+
+
+class TestRepartirPaires:
+    PAIRES = [('C00507320', '488000507320'), ('C00259740', '482000023060'),
+              ('C00518024', '488000518024'), ('C00999999', '488000999999')]
+
+    def test_cas_utilisateur(self):
+        cartes, hors_lot = repartir_paires(self.PAIRES[:3], {'C00508039', 'C00507320', 'C00259740'})
+        assert cartes == [('C00507320', '488000507320'), ('C00259740', '482000023060')]
+        assert hors_lot == [('C00518024', '488000518024')]
+
+    def test_seule_la_jumelle_a_sa_carte(self):
+        cartes, hors_lot = repartir_paires(self.PAIRES[3:], {'488000999999'})
+        assert cartes == [('488000999999', 'C00999999')] and hors_lot == []

@@ -164,6 +164,16 @@ class ChampReferenceAssociee(QWidget):
         proposition de la source) : rend PROPOSEE_REMPLIE, _DEJA_LA, _AUTRE ou
         _IMPOSSIBLE, pour que l'aperçu signale ce qui n'a pas été posé."""
         reference = (reference or '').strip()
+        issue = self.issue_proposition(reference)
+        if issue == PROPOSEE_REMPLIE:
+            self._proposee = reference
+            self.champ.set_refs([reference])
+            self._maj_bouton()
+        return issue
+
+    def issue_proposition(self, reference: str) -> str:
+        """Ce que `proposer` ferait de cette référence, sans rien poser (aperçu)."""
+        reference = (reference or '').strip()
         if not reference:
             return PROPOSEE_IMPOSSIBLE
         actuelles = self.champ.refs()
@@ -171,10 +181,21 @@ class ChampReferenceAssociee(QWidget):
             return PROPOSEE_DEJA_LA if actuelles[0] == reference else PROPOSEE_AUTRE
         if not self._reference or not self._origine(self._reference):
             return PROPOSEE_IMPOSSIBLE
-        self._proposee = reference
-        self.champ.set_refs([reference])
-        self._maj_bouton()
         return PROPOSEE_REMPLIE
+
+    def valeur(self) -> str:
+        """Réf. que le champ porte (saisie en cours comprise), sinon ''."""
+        refs = self.champ.refs()
+        return refs[0] if refs else ''
+
+    @property
+    def a_completer(self) -> bool:
+        """Pièce Whirlpool / Indesit / Beko dont le champ est vide, sans réponse
+        mémorisée (« aucune » comprise) : la ligne de contrôle la compte."""
+        if not self._reference or not self._origine(self._reference) or self.champ.refs():
+            return False
+        connue = self._memoire(self._reference)[0] if self._memoire is not None else False
+        return not connue
 
     def _afficher(self):
         reference = self._reference
