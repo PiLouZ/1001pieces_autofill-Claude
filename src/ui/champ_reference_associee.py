@@ -34,6 +34,12 @@ Inversion = Callable[[str, str], None]
 
 _SANS_GROUPE = "Groupe ?"
 
+# Résultat de `proposer` (collage d'un bloc fournisseur, après l'ouverture)
+PROPOSEE_REMPLIE = 'remplie'            # champ vide : la proposition y est posée
+PROPOSEE_DEJA_LA = 'deja_la'            # le champ porte déjà cette référence
+PROPOSEE_AUTRE = 'autre'                # le champ porte une autre réf. (saisie ou mémoire) : gardée
+PROPOSEE_IMPOSSIBLE = 'impossible'      # pièce hors des trois groupes : pas de champ
+
 
 class ChampReferenceAssociee(QWidget):
     """Réf. associée d'une pièce, à droite de sa référence : facultative, elle ne
@@ -151,6 +157,24 @@ class ChampReferenceAssociee(QWidget):
         self._reference = reference
         self._inversee = False
         self._afficher()
+
+    def proposer(self, reference: str) -> str:
+        """Propose une réf. associée après l'ouverture (bloc fournisseur collé). Ne
+        remplace jamais ce que le champ porte déjà (saisie, réponse mémorisée,
+        proposition de la source) : rend PROPOSEE_REMPLIE, _DEJA_LA, _AUTRE ou
+        _IMPOSSIBLE, pour que l'aperçu signale ce qui n'a pas été posé."""
+        reference = (reference or '').strip()
+        if not reference:
+            return PROPOSEE_IMPOSSIBLE
+        actuelles = self.champ.refs()
+        if actuelles:
+            return PROPOSEE_DEJA_LA if actuelles[0] == reference else PROPOSEE_AUTRE
+        if not self._reference or not self._origine(self._reference):
+            return PROPOSEE_IMPOSSIBLE
+        self._proposee = reference
+        self.champ.set_refs([reference])
+        self._maj_bouton()
+        return PROPOSEE_REMPLIE
 
     def _afficher(self):
         reference = self._reference

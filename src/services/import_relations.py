@@ -307,6 +307,41 @@ def count_planned_relations(groups: List[Group], cards: List[CardData]) -> Dict[
     return counts
 
 
+def lignee_proposee(proposees: Dict[str, dict], refs_fichiers: Dict[str, str]
+                    ) -> Optional[Tuple[str, List[str]]]:
+    """Lignée de succession proposée par une source (Agora, collage) : (courante,
+    membres à ranger dans la lignée), ou None si rien à proposer.
+
+    `proposees` : {chemin : relations_source} des fichiers qui en ont ;
+    `refs_fichiers` : {chemin : référence} de tous les fichiers du lot.
+    Courante = la référence du fichier qui « Remplace » (s'il est seul), sinon
+    celle que désignent tous les « Remplacée par » (courante sans fichier).
+    Anciennes = ses références remplacées, puis les fichiers « Remplacée par »
+    elle, sans doublon. La courante, si elle est un fichier du lot, est aussi
+    membre (comme après un double-clic : elle quitte « Non groupées » sans être
+    traitée en ancienne version)."""
+    if not proposees:
+        return None
+    avec_remplace = [p for p, rs in proposees.items() if 'remplace' in rs]
+    if len(avec_remplace) == 1:
+        courante = refs_fichiers[avec_remplace[0]]
+        anciennes = list(proposees[avec_remplace[0]].get('remplace') or [])
+    else:
+        cibles = {r for rs in proposees.values() for r in (rs.get('remplacee_par') or [])}
+        if len(cibles) != 1:
+            return None
+        courante, anciennes = cibles.pop(), []
+    for p, rs in proposees.items():
+        if courante in (rs.get('remplacee_par') or []):
+            anciennes.append(refs_fichiers[p])
+    vus = {courante}
+    anciennes = [r for r in anciennes if r and not (r in vus or vus.add(r))]
+    if not anciennes:
+        return None
+    membres = ([courante] if courante in refs_fichiers.values() else []) + anciennes
+    return courante, membres
+
+
 class _Applicateur:
     """État et primitives d'une application des relations en base : `db`, le
     récap de comptes et le journal facultatif (cf. `apply_relations`)."""
