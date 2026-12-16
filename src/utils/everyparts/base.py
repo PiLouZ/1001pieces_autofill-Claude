@@ -9,7 +9,9 @@ Base locale d'EveryParts : `data/everyparts.db` (à côté de `appareils.db`, no
 - `ep_types`, `ep_constructeurs` : noms des types et des constructeurs par n° ;
 - `ep_modeles_charge` : chargement complet par l'API en cours (repris s'il est interrompu) ;
 - `ep_file` : file d'attente des compatibilités (n° de produit, n° de modèle), leur origine
-  (fiche créée ou mise à jour, ou fiche du site reprise) et leur état ;
+  (fiche créée ou mise à jour, ou fiche du site reprise) et leur état ; le libellé de la
+  fiche, la ligne d'appareil de l'outil (JSON, pour le CSV d'un modèle refusé), la date
+  du CSV de ce refus et celle de la confirmation d'un envoi à la réponse coupée ;
 - `ep_appels` : requêtes faites à l'API, pour le quota mensuel ;
 - `ep_meta` : date et taille de l'export chargé.
 
@@ -18,18 +20,25 @@ les threads d'envoi.
 """
 
 import csv
+import json
 import os
 import re
 import sqlite3
 import unicodedata
 from contextlib import contextmanager
 from datetime import datetime
-from typing import Callable, Dict, Iterable, Iterator, List, Optional, Tuple
+from typing import Callable, Dict, Iterable, Iterator, List, Optional, Sequence, Tuple
 
 ATTENTE, ENVOYEE, MODELE_INCONNU, ERREUR = 'attente', 'envoyee', 'modele_inconnu', 'erreur'
 # Origine d'une compatibilité en file : fiche créée ou mise à jour (prioritaire), ou fiche
 # du site reprise (rattrapage, envoyé avec le quota qui reste)
 FICHE, REPRISE = 'fiche', 'reprise'
+# Début du message d'un envoi dont la réponse a été coupée (524) : à confirmer dans le panel
+PREFIXE_COUPEE = 'réponse coupée'
+REFUSEES = (MODELE_INCONNU, ERREUR)
+# Colonnes ajoutées à ep_file après sa création (bases existantes migrées à l'ouverture)
+_COLONNES_FILE = (('origine', "TEXT NOT NULL DEFAULT 'fiche'"), ('libelle', 'TEXT'), ('ligne', 'TEXT'),
+                  ('csv_le', 'TEXT'), ('confirme_le', 'TEXT'))
 _NON_ALNUM = re.compile(r'[^A-Z0-9]')
 
 
@@ -131,8 +140,10 @@ class BaseEveryParts:
             colonnes = {r[1] for r in c.execute("PRAGMA table_info(ep_modeles)")}
             if 'commercial' not in colonnes:            # base d'avant la lecture par l'API
                 c.execute("ALTER TABLE ep_modeles ADD COLUMN commercial TEXT")
-            if 'origine' not in {r[1] for r in c.execute("PRAGMA table_info(ep_file)")}:
-                c.execute("ALTER TABLE ep_file ADD COLUMN origine TEXT NOT NULL DEFAULT 'fiche'")
+            colonnes = {r[1] for r in c.execute("PRAGMA table_info(ep_file)")}
+            for nom, definition in _COLONNES_FILE:
+                if nom not in colonnes:
+                    c.execute(f"ALTER TABLE ep_file ADD COLUMN {nom} {definition}")
 
     @contextmanager
     def connexion(self) -> Iterator[sqlite3.Connection]:
@@ -274,30 +285,111 @@ class BaseEveryParts:
 
     # --- File d'attente ----------------------------------------------------------------
     def ajouter(self, id_product: int, code: str, ids_modeles: Iterable[int],
-                maintenant: Optional[datetime] = None, origine: str = FICHE) -> int:
+                maintenant: Optional[datetime] = None, origine: str = FICHE, libelle: str = '',
+                lignes: Optional[Dict[int, Sequence]] = None) -> int:
         """Met en file les compatibilités d'un produit ; une déjà en file ou envoyée
-        n'est pas dupliquée. Renvoie le nombre de compatibilités ajoutées."""
+        n'est pas dupliquée. `lignes` : ligne d'appareil de l'outil par n° de modèle, gardée
+        pour le CSV si EveryParts refuse le modèle. Renvoie le nombre de compatibilités ajoutées."""
         le = maintenant_texte(maintenant)
+        lignes = lignes or {}
         with self.connexion() as c:
             avant = c.total_changes
-            c.executemany("INSERT OR IGNORE INTO ep_file (id_product, id_modele, code, ajoute_le, origine) "
-                          "VALUES (?, ?, ?, ?, ?)",
-                          [(int(id_product), int(m), code, le, origine) for m in dict.fromkeys(ids_modeles)])
-            return c.total_changes - avant
+            c.executemany(
+                "INSERT OR IGNORE INTO ep_file (id_product, id_modele, code, ajoute_le, origine, libelle, ligne) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                [(int(id_product), int(m), code, le, origine, libelle or None,
+                  json.dumps(list(lignes[m]), ensure_ascii=False) if m in lignes else None)
+                 for m in dict.fromkeys(ids_modeles)])
+            ajoutees = c.total_changes - avant
+            if libelle:                           # une fiche mise à jour garde son dernier libellé
+                c.execute("UPDATE ep_file SET libelle = ? WHERE id_product = ?", (libelle, int(id_product)))
+            return ajoutees
 
     def produits_en_file(self) -> List[Dict]:
-        """Un résumé par produit : compatibilités en attente, envoyées, refusées."""
+        """Un résumé par produit : compatibilités en attente, envoyées (dont « à confirmer » :
+        réponse coupée, pas encore confirmée), refusées (dont celles sans CSV)."""
         with self.connexion() as c:
             rows = c.execute(
                 "SELECT id_product, MAX(code), "
                 "SUM(statut = 'attente'), SUM(statut = 'envoyee'), "
                 "SUM(statut IN ('modele_inconnu', 'erreur')), "
                 "MIN(CASE WHEN statut = 'attente' THEN ajoute_le END), MAX(traite_le), "
-                "MAX(CASE WHEN statut = 'erreur' THEN message END), MIN(origine) "
-                "FROM ep_file GROUP BY id_product ORDER BY MIN(ajoute_le) DESC").fetchall()
+                "MAX(CASE WHEN statut = 'erreur' THEN message END), MIN(origine), MAX(libelle), "
+                "SUM(statut = 'envoyee' AND confirme_le IS NULL AND message LIKE ? || '%'), "
+                "MAX(CASE WHEN statut = 'envoyee' THEN traite_le END), "
+                "SUM(statut = 'modele_inconnu'), SUM(statut = 'erreur'), "
+                "SUM(statut = 'modele_inconnu' AND csv_le IS NULL AND ligne IS NOT NULL), "
+                "SUM(statut = 'modele_inconnu' AND ligne IS NULL), "
+                "MAX(CASE WHEN statut IN ('modele_inconnu', 'erreur') THEN traite_le END), "
+                "MAX(csv_le), MIN(ajoute_le) "
+                "FROM ep_file GROUP BY id_product ORDER BY MIN(ajoute_le) DESC",
+                (PREFIXE_COUPEE,)).fetchall()
         return [dict(id_product=r[0], code=r[1] or '', attente=r[2] or 0, envoyees=r[3] or 0,
-                     refusees=r[4] or 0, ajoute_le=r[5] or '', traite_le=r[6] or '',
-                     erreur=r[7] or '', origine=r[8] or FICHE) for r in rows]
+                     refusees=r[4] or 0, ajoute_le=r[5] or r[18] or '', traite_le=r[6] or '',
+                     erreur=r[7] or '', origine=r[8] or FICHE, libelle=r[9] or '', a_confirmer=r[10] or 0,
+                     envoye_le=r[11] or '', inconnus=r[12] or 0, en_erreur=r[13] or 0,
+                     sans_csv=r[14] or 0, sans_ligne=r[15] or 0, refuse_le=r[16] or '', csv_le=r[17] or '')
+                for r in rows]
+
+    def definir_libelle(self, id_product: int, libelle: str) -> None:
+        with self.connexion() as c:
+            c.execute("UPDATE ep_file SET libelle = ? WHERE id_product = ?", (libelle, int(id_product)))
+
+    def repartition(self, id_product: int, statuts: Sequence[str]) -> List[Tuple[str, int]]:
+        """(marque, compatibilités) d'un produit pour ces statuts, la plus fournie d'abord.
+        Un modèle refusé n'est plus au référentiel : sa marque vient de la ligne gardée."""
+        q = ','.join('?' * len(statuts))
+        with self.connexion() as c:
+            rows = c.execute(
+                "SELECT COALESCE(m.constructeur, json_extract(f.ligne, '$[1]'), '(modèle inconnu)') AS marque, "
+                f"COUNT(*) FROM ep_file f LEFT JOIN ep_modeles m ON m.id = f.id_modele "
+                f"WHERE f.id_product = ? AND f.statut IN ({q}) GROUP BY marque ORDER BY 2 DESC, marque",
+                (int(id_product), *statuts)).fetchall()
+        return [(r[0], r[1]) for r in rows]
+
+    def modeles_du_produit(self, id_product: int) -> List[Dict]:
+        """Compatibilités d'un produit, modèle par modèle (liste complète de la fenêtre)."""
+        with self.connexion() as c:
+            rows = c.execute(
+                "SELECT f.id_modele, f.statut, f.traite_le, f.message, f.confirme_le, f.ligne, "
+                "m.constructeur, m.type, m.reference, m.nom, m.commercial "
+                "FROM ep_file f LEFT JOIN ep_modeles m ON m.id = f.id_modele "
+                "WHERE f.id_product = ? ORDER BY m.constructeur, m.reference, f.id_modele",
+                (int(id_product),)).fetchall()
+        resultat = []
+        for ident, statut, traite, message, confirme, ligne, marque, type_, ref, nom, commercial in rows:
+            outil = json.loads(ligne) if ligne else []
+            if marque is None and outil:                   # modèle refusé : la ligne de l'outil
+                type_, marque, ref, commercial = (outil + [''] * 4)[:4]
+            resultat.append(dict(id_modele=ident, statut=statut, traite_le=traite or '', message=message or '',
+                                 confirme_le=confirme or '', constructeur=marque or '', type=type_ or '',
+                                 reference=ref or '', commercial=commercial or nom or ''))
+        return resultat
+
+    def lignes_refusees(self, id_product: int) -> List[List[str]]:
+        """Lignes d'appareil de l'outil des modèles refusés pas encore mis dans un CSV."""
+        with self.connexion() as c:
+            rows = c.execute("SELECT ligne FROM ep_file WHERE id_product = ? AND statut = 'modele_inconnu' "
+                             "AND csv_le IS NULL AND ligne IS NOT NULL ORDER BY id_modele",
+                             (int(id_product),)).fetchall()
+        return [json.loads(r[0]) for r in rows]
+
+    def marquer_csv(self, id_product: int, maintenant: Optional[datetime] = None) -> int:
+        """Modèles refusés du produit mis dans un CSV. Renvoie leur nombre."""
+        with self.connexion() as c:
+            avant = c.total_changes
+            c.execute("UPDATE ep_file SET csv_le = ? WHERE id_product = ? AND statut = 'modele_inconnu' "
+                      "AND csv_le IS NULL AND ligne IS NOT NULL", (maintenant_texte(maintenant), int(id_product)))
+            return c.total_changes - avant
+
+    def confirmer(self, id_product: int, maintenant: Optional[datetime] = None) -> int:
+        """Envois à la réponse coupée du produit vérifiés dans le panel. Renvoie leur nombre."""
+        with self.connexion() as c:
+            avant = c.total_changes
+            c.execute("UPDATE ep_file SET confirme_le = ? WHERE id_product = ? AND statut = 'envoyee' "
+                      "AND confirme_le IS NULL AND message LIKE ? || '%'",
+                      (maintenant_texte(maintenant), int(id_product), PREFIXE_COUPEE))
+            return c.total_changes - avant
 
     def en_attente(self, ids_produits: Iterable[int], avec_origine: bool = False) -> List[Tuple]:
         """(n° de produit, n° de modèle[, origine]) en attente : fiches d'abord, rattrapage ensuite."""
