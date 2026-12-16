@@ -1194,7 +1194,8 @@ class FicheSiteDialog(QDialog):
                 lignes = export.donnees_recherche(self.recherche) if base.nb_modeles() else []
                 if lignes:
                     from src.utils.everyparts.envoi import mettre_en_file
-                    rapprochement, ajoutees = mettre_en_file(base, lignes, id_produit, f.code)
+                    rapprochement, ajoutees = mettre_en_file(base, lignes, id_produit, f.code,
+                                                              libelle=f.libelle or f.nom)
                     app_logger.info(f"[Site] {f.code} (produit n° {id_produit}) : EveryParts : "
                                     f"{rapprochement.resume()} ; "
                                     f"{accorder(ajoutees, 'nouvelle')} dans la file d'attente")

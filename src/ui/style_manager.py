@@ -659,6 +659,54 @@ class StyleManager:
 
     # Onglets segmentés (CSV / HTML, Logs bruts / Auto-complétion…, onglets du
     # nettoyage) : bouton coché = fond gris foncé.
+    # --- Fenêtre « Compatibilités EveryParts » (src/ui/everyparts_dialog.py) ---------------
+    # Tuiles-onglets de l'en-tête : un état de la file chacune, couleur propre
+    COULEURS_ONGLETS_EP = {'prets': "#198754", 'nuit': "#2980b9", 'envoyees': "#495057",
+                           'refusees': "#c0392b"}
+
+    @staticmethod
+    def tuile_everyparts(couleur: str) -> str:
+        return ("QPushButton { background: #f8f9fa; border: 2px solid transparent; border-radius: 8px;"
+                " text-align: left; padding: 0px; }"
+                "QPushButton:hover { background: #f1f3f5; }"
+                f"QPushButton:checked {{ background: white; border-color: {couleur}; }}")
+
+    # Encadré d'état d'une fiche : (fond, texte, bord)
+    ENCADRES_EP = {
+        'prets': ("#e8f5ee", "#0f5132", "#b7dfc8"),
+        'nuit': ("#e7f3ff", "#1d4f7a", "#b6d4f2"),
+        'envoyees': ("#f8f9fa", "#343a40", "#e9ecef"),
+        'a_confirmer': ("#fff4e5", "#7c2d12", "#f5c88a"),
+        'refusees': ("#fdecea", "#7a1717", "#f5c2c0"),
+    }
+
+    @staticmethod
+    def encadre_everyparts(etat: str) -> str:
+        fond, texte, bord = StyleManager.ENCADRES_EP[etat]
+        return (f"QLabel {{ background: {fond}; color: {texte}; border: 1px solid {bord};"
+                " border-radius: 6px; padding: 8px 10px; font-size: 12px; }")
+
+    # Pastilles d'état des lignes : (fond, texte)
+    PASTILLES_EP = {
+        'prets': ("#e8f5ee", "#146c43"), 'nuit': ("#e7f3ff", "#1d5d90"),
+        'a_confirmer': ("#fff4e5", "#8a4b0f"), 'envoyees': ("#eef0f2", "#495057"),
+        'refusees': ("#fdecea", "#a61b1b"),
+    }
+    # Barre de répartition par marque et jauge du quota : fines, sans texte
+    BARRE_REPARTITION_EP = ("QProgressBar { background: #eef0f2; border: none; border-radius: 4px; }"
+                            "QProgressBar::chunk { background: #5b7fa6; border-radius: 4px; }")
+
+    @staticmethod
+    def jauge_quota(couleur: str) -> str:
+        return ("QProgressBar { background: #e9ecef; border: none; border-radius: 3px; }"
+                f"QProgressBar::chunk {{ background: {couleur}; border-radius: 3px; }}")
+
+    PANNEAU_DETAIL_EP = "QWidget#detailEveryParts { background: #fcfcfd; }"
+    EN_TETE_TUILE_EP = "font-size: 10px; font-weight: 600; background: transparent;"
+    CHIFFRE_TUILE_EP = "font-size: 20px; font-weight: 700; color: #212529; background: transparent;"
+    SOUS_TUILE_EP = "font-size: 11px; color: #495057; background: transparent;"
+    EXPLICATION_EP = "font-size: 12px; color: #495057; padding: 6px 2px;"
+
     SEGMENTED_BUTTON = (
         "QPushButton { padding: 4px 12px; font-size: 11px; border-radius: 4px; }"
         "QPushButton:checked { background-color: #495057; color: white; border-color: #495057; }"
