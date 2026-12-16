@@ -943,6 +943,12 @@ class ImportDialog(QDialog):
                 ref_input_edit = QLineEdit()
                 ref_input_edit.setPlaceholderText("Référence pièce (ex: AS6015830)")
                 ref_input_edit.setObjectName(f"ref_input_{file.path}")
+                # Référence proposée par la source (Agora : une carte par référence),
+                # comme en import d'un seul fichier. Sans elle, le champ restait vide
+                # et l'import écrivait les appareils sans aucune association
+                # (9 références Agora, 27 073 lignes, 2026-12-16).
+                if file.suggested_reference:
+                    ref_input_edit.setText(file.suggested_reference)
                 ref_input_edit.textChanged.connect(self._pousser_cartes_relations)
                 ref_input_edit.setFixedWidth(200)
                 ref_input_edit.setStyleSheet(
@@ -1263,12 +1269,18 @@ class ImportDialog(QDialog):
         # produira AUCUNE équivalence → avertir avant de lancer l'import (sinon
         # l'utilisateur découvre après coup que sa déclaration a été perdue).
         warning = self._equivalence_warning_message(config)
+        # Garde-fou : collage sans référence de pièce → appareils orphelins.
+        warning_ref = self._reference_manquante_warning_message(config)
+        if warning and warning_ref:
+            # Les deux dans une seule fenêtre : « Importer quand même » sur
+            # l'équivalence ne doit plus faire passer en silence l'absence de pièce.
+            sans_question = warning.rsplit("\n\n", 1)[0]
+            self._confirm_import_malgre_avertissement(
+                config, "Avant d'importer", sans_question + "\n\n" + warning_ref)
+            return
         if warning:
             self._confirm_import_sans_equivalence(config, warning)
             return
-
-        # Garde-fou : collage sans référence de pièce → appareils orphelins.
-        warning_ref = self._reference_manquante_warning_message(config)
         if warning_ref:
             self._confirm_import_malgre_avertissement(
                 config, "Aucune pièce ne sera associée", warning_ref)
@@ -1928,13 +1940,24 @@ class ImportDialog(QDialog):
         if config.common_reference:
             return None
         collages = [f for f in config.files if f.type == FileType.CLIPBOARD]
-        if not collages:
+        sans_ref = [f for f in collages
+                    if not (config.individual_references.get(f.path) or '').strip()]
+        if not sans_ref:
             return None
-        if any((config.individual_references.get(f.path) or '').strip() for f in collages):
-            return None
-        return ("Aucune référence de pièce n'est renseignée : les appareils seront "
-                "créés mais ne seront associés à AUCUNE pièce.\n\n"
-                "Importer quand même (sans association) ?")
+        if len(sans_ref) == len(collages):
+            return ("Aucune référence de pièce n'est renseignée : les appareils seront "
+                    "créés mais ne seront associés à AUCUNE pièce.\n\n"
+                    "Importer quand même (sans association) ?")
+        # Plusieurs collages (Agora : une carte par référence) dont certains sans
+        # référence : leurs appareils seraient importés sans pièce, en silence
+        from ..utils.pluriel import forme
+        n = len(sans_ref)
+        noms = "\n".join(f"• {f.path}" for f in sans_ref)
+        return (f"{forme(n, 'Ce fichier n’a', 'Ces fichiers n’ont')} pas de référence de pièce :\n"
+                f"{noms}\n\n"
+                f"{forme(n, 'Ses appareils ne seront associés', 'Leurs appareils ne seront associés')} "
+                "à AUCUNE pièce.\n\n"
+                "Importer quand même ?")
 
     def _confirm_import_sans_equivalence(self, config, message: str):
         """Avertissement non bloquant : aucune équivalence ne sera créée."""

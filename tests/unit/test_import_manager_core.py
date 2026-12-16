@@ -962,6 +962,92 @@ class TestReferencePieceManquanteCollage:
         assert dlg.result_config.individual_references['Collage'] == 'AS6015830'
 
 
+class TestReferenceAgoraMultiFichiers:
+    """NON-RÉGRESSION (2026-12-16) : import Agora de 9 références, une carte par
+    référence (collages multi-fichiers). Le champ « Référence pièce » des cartes
+    restait VIDE (seule la fenêtre mono-fichier reprenait la référence proposée) :
+    27 073 lignes importées, 0 association. Le garde-fou ne disait rien, car il
+    n'avertissait que si TOUS les collages étaient sans référence."""
+
+    REFS = ('00685706', '00778368', '00680383')
+
+    def _dialog(self, test_db_manager, refs=REFS):
+        from src.ui.fenetre_import import ImportDialog
+        im = ImportManager(db_manager=test_db_manager, parent_widget=None)
+        files = []
+        for r in refs:
+            f = ImportFile(path=f"Agora {r}", type=FileType.CLIPBOARD,
+                           suggested_reference=r, suggested_label='Joint de hublot')
+            f.data = [['Ref technique', 'Ref commerciale', 'Marque', 'Type', 'Autre référence'],
+                      [f'MOD{r}', f'COM{r}', 'Bosch', 'Lave-linge', '']]
+            files.append(f)
+        cfg = ImportConfiguration(files=files, has_headers=True,
+                                  import_type=ImportType.MULTI_FILE)
+        dlg = ImportDialog(None, cfg, im)
+        dlg._load_data_deferred()       # cartes construites en différé (QTimer)
+        return dlg
+
+    def test_cartes_reprennent_la_reference_proposee(self, qapp, test_db_manager):
+        dlg = self._dialog(test_db_manager)
+        for r in self.REFS:
+            champ = dlg.findChild(QLineEdit, f'ref_input_Agora {r}')
+            assert champ is not None
+            assert champ.text() == r
+
+    def test_import_direct_avec_les_references(self, qapp, test_db_manager):
+        """Cas nominal : aucune alerte, chaque fichier garde sa référence."""
+        dlg = self._dialog(test_db_manager)
+        called = []
+        dlg._confirm_import_malgre_avertissement = lambda *a: called.append(a)
+        dlg._validate_and_accept()
+        assert not called
+        assert dlg.result_config is not None
+        assert dlg.result_config.individual_references == {f'Agora {r}': r for r in self.REFS}
+
+    def test_avertissement_si_une_carte_est_videe(self, qapp, test_db_manager):
+        """Une seule carte sans référence suffit à avertir, en la nommant."""
+        dlg = self._dialog(test_db_manager)
+        dlg.findChild(QLineEdit, 'ref_input_Agora 00778368').setText('')
+        captured = {}
+        dlg._confirm_import_malgre_avertissement = \
+            lambda config, titre, msg: captured.update(config=config, titre=titre, msg=msg)
+        dlg._validate_and_accept()
+        assert dlg.result_config is None
+        assert "Agora 00778368" in captured['msg']
+        assert "Agora 00685706" not in captured['msg']
+        assert "AUCUNE pièce" in captured['msg']
+        assert "Ce fichier n’a pas" in captured['msg']
+
+    def test_accord_au_pluriel(self, qapp, test_db_manager):
+        dlg = self._dialog(test_db_manager)
+        for r in ('00778368', '00680383'):
+            dlg.findChild(QLineEdit, f'ref_input_Agora {r}').setText('')
+        captured = {}
+        dlg._confirm_import_malgre_avertissement = \
+            lambda config, titre, msg: captured.update(msg=msg)
+        dlg._validate_and_accept()
+        assert "Ces fichiers n’ont pas" in captured['msg']
+        assert "Leurs appareils" in captured['msg']
+
+    def test_equivalence_ne_masque_plus_la_reference_manquante(self, qapp, test_db_manager):
+        """Les deux alertes à la fois : une seule fenêtre qui dit les deux (avant,
+        « Importer quand même » sur l'équivalence acceptait sans parler des pièces)."""
+        dlg = self._dialog(test_db_manager)
+        dlg.findChild(QLineEdit, 'ref_input_Agora 00778368').setText('')
+        dlg._equivalence_warning_message = lambda config: (
+            "AUCUNE liaison d'équivalence ne sera créée.\n\n"
+            "Importer quand même (sans équivalence) ?")
+        captured, equiv = {}, []
+        dlg._confirm_import_sans_equivalence = lambda *a: equiv.append(a)
+        dlg._confirm_import_malgre_avertissement = \
+            lambda config, titre, msg: captured.update(titre=titre, msg=msg)
+        dlg._validate_and_accept()
+        assert not equiv
+        assert "AUCUNE liaison d'équivalence" in captured['msg']
+        assert "Agora 00778368" in captured['msg']
+        assert "(sans équivalence)" not in captured['msg']
+
+
 class TestLigneEnTeteIgnoree:
     """L'option « 1ʳᵉ ligne = en-têtes (ignorée) » était enregistrée dans
     ImportConfiguration.has_headers mais JAMAIS lue : la ligne d'en-tête d'un CSV ou
