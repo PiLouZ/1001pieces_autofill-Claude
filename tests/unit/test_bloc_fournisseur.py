@@ -1,0 +1,182 @@
+"""
+Lecture d'un bloc de références collé depuis un fournisseur (proposition A,
+lot 1) : courante et sa réf. associée, anciennes et équivalentes avec leurs
+jumelles, quelle que soit l'écriture du bloc (en-tête puis une paire par ligne,
+en-tête et paires sur la même ligne, tout sur une ligne sans en-tête).
+Sans Qt, sans base.
+"""
+
+import pytest
+
+from src.utils.rapprochement_fiche.bloc_fournisseur import (
+    A_CLASSER, EQUIVALENTES, REMPLACE, REMPLACEE_PAR, RefLue, lire_bloc, references_du_texte,
+)
+
+from tests.unit.test_enregistrement_fiche import CONFIG
+
+ORIGINE = lambda ref: CONFIG.origine(ref).etiquette
+
+ANCIENNES = [RefLue('C00259740', '482000023060'), RefLue('C00508039', '488000508039'),
+             RefLue('C00518024', '488000518024')]
+# Équivalentes : une paire Indesit / Whirlpool, puis deux autres marques seules
+EQUIV = [RefLue('C00316028', '481246688999'), RefLue('93467637'), RefLue('72X0079')]
+
+PAR_LIGNES = """C00507320 488000507320
+Remplace les références :
+C00259740 482000023060
+C00508039 488000508039
+C00518024 488000518024
+Références équivalentes :
+C00316028 481246688999
+93467637
+72X0079
+"""
+EN_LIGNE = """C00507320 488000507320
+Remplace les références :  C00259740 482000023060 C00508039 488000508039 C00518024 488000518024
+Références équivalentes : C00316028 481246688999 93467637 72X0079"""
+SANS_EN_TETE = ("C00507320 488000507320 C00259740 482000023060 C00508039 488000508039 "
+                "C00518024 488000518024 C00316028 481246688999 93467637 72X0079")
+
+
+def _lire(texte):
+    return lire_bloc(texte, ORIGINE)
+
+
+class TestTroisEcritures:
+    @pytest.mark.parametrize('texte', [PAR_LIGNES, EN_LIGNE], ids=['par_lignes', 'en_ligne'])
+    def test_avec_en_tetes(self, texte):
+        bloc = _lire(texte)
+        assert (bloc.courante, bloc.associee) == ('C00507320', '488000507320')
+        assert bloc.anciennes == ANCIENNES
+        assert bloc.equivalentes == EQUIV
+        assert not bloc.a_classer and not bloc.non_liees and not bloc.ignorees
+
+    def test_sans_en_tete_tout_est_a_classer_apres_la_courante(self):
+        bloc = _lire(SANS_EN_TETE)
+        assert (bloc.courante, bloc.associee) == ('C00507320', '488000507320')
+        assert bloc.a_classer == ANCIENNES + EQUIV
+        assert not bloc.anciennes and not bloc.equivalentes
+
+    def test_cas_utilisateur_sans_equivalentes(self):
+        bloc = _lire("C00507320 488000507320\nRemplace les références : \n"
+                     "C00259740 482000023060\nC00508039 488000508039\nC00518024 488000518024")
+        assert bloc.anciennes == ANCIENNES
+        assert bloc.paires() == [('C00507320', '488000507320'), ('C00259740', '482000023060'),
+                                 ('C00508039', '488000508039'), ('C00518024', '488000518024')]
+
+    def test_references_dans_l_ordre_du_bloc(self):
+        assert _lire(PAR_LIGNES).references() == references_du_texte(SANS_EN_TETE)
+
+
+class TestEnTetes:
+    @pytest.mark.parametrize('en_tete', [
+        "Remplace les références :", "REMPLACE LES RÉFÉRENCES", "Remplace la référence :",
+        "Remplace :", "Remplacent les anciennes références :", "remplace les references",
+    ])
+    def test_variantes_remplace(self, en_tete):
+        bloc = _lire(f"C00507320 488000507320\n{en_tete} C00259740 482000023060")
+        assert bloc.anciennes == [RefLue('C00259740', '482000023060')]
+
+    @pytest.mark.parametrize('en_tete', [
+        "Références équivalentes :", "Référence équivalente", "Équivalentes :", "references equivalentes",
+    ])
+    def test_variantes_equivalentes(self, en_tete):
+        bloc = _lire(f"C00507320 488000507320\n{en_tete} 93467637")
+        assert bloc.equivalentes == [RefLue('93467637')]
+
+    def test_remplacee_par_n_est_pas_une_ancienne(self):
+        bloc = _lire("C00259740 482000023060\nRemplacée par : C00507320 488000507320")
+        assert bloc.remplacee_par == [RefLue('C00507320', '488000507320')]
+        assert not bloc.anciennes
+
+    def test_en_tete_au_milieu_d_une_ligne(self):
+        bloc = _lire("C00507320 488000507320 Remplace : C00259740 482000023060")
+        assert bloc.anciennes == [RefLue('C00259740', '482000023060')]
+        assert not bloc.a_classer
+
+    def test_en_tete_repete_cumule(self):
+        bloc = _lire("C00507320\nRemplace : C00259740 482000023060\nRemplace : C00508039 488000508039")
+        assert bloc.anciennes == ANCIENNES[:2]
+
+    def test_les_mots_sans_chiffre_ne_sont_pas_des_references(self):
+        bloc = _lire("Référence : C00507320, 488000507320.\nRemplace les références : C00259740 ; 482000023060")
+        assert (bloc.courante, bloc.associee) == ('C00507320', '488000507320')
+        assert bloc.anciennes == [RefLue('C00259740', '482000023060')]
+
+
+class TestPaires:
+    def test_principale_du_groupe_de_la_courante(self):
+        # Paire écrite Whirlpool d'abord : la principale reste l'Indesit, comme la courante
+        bloc = _lire("C00507320 488000507320\nRemplace : 482000023060 C00259740")
+        assert bloc.anciennes == [RefLue('C00259740', '482000023060')]
+
+    def test_courante_sans_jumelle(self):
+        bloc = _lire("C00507320\nRemplace : C00259740 482000023060")
+        assert (bloc.courante, bloc.associee) == ('C00507320', '')
+        assert bloc.anciennes == [RefLue('C00259740', '482000023060')]
+
+    def test_courante_suivie_d_une_reference_du_meme_groupe(self):
+        # C00259740 n'est pas la jumelle de C00507320 (même groupe) : à classer, avec sa paire
+        bloc = _lire("C00507320 C00259740 482000023060")
+        assert bloc.associee == ''
+        assert bloc.a_classer == [RefLue('C00259740', '482000023060')]
+
+    def test_ancienne_sans_jumelle_entre_deux_autres_marques(self):
+        bloc = _lire("C00507320 488000507320\nRemplace : 93467637 C00259740 72X0079")
+        assert bloc.anciennes == [RefLue('93467637'), RefLue('C00259740'), RefLue('72X0079')]
+        assert not bloc.non_liees
+
+    def test_suite_impaire_non_liee_mais_references_gardees(self):
+        bloc = _lire("C00507320 488000507320\nRemplace : C00259740 482000023060 C00508039")
+        assert [r.reference for r in bloc.anciennes] == ['C00259740', '482000023060', 'C00508039']
+        assert all(not r.jumelle for r in bloc.anciennes)
+        assert [(n.ligne, n.raison) for n in bloc.non_liees] == [(REMPLACE, 'impair')]
+
+    def test_deux_du_meme_groupe_cote_a_cote(self):
+        bloc = _lire("C00507320\nRemplace : C00259740 C00508039")
+        assert [(n.ligne, n.raison) for n in bloc.non_liees] == [(REMPLACE, 'meme_groupe')]
+
+    def test_suite_non_liee_dans_les_a_classer(self):
+        bloc = _lire("C00507320 488000507320 C00259740 482000023060 C00508039")
+        assert [(n.ligne, n.raison) for n in bloc.non_liees] == [(A_CLASSER, 'impair')]
+
+
+class TestDejaCitees:
+    def test_paire_de_la_courante_recopiee_dans_remplace(self):
+        bloc = _lire("C00507320 488000507320\nRemplace : C00507320 488000507320 C00259740 482000023060")
+        assert bloc.anciennes == [RefLue('C00259740', '482000023060')]
+        assert bloc.ignorees == [('C00507320', 'deja_citee'), ('488000507320', 'deja_citee')]
+        assert not bloc.non_liees
+
+    def test_ancienne_aussi_citee_en_equivalente(self):
+        bloc = _lire("C00507320\nRemplace : C00259740 482000023060\n"
+                     "Équivalentes : C00259740 482000023060 93467637")
+        assert bloc.anciennes == [RefLue('C00259740', '482000023060')]
+        assert bloc.equivalentes == [RefLue('93467637')]
+
+    def test_repetee_dans_la_meme_ligne(self):
+        bloc = _lire("C00507320\nÉquivalentes : 93467637 72X0079 93467637")
+        assert bloc.equivalentes == [RefLue('93467637'), RefLue('72X0079')]
+
+
+class TestBordures:
+    @pytest.mark.parametrize('texte', ['', '   ', None, 'Remplace les références :', 'aucune référence'])
+    def test_vide(self, texte):
+        assert _lire(texte).vide
+
+    def test_sans_courante_si_le_bloc_commence_par_un_en_tete(self):
+        bloc = _lire("Remplace les références : C00259740 482000023060")
+        assert bloc.courante == ''
+        assert bloc.anciennes == [RefLue('C00259740', '482000023060')]
+        assert not bloc.vide
+
+    def test_origine_par_defaut_sans_erreur(self):
+        # Sans origine fournie : origine déclarée, sinon la table des formats
+        bloc = lire_bloc("C00507320 488000507320")
+        assert bloc.courante == 'C00507320'
+
+    def test_roles_complets(self):
+        bloc = _lire(PAR_LIGNES)
+        assert bloc.du_role(REMPLACE) is bloc.anciennes
+        assert bloc.du_role(EQUIVALENTES) is bloc.equivalentes
+        assert bloc.du_role(REMPLACEE_PAR) == [] and bloc.du_role(A_CLASSER) == []
