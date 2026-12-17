@@ -576,6 +576,17 @@ class CustomTableView(QTableView):
         """Compat QTableWidget.columnCount()."""
         return self.model().columnCount() if self.model() else 0
 
+    def lignes_selectionnees(self) -> set:
+        """Lignes réellement sélectionnées (Cmd+clic compris), sinon la ligne
+        courante ; ensemble vide si rien. selectedRanges() rend un seul
+        rectangle englobant : il compterait les lignes non sélectionnées
+        entre deux lignes choisies au Cmd+clic."""
+        sm = self.selectionModel()
+        lignes = {idx.row() for idx in sm.selectedIndexes()} if sm is not None else set()
+        if not lignes and self.currentIndex().isValid():
+            lignes.add(self.currentIndex().row())
+        return lignes
+
     def selectedRanges(self) -> list:
         """Compat QTableWidget.selectedRanges() — retourne un _SelectionRangeCompat.
 

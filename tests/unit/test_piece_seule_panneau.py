@@ -67,14 +67,7 @@ def _fenetre(db, ref, libelle='', lignes=(), ids=None):
     mw.db_manager = db
     mw.piece_input.text.return_value = ref
     mw.piece_libelle_input.text.return_value = libelle
-    if lignes:
-        plage = MagicMock()
-        plage.topRow.return_value = min(lignes)
-        plage.bottomRow.return_value = max(lignes)
-        mw.table.selectedRanges.return_value = [plage]
-    else:
-        mw.table.selectedRanges.return_value = []
-        mw.table.currentRow.return_value = -1
+    mw.table.lignes_selectionnees.return_value = set(lignes)
     ids = ids or {}
     mw.table_fill_service.get_db_id_from_row.side_effect = lambda _t, row: ids.get(row)
     return mw
@@ -111,7 +104,8 @@ def test_service_un_appareil_inchange(test_db_manager, sample_device_data):
     assert PieceManagementService(mw).add_piece() is True
     assert _nb_associations(test_db_manager, 'PS-020') == 1
     assert 'ajoutée' in mw.user_interaction_service.add_to_history.call_args[0][0]
-    mw.pieces_panel_service.update_pieces_panel.assert_called_once()
+    # Tableau relu (le panneau des pièces suit la sélection rétablie)
+    mw.rafraichissement_tableau.recharger.assert_called_once()
 
 
 def test_service_plusieurs_appareils_inchange(test_db_manager, multiple_devices_data):

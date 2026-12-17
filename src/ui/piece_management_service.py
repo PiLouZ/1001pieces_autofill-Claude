@@ -45,20 +45,8 @@ class PieceManagementService:
         ref_piece = self.main_window.piece_input.text().strip()
         libelle_piece = self.main_window.piece_libelle_input.text().strip()
         
-        # Récupérer toutes les lignes sélectionnées
-        selected_rows = set()
-        selected_ranges = self.main_window.table.selectedRanges()
-        
-        if selected_ranges:
-            # Utiliser les plages sélectionnées
-            for range_sel in selected_ranges:
-                for row in range(range_sel.topRow(), range_sel.bottomRow() + 1):
-                    selected_rows.add(row)
-        else:
-            # Fallback sur la ligne courante si aucune sélection
-            current_row = self.main_window.table.currentRow()
-            if current_row >= 0:
-                selected_rows.add(current_row)
+        # Lignes sélectionnées (Cmd+clic compris), sinon la ligne courante
+        selected_rows = self.main_window.table.lignes_selectionnees()
         
         if not ref_piece:
             self.main_window.user_interaction_service.show_info(Config.get_message('no_piece_ref'))
@@ -107,9 +95,9 @@ class PieceManagementService:
         
         # Rafraîchissement et messages
         if success_count > 0:
-            self.main_window.pieces_panel_service.update_pieces_panel()
-            self.main_window._refresh_pieces_count_column()
-            
+            # Tableau relu : un filtre (ex. « sans pièce ») peut ne plus retenir ces appareils
+            self.main_window.rafraichissement_tableau.recharger(f"pièce '{ref_piece}' ajoutée")
+
             # Message de succès
             if error_count == 0:
                 history_message = f"Pièce '{ref_piece}' ajoutée avec succès à {pluralize(success_count, 'appareil')}"
@@ -198,8 +186,8 @@ class PieceManagementService:
             success = self.main_window.db_manager.delete_piece(ref_piece, db_id)
 
             if success:
-                self.main_window.pieces_panel_service.update_pieces_panel()
-                self.main_window._refresh_pieces_count_column()
+                # Tableau relu : filtré sur cette réf., l'appareil n'y a plus sa place
+                self.main_window.rafraichissement_tableau.recharger(f"pièce '{ref_piece}' supprimée")
                 self.main_window.user_interaction_service.add_to_history(f"Pièce '{ref_piece}' supprimée")
                 self.main_window.user_interaction_service.show_status_message(
                     "Pièce supprimée avec succès", Config.STATUS_MESSAGE_TIMEOUT
@@ -219,18 +207,8 @@ class PieceManagementService:
         if not ref_piece:
             return
         
-        # Récupérer toutes les lignes sélectionnées
-        selected_rows = set()
-        selected_ranges = self.main_window.table.selectedRanges()
-        
-        if selected_ranges:
-            for range_sel in selected_ranges:
-                for row in range(range_sel.topRow(), range_sel.bottomRow() + 1):
-                    selected_rows.add(row)
-        else:
-            current_row = self.main_window.table.currentRow()
-            if current_row >= 0:
-                selected_rows.add(current_row)
+        # Lignes sélectionnées (Cmd+clic compris), sinon la ligne courante
+        selected_rows = self.main_window.table.lignes_selectionnees()
         
         if not selected_rows:
             self.main_window.user_interaction_service.show_info("Aucune sélection")
@@ -259,9 +237,9 @@ class PieceManagementService:
             
             # Rafraîchissement et messages
             if success_count > 0:
-                self.main_window.pieces_panel_service.update_pieces_panel()
-                self.main_window._refresh_pieces_count_column()
-                
+                # Tableau relu : filtrés sur cette réf., ces appareils n'y ont plus leur place
+                self.main_window.rafraichissement_tableau.recharger(f"pièce '{ref_piece}' supprimée")
+
                 message = f"Pièce '{ref_piece}' supprimée de {pluralize(success_count, 'appareil')}"
                 if error_count > 0:
                     message += f" ({pluralize(error_count, 'erreur')})"
@@ -290,20 +268,9 @@ class PieceManagementService:
 
     @handle_ui_errors(log_prefix="Erreur rechargement après gestionnaire de pièces", show_message=False)
     def recharger_apres_gestionnaire(self) -> None:
-        """Gestionnaire de pièces fermé après modification : caches vidés puis
-        tableau rechargé, recherche, filtres et page en cours conservés."""
-        mw = self.main_window
-        db = mw.db_manager
-        cache = getattr(db, 'cache_invalidation', None)
-        if cache is not None:
-            # Vide aussi le préchargement de la page suivante (callback du tableau)
-            cache.invalidate_search_cache("fermeture du gestionnaire de pièces")
-        db.invalidate_search_cache(invalidate_total_count=True)
-        boutons_incompletes = getattr(mw, 'incomplete_button_service', None)
-        if boutons_incompletes is not None:
-            boutons_incompletes.invalidate_cache("fermeture du gestionnaire de pièces")
-        mw._force_refresh_display()
-        app_logger.info("Fenêtre principale rechargée après le gestionnaire de pièces")
+        """Gestionnaire de pièces fermé après modification : tableau relu,
+        recherche, filtres et page en cours conservés."""
+        self.main_window.rafraichissement_tableau.recharger("fermeture du gestionnaire de pièces")
 
     @handle_ui_errors(log_prefix="Erreur ouverture édition du libellé", show_message=True)
     def completer_libelle(self, ref: str) -> None:

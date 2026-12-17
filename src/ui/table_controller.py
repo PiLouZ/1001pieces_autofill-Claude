@@ -141,6 +141,10 @@ class TableController:
         # Phase 2c: Worker thread pour async operations
         self.query_worker = None
         self.loading_in_progress = False
+        # Compteur d'écritures de la base au début du dernier chargement : le
+        # retour sur la fenêtre principale recharge le tableau s'il a bougé
+        # (RafraichissementTableauService)
+        self.ecritures_au_chargement = None
         # Dernière demande de recherche async mise en attente pendant un chargement
         # (coalescing) — rejouée à la fin du worker courant.
         self._pending_async_request = None
@@ -807,6 +811,12 @@ class TableController:
 
         return effective_search_term
 
+    def _noter_ecritures(self) -> None:
+        """Relever le compteur d'écritures au début d'un chargement : ce qui
+        s'écrit ensuite n'est peut-être pas lu par ce chargement."""
+        from ..services.rafraichissement_tableau_service import compteur_ecritures
+        self.ecritures_au_chargement = compteur_ecritures(self.db_manager)
+
     def load_data(self, search_term: str = None, is_search: bool = False):
         """Charger les données dans le tableau avec pagination et filtres"""
         import time
@@ -814,6 +824,7 @@ class TableController:
 
         # CORRECTION: Mettre à jour current_search_term pour tous les appels load_data
         self.current_search_term = search_term
+        self._noter_ecritures()
 
         # Nouveau contexte affiché (recherche/filtres) : les directions
         # précédemment marquées épuisées peuvent de nouveau contenir des
@@ -1018,6 +1029,7 @@ class TableController:
 
         # IDENTIQUE à load_data() - même logique de préparation
         self.current_search_term = search_term
+        self._noter_ecritures()
 
         # Réinitialiser le tri pour nouvelle recherche (même logique)
         if (is_search and

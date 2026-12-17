@@ -83,8 +83,7 @@ def test_suppression_piece_seulement_apres_oui(qapp):
         table=types.SimpleNamespace(currentRow=lambda: 0),
         table_fill_service=types.SimpleNamespace(get_db_id_from_row=lambda t, r: 42),
         db_manager=types.SimpleNamespace(delete_piece=lambda ref, db_id: supprimes.append((ref, db_id)) or True),
-        pieces_panel_service=types.SimpleNamespace(update_pieces_panel=lambda: None),
-        _refresh_pieces_count_column=lambda: None)
+        rafraichissement_tableau=types.SimpleNamespace(recharger=lambda raison: None))
     service = PieceManagementService.__new__(PieceManagementService)
     service.main_window = mw
     item = types.SimpleNamespace(data=lambda role: 'AS001')
