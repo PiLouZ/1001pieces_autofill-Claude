@@ -256,7 +256,7 @@ def test_fenetre_marquer_comme_confirmee(qapp, base_ep, monkeypatch):
     d.show()
     assert d.onglet == ed.ENVOYEES and d.table.item(0, 4).text() == 'À confirmer'
     assert "2 à confirmer" in d.tuiles[ed.ENVOYEES].sous.text()
-    assert "À confirmer dans le panel" in d.detail_etat.text() and d.bouton_confirmer.isEnabled()
+    assert "<b>À confirmer</b>" in d.detail_etat.text() and d.bouton_confirmer.isEnabled()
     d.confirmer()
     assert d.table.item(0, 4).text() == 'Envoyée' and not d.bouton_confirmer.isEnabled()
     assert "2 compatibilités confirmées" in d.etat.text()
@@ -558,4 +558,51 @@ def test_copier_les_references_pour_le_panel(qapp, base_ep, monkeypatch):
     assert QApplication.clipboard().text().split('\t')[:3] == ['Whirlpool', 'Lave-linge', '857049110010']
     assert liste.message.text().startswith("Copié : Whirlpool")
     liste.close()
+    d.close()
+
+
+class _ClientVerif(_FauxClient):
+    def __init__(self, presents):
+        super().__init__()
+        self.presents, self.lus = presents, []
+
+    def modeles_compatibles(self, ident):
+        self.lus.append(ident)
+        return self.presents.get(ident)
+
+
+def test_verification_a_l_ouverture_puis_bouton(qapp, base_ep, monkeypatch):
+    """Envoi coupé depuis plus de 10 minutes : vérifié tout seul à l'ouverture ; un envoi coupé
+    récent attend, « Vérifier » le fait tout de suite."""
+    from src.ui import everyparts_dialog as ed
+    from src.utils.everyparts.base import ENVOYEE
+    from src.utils.everyparts.envoi import NOTE_COUPEE
+    monkeypatch.setattr(ed, 'lire_config', lambda: ('https://ep.test', 'J', 500))
+    client = _ClientVerif({40: {101, 102}, 41: {101}})
+    monkeypatch.setattr(ed, 'client_compte', lambda base: client)
+    vieux = datetime.now() - timedelta(minutes=30)
+    base_ep.ajouter(40, 'ANCIEN', [101, 102], maintenant=vieux - timedelta(days=1))
+    base_ep.marquer([(40, 101), (40, 102)], ENVOYEE, NOTE_COUPEE, maintenant=vieux)
+    base_ep.ajouter(41, 'RECENT', [101, 102], maintenant=vieux)
+    base_ep.marquer([(41, 101), (41, 102)], ENVOYEE, NOTE_COUPEE)
+    fenetre = _FenetreHistorique()
+    d = ed.EveryPartsDialog(fenetre, base=base_ep)
+    d.show()
+    qapp.processEvents()                                     # la vérification part après l'ouverture
+    _attendre(qapp, d)
+    assert client.lus == [40]
+    assert "1 produit vérifié chez EveryParts · 2 compatibilités confirmées" in d.etat.text()
+    assert any("2 compatibilités confirmées" in e for e in fenetre.user_interaction_service.entrees)
+    etats = {p['id_product']: p for p in base_ep.produits_en_file()}
+    assert etats[40]['a_confirmer'] == 0 and etats[41]['a_confirmer'] == 2
+    d.choisir_onglet(ed.ENVOYEES)
+    ligne = next(i for i in range(d.table.rowCount()) if d.table.item(i, 0).text() == 'RECENT')
+    d.table.selectRow(ligne)
+    assert d.bouton_verifier.isVisibleTo(d) and d.bouton_verifier.isEnabled()
+    d.bouton_verifier.click()
+    _attendre(qapp, d)
+    assert client.lus == [40, 41]
+    etats = {p['id_product']: p for p in base_ep.produits_en_file()}
+    assert etats[41]['a_confirmer'] == 0 and etats[41]['attente'] == 1   # 102 absent : repart
+    assert "1 compatibilité absente, remise en file" in d.etat.text()
     d.close()

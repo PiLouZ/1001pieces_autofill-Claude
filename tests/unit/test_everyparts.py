@@ -497,3 +497,76 @@ def test_base_d_avant_migree(tmp_path):
     b = BaseEveryParts(chemin)
     [p] = b.produits_en_file()
     assert (p['origine'], p['libelle'], p['a_confirmer'], p['sans_csv']) == ('fiche', '', 0, 0)
+
+
+# --- Vérification des envois à la réponse coupée ---------------------------------------------
+def _compats(produit, modeles, supprimes=()):
+    """Réponse de GET compats/products/{id} : liste de listes (essai du 17/12/2026)."""
+    return (200, {'meta': {'code': 200}, 'response': [[
+        {'id': i, 'modele_id': m, 'product_id': produit, 'year': 0,
+         'deleted_at': '2026-12-01T00:00:00Z' if m in supprimes else None}
+        for i, m in enumerate(modeles)]]})
+
+
+def test_modeles_compatibles_lus_chez_everyparts():
+    t = FauxTransport([_compats(9, [5, 7, 7, 8], supprimes=[8]),
+                       (200, {'meta': {'code': 404, 'errorType': 'no associations found'}}),
+                       (200, {'meta': {'code': 404, 'errorType': 'no products found'}})])
+    client = client_de(t)
+    assert client.modeles_compatibles(9) == {5, 7}                 # supprimée exclue, années réunies
+    assert t.appels[0][:2] == ('GET', 'https://ep.test/api/compats/products/9')
+    assert client.modeles_compatibles(9) == set()                  # aucune compatibilité
+    assert client.modeles_compatibles(9) is None                   # produit inconnu
+
+
+def _coupe(base, produit, modeles, il_y_a):
+    from src.utils.everyparts.envoi import NOTE_COUPEE
+    quand = datetime.now() - il_y_a
+    base.ajouter(produit, f'C{produit}', modeles, maintenant=quand - timedelta(days=1))
+    base.marquer([(produit, m) for m in modeles], ENVOYEE, NOTE_COUPEE, maintenant=quand)
+
+
+def test_verification_confirme_et_remet_en_file_les_absentes(base):
+    from src.utils.everyparts.envoi import a_verifier, verifier_envois
+    _coupe(base, 1, [101, 102, 103], timedelta(minutes=30))
+    _coupe(base, 2, [104, 105], timedelta(minutes=30))
+    _coupe(base, 3, [106], timedelta(minutes=30))
+    _coupe(base, 4, [101], timedelta(minutes=2))                    # trop récent : EP finit le lot
+    assert a_verifier(base) == [1, 2, 3]
+    t = FauxTransport([_compats(1, [101, 102, 103, 999]), _compats(2, [104]),
+                       (200, {'meta': {'code': 404, 'errorType': 'no products found'}})])
+    res = verifier_envois(base, client_de(t, base), quota=500)
+    assert (res.produits, res.confirmees, res.remises) == (3, 4, 1)
+    assert res.produits_remis == [2] and res.inconnus == [3] and not res.erreurs
+    assert "3 produits vérifiés chez EveryParts · 4 compatibilités confirmées · " \
+           "1 compatibilité absente, remise en file pour 1 produit · 1 produit inconnu" in res.resume()
+    etats = {p['id_product']: p for p in base.produits_en_file()}
+    assert etats[1]['a_confirmer'] == 0 and etats[1]['envoyees'] == 3
+    assert etats[2]['a_confirmer'] == 0 and etats[2]['attente'] == 1     # 105 repart
+    assert etats[3]['a_confirmer'] == 1 and etats[4]['a_confirmer'] == 1
+    assert a_verifier(base) == [3]
+    assert base.appels_du_mois() == 3
+
+
+def test_verification_s_arrete_au_quota(base):
+    from src.utils.everyparts.envoi import verifier_envois
+    _coupe(base, 1, [101], timedelta(hours=1))
+    _coupe(base, 2, [102], timedelta(hours=1))
+    for _ in range(499):
+        base.noter_appel('GET', 'x')
+    t = FauxTransport([_compats(1, [101])])
+    res = verifier_envois(base, client_de(t, base), quota=500)
+    assert res.produits == 1 and res.restants == 1 and "1 produit à vérifier plus tard" in res.resume()
+
+
+def test_envoi_verifie_d_abord_les_envois_coupes(base):
+    """Avant l'envoi, l'absente d'un envoi coupé est remise en file, et part dans le même envoi."""
+    from src.utils.everyparts.envoi import verifier_envois
+    _coupe(base, 1, [101, 102], timedelta(hours=1))
+    t = FauxTransport([_compats(1, [101]), PRESENTS, (200, {'meta': {'code': 202}})])
+    client = client_de(t, base)
+    verification = verifier_envois(base, client, quota=500)
+    res = envoyer_file(base, client, quota=500)
+    res.verification = verification
+    assert res.envoyees == 1 and t.appels[-1][2] == {'compats': [{'modele_id': 102, 'product_id': 1}]}
+    assert "avant l'envoi, 1 produit vérifié chez EveryParts" in res.resume()

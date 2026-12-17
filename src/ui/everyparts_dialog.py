@@ -42,10 +42,10 @@ from src.utils.everyparts.base import (ATTENTE, ENVOYEE, MODELE_INCONNU, PREFIXE
 from src.utils.everyparts.client import (TAILLE_LOT, URL_PAR_DEFAUT, ConfigAbsente, lire_config,
                                          quota_configure)
 from src.utils.everyparts.envoi import (RESERVE, a_envoyer, appels_estimes, attente_estimee, client_compte,
-                                        debut_du_jour, envoyer_file)
+                                        a_verifier, debut_du_jour, envoyer_file, verifier_envois)
 from src.utils.everyparts.referentiel import (QuotaInsuffisant, appels_chargement_complet,
                                               charger_complet, maj_recente, mettre_a_jour)
-from .everyparts_suivi import ENVOI, EXPORT, REFERENTIEL, duree as _duree, suivi
+from .everyparts_suivi import ENVOI, EXPORT, REFERENTIEL, VERIFICATION, duree as _duree, suivi
 from .style_manager import StyleManager
 from src.utils.pluriel import accorder, forme
 
@@ -61,8 +61,10 @@ _EXPLICATIONS = {
           "depuis, ne lui sont pas encore connues : elles partiront demain, ou tout de suite par une "
           "synchro forcée (1 appel de plus par fiche).",
     ENVOYEES: "« À confirmer » : EveryParts a mis plus de 100 s à enregistrer le lot, la réponse a été "
-              "coupée mais l'enregistrement s'est poursuivi. Un coup d'œil au panel, puis « Marquer "
-              "comme confirmée ».",
+              "coupée mais l'enregistrement s'est poursuivi. L'outil le relit chez EveryParts 10 minutes "
+              "après (à l'ouverture de cette fenêtre, ou avant l'envoi suivant) : présentes, les "
+              "compatibilités sont confirmées ; absentes, elles repartent. « Vérifier » "
+              "le fait tout de suite.",
     REFUS: "Modèles qu'EveryParts ne connaît plus (supprimés chez lui depuis la lecture du référentiel) : "
            "leurs appareils partent dans le CSV EveryParts habituel, pour un import manuel. "
            "Le reste de la fiche est parti.",
@@ -378,6 +380,7 @@ class EveryPartsDialog(QDialog):
         self.charger()
         self._rattacher_chargement()
         self._rattacher_tache()
+        QTimer.singleShot(0, self._verifier_a_l_ouverture)
 
     # --- Construction -----------------------------------------------------------------
     def _construire(self):
@@ -569,6 +572,12 @@ class EveryPartsDialog(QDialog):
         self.bouton_confirmer.setToolTip("Vérifié dans le panel EveryParts : les compatibilités à la réponse "
                                          "coupée de la sélection ne sont plus « à confirmer »")
         self.bouton_confirmer.clicked.connect(self.confirmer)
+        self.bouton_verifier = QPushButton("Vérifier")
+        self.bouton_verifier.setToolTip("Relit chez EveryParts les compatibilités à la réponse coupée de la "
+                                        "sélection (1 appel par fiche) : présentes, elles sont confirmées ; "
+                                        "absentes, elles repartent en file")
+        self.bouton_verifier.clicked.connect(lambda: self.verifier([p['id_product'] for p in self.selection()
+                                                                    if p['a_confirmer']]))
         self.bouton_panel = QPushButton("Ouvrir le panel EveryParts")
         self.bouton_panel.clicked.connect(self.ouvrir_panel)
         self.bouton_csv = QPushButton("Générer le CSV")
@@ -581,7 +590,7 @@ class EveryPartsDialog(QDialog):
         self.bouton_retirer = QPushButton("Retirer de la file")
         self.bouton_retirer.setToolTip("Retire de la file ce qui n'est pas encore envoyé pour la sélection")
         self.bouton_retirer.clicked.connect(self.retirer)
-        for b in (self.bouton_forcer, self.bouton_confirmer, self.bouton_panel, self.bouton_csv,
+        for b in (self.bouton_forcer, self.bouton_verifier, self.bouton_confirmer, self.bouton_panel, self.bouton_csv,
                   self.bouton_remettre):
             b.setStyleSheet(StyleManager.SECONDARY_COMPACT_BUTTON)
             actions.addWidget(b)
@@ -857,7 +866,8 @@ class EveryPartsDialog(QDialog):
             if p['a_confirmer']:
                 texte += (f" Réponse coupée après 100 s pour {_nombre(p['a_confirmer'])} "
                           f"{forme(p['a_confirmer'], 'compatibilité')} : EveryParts a poursuivi "
-                          "l'enregistrement. <b>À confirmer dans le panel.</b>")
+                          "l'enregistrement. <b>À confirmer</b> : vérifiée chez EveryParts 10 minutes "
+                          "après l'envoi, ou par « Vérifier ».")
             else:
                 texte += " Confirmée par EveryParts."
             return texte
@@ -893,6 +903,7 @@ class EveryPartsDialog(QDialog):
         visibles = {
             self.bouton_forcer: onglet == NUIT,
             self.bouton_confirmer: onglet == ENVOYEES,
+            self.bouton_verifier: onglet == ENVOYEES,
             self.bouton_panel: onglet == ENVOYEES,
             self.bouton_csv: onglet == REFUS,
             self.bouton_remettre: onglet == REFUS,
@@ -904,6 +915,7 @@ class EveryPartsDialog(QDialog):
         self.bouton_forcer.setText(f"Envoyer maintenant (synchro forcée, +{len(sel) or 1} "
                                    f"{forme(len(sel) or 1, 'appel')})")
         self.bouton_confirmer.setEnabled(libre and any(p['a_confirmer'] for p in sel))
+        self.bouton_verifier.setEnabled(libre and self.jeton and any(p['a_confirmer'] for p in sel))
         self.bouton_csv.setEnabled(libre and any(p['sans_csv'] for p in sel)
                                    and getattr(self.main_window, 'export_manager', None) is not None)
         self.bouton_retirer.setEnabled(libre and any(p['attente'] or p['refusees'] for p in sel))
@@ -1047,6 +1059,41 @@ class EveryPartsDialog(QDialog):
         self.charger()
         self._signaler(f"{accorder(n, 'compatibilité remise')} en file.")
 
+    # --- Vérification des envois à la réponse coupée -------------------------------------------
+    def _verifier_a_l_ouverture(self):
+        """Envois coupés depuis plus de 10 minutes : vérifiés tout seuls à l'ouverture."""
+        if not _vivant(self) or not self.jeton or suivi().en_cours or _CHARGEMENT['tache'] is not None:
+            return
+        try:
+            ids = a_verifier(self.base)
+        except Exception as e:
+            app_logger.warning(f"[EveryParts] produits à vérifier illisibles : {e}")
+            return
+        if ids:
+            self.verifier(ids)
+
+    def verifier(self, ids):
+        if not ids:
+            return
+        base, quota = self.base, self.quota
+        self._signaler(f"Vérification chez EveryParts de {accorder(len(ids), 'fiche')} à confirmer…")
+        app_logger.info(f"[EveryParts] vérification des envois coupés : {ids}")
+        self._lancer(lambda avancer: verifier_envois(base, client_compte(base), quota, ids=ids,
+                                                     progression=avancer),
+                     self._suite(VERIFICATION), nature=VERIFICATION)
+
+    def _verifie(self, res, erreur: str):
+        self.charger()
+        if erreur:
+            self._signaler(f"Vérification impossible : {erreur}", StyleManager.TEXTE_ERREUR_SOMBRE)
+            return
+        resume = res.resume()
+        app_logger.info(f"[EveryParts] {resume}")
+        self._historique(f"EveryParts : {resume}" + ''.join(f"\n[!] {e}" for e in res.erreurs[:5]))
+        self._signaler(resume, StyleManager.TEXTE_ERREUR_SOMBRE if res.erreurs
+                       else StyleManager.TEXTE_AVERTISSEMENT if (res.remises or res.inconnus or res.restants)
+                       else StyleManager.TEXTE_SUCCES)
+
     def confirmer(self):
         n = sum(self.base.confirmer(p['id_product']) for p in self.selection())
         self.charger()
@@ -1130,8 +1177,13 @@ class EveryPartsDialog(QDialog):
                     mettre_a_jour(base, client, quota, avancer)
                 except Exception as e:
                     app_logger.warning(f"[EveryParts] mise à jour du référentiel avant l'envoi : {e}")
-            return envoyer_file(base, client, quota, forcer=ids, progression=avancer,
-                                debut_lot=getattr(avancer, 'lot', None))
+            verification = None
+            if a_verifier(base):                 # envois coupés : relus d'abord, les absentes repartent
+                verification = verifier_envois(base, client, quota, progression=avancer)
+            res = envoyer_file(base, client, quota, forcer=ids, progression=avancer,
+                               debut_lot=getattr(avancer, 'lot', None))
+            res.verification = verification
+            return res
         self._lancer(envoi, self._suite(ENVOI), nature=ENVOI)
 
     def _envoye(self, res, erreur: str):
@@ -1162,7 +1214,7 @@ class EveryPartsDialog(QDialog):
         """Ce que fait cette fenêtre à la fin d'une tâche de cette nature."""
         return {ENVOI: self._envoye,
                 REFERENTIEL: lambda res, erreur: self._referentiel_fini(res, erreur, complet=False),
-                EXPORT: self._export_charge}.get(nature)
+                EXPORT: self._export_charge, VERIFICATION: self._verifie}.get(nature)
 
     def _fin_tache(self, suite: Optional[Callable]) -> Callable:
         def _fin(resultat, erreur):

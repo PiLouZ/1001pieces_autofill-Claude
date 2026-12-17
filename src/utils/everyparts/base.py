@@ -35,6 +35,7 @@ ATTENTE, ENVOYEE, MODELE_INCONNU, ERREUR = 'attente', 'envoyee', 'modele_inconnu
 FICHE, REPRISE = 'fiche', 'reprise'
 # Début du message d'un envoi dont la réponse a été coupée (524) : à confirmer dans le panel
 PREFIXE_COUPEE = 'réponse coupée'
+MESSAGE_ABSENTE = "absente chez EveryParts à la vérification d'un envoi coupé : renvoyée"
 REFUSEES = (MODELE_INCONNU, ERREUR)
 # Colonnes ajoutées à ep_file après sa création (bases existantes migrées à l'ouverture)
 _COLONNES_FILE = (('origine', "TEXT NOT NULL DEFAULT 'fiche'"), ('libelle', 'TEXT'), ('ligne', 'TEXT'),
@@ -390,6 +391,37 @@ class BaseEveryParts:
                       "AND confirme_le IS NULL AND message LIKE ? || '%'",
                       (maintenant_texte(maintenant), int(id_product), PREFIXE_COUPEE))
             return c.total_changes - avant
+
+    def a_verifier(self, avant: Optional[str] = None) -> List[int]:
+        """Produits aux compatibilités « à confirmer » (réponse coupée), envoyées au plus tard
+        `avant` (texte de date : laisser à EveryParts le temps de finir le lot)."""
+        with self.connexion() as c:
+            rows = c.execute(
+                "SELECT id_product FROM ep_file WHERE statut = 'envoyee' AND confirme_le IS NULL "
+                "AND message LIKE ? || '%' GROUP BY id_product "
+                "HAVING ? IS NULL OR MAX(traite_le) <= ? ORDER BY MIN(traite_le)",
+                (PREFIXE_COUPEE, avant, avant)).fetchall()
+        return [r[0] for r in rows]
+
+    def verifier(self, id_product: int, presents: Iterable[int],
+                 maintenant: Optional[datetime] = None) -> Tuple[int, int]:
+        """Compatibilités « à confirmer » du produit comparées à ce qu'EveryParts a
+        (`presents` : n° de modèles) : présentes confirmées, absentes remises en file.
+        (confirmées, remises en file)."""
+        presents = {int(m) for m in presents}
+        le = maintenant_texte(maintenant)
+        with self.connexion() as c:
+            ids = [r[0] for r in c.execute(
+                "SELECT id_modele FROM ep_file WHERE id_product = ? AND statut = 'envoyee' "
+                "AND confirme_le IS NULL AND message LIKE ? || '%'", (int(id_product), PREFIXE_COUPEE))]
+            confirmes = [m for m in ids if m in presents]
+            absents = [m for m in ids if m not in presents]
+            c.executemany("UPDATE ep_file SET confirme_le = ? WHERE id_product = ? AND id_modele = ?",
+                          [(le, int(id_product), m) for m in confirmes])
+            c.executemany("UPDATE ep_file SET statut = 'attente', traite_le = ?, message = ? "
+                          "WHERE id_product = ? AND id_modele = ?",
+                          [(le, MESSAGE_ABSENTE, int(id_product), m) for m in absents])
+        return len(confirmes), len(absents)
 
     def en_attente(self, ids_produits: Iterable[int], avec_origine: bool = False) -> List[Tuple]:
         """(n° de produit, n° de modèle[, origine]) en attente : fiches d'abord, rattrapage ensuite."""

@@ -23,9 +23,9 @@ from src.utils.pluriel import accorder
 
 from ..utils.qt_imports import QObject, QTimer, pyqtSignal
 
-ENVOI, REFERENTIEL, EXPORT = 'envoi', 'referentiel', 'export'
+ENVOI, REFERENTIEL, EXPORT, VERIFICATION = 'envoi', 'referentiel', 'export', 'verification'
 LIBELLES = {ENVOI: "Envoi EveryParts", REFERENTIEL: "Référentiel EveryParts",
-            EXPORT: "Export EveryParts"}
+            EXPORT: "Export EveryParts", VERIFICATION: "Vérification EveryParts"}
 TIC_MS = 500
 
 

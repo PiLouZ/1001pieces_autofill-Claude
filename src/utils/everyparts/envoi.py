@@ -26,15 +26,20 @@ EveryParts enregistre les compatibilités pendant l'appel (≈ 0,55 s chacune, m
 14/12/2026) : un lot de plus de 150 à 180 dépasse les 100 s de Cloudflare, placé devant
 le serveur, qui coupe la réponse (HTTP 524) alors que le serveur finit l'enregistrement.
 Un 524 sur l'envoi compte donc comme envoyé, « réponse coupée, à confirmer dans le panel ».
+
+Vérification (`verifier_envois`) : 10 minutes après, les compatibilités « à confirmer »
+d'un produit sont relues chez EveryParts (1 appel par produit) ; présentes, elles sont
+confirmées ; absentes, elles repartent en file (EveryParts ignore sans erreur une
+compatibilité déjà là : un renvoi ne crée pas de doublon).
 """
 
 import math
 import re
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Callable, Iterable, List, Optional, Sequence, Tuple
 
-from .base import ENVOYEE, ERREUR, FICHE, MODELE_INCONNU, REPRISE, BaseEveryParts
+from .base import ENVOYEE, ERREUR, FICHE, MODELE_INCONNU, REPRISE, BaseEveryParts, maintenant_texte
 from .client import TAILLE_LOT, ClientEveryParts, ErreurEveryParts, QuotaEveryParts
 from .rapprochement import Rapprochement, rapprocher
 from src.core.logger import app_logger
@@ -47,6 +52,7 @@ ATTENTE_MAX = 125                # au-delà, Cloudflare a coupé la réponse (52
 CODE_COUPE = 524
 NOTE_COUPEE = ("réponse coupée par Cloudflare après 100 s (524), EveryParts a poursuivi "
                "l'enregistrement : à confirmer dans le panel")
+DELAI_VERIFICATION = timedelta(minutes=10)   # EveryParts finit le lot coupé en tâche de fond
 _MODELE_INCONNU = re.compile(r'modele_id\D{0,5}(\d+)', re.I)
 
 Progression = Callable[[int, int, str], None]
@@ -96,6 +102,7 @@ class ResultatEnvoi:
     partiels: List[str] = field(default_factory=list)
     appels: int = 0
     arret: str = ''                                            # envoi interrompu (quota…)
+    verification: Optional['ResultatVerification'] = None      # envois coupés relus avant
 
     def resume(self) -> str:
         morceaux = [f"{accorder(self.envoyees, 'compatibilité envoyée')} pour "
@@ -123,6 +130,8 @@ class ResultatEnvoi:
             morceaux.append(accorder(len(self.erreurs), 'erreur'))
         if self.arret:
             morceaux.append(f"interrompu : {self.arret}")
+        if self.verification is not None and self.verification.produits:
+            morceaux.append("avant l'envoi, " + self.verification.resume())
         return ' · '.join(morceaux)
 
 
@@ -249,3 +258,77 @@ def client_compte(base: BaseEveryParts, **kwargs) -> ClientEveryParts:
     """Client de la configuration, chaque requête notée pour le quota du mois."""
     return ClientEveryParts.depuis_config(compter=lambda methode, chemin: base.noter_appel(methode, chemin),
                                           **kwargs)
+
+
+# --- Vérification des envois à la réponse coupée ---------------------------------------------
+@dataclass
+class ResultatVerification:
+    produits: int = 0                                          # produits relus chez EveryParts
+    confirmees: int = 0
+    remises: int = 0                                           # absentes chez EveryParts : en file
+    produits_remis: List[int] = field(default_factory=list)
+    inconnus: List[int] = field(default_factory=list)          # produit inconnu d'EveryParts
+    erreurs: List[str] = field(default_factory=list)
+    restants: int = 0                                          # pas vérifiés (quota)
+
+    def resume(self) -> str:
+        morceaux = [f"{accorder(self.produits, 'produit vérifié')} chez EveryParts",
+                    f"{accorder(self.confirmees, 'compatibilité confirmée')}"]
+        if self.remises:
+            morceaux.append(f"{accorder(self.remises, 'compatibilité absente')}, "
+                            f"{forme(self.remises, 'remise')} en file pour "
+                            f"{accorder(len(self.produits_remis), 'produit')}")
+        if self.inconnus:
+            morceaux.append(f"{accorder(len(self.inconnus), 'produit inconnu')} d'EveryParts, "
+                            f"{forme(len(self.inconnus), 'resté')} à confirmer")
+        if self.restants:
+            morceaux.append(f"{accorder(self.restants, 'produit')} à vérifier plus tard (quota)")
+        if self.erreurs:
+            morceaux.append(accorder(len(self.erreurs), 'erreur'))
+        return ' · '.join(morceaux)
+
+
+def a_verifier(base: BaseEveryParts, maintenant: Optional[datetime] = None) -> List[int]:
+    """Produits « à confirmer » envoyés depuis au moins DELAI_VERIFICATION."""
+    avant = maintenant_texte((maintenant or datetime.now()) - DELAI_VERIFICATION)
+    return base.a_verifier(avant)
+
+
+def verifier_envois(base: BaseEveryParts, client: ClientEveryParts, quota: int,
+                    ids: Optional[Iterable[int]] = None, maintenant: Optional[datetime] = None,
+                    progression: Optional[Progression] = None) -> ResultatVerification:
+    """Relit chez EveryParts les produits « à confirmer » (`ids`, sinon ceux envoyés depuis
+    au moins 10 minutes) : présentes confirmées, absentes remises en file. 1 appel par produit,
+    jamais au-delà du quota du mois."""
+    res = ResultatVerification()
+    a_faire = [int(i) for i in ids] if ids is not None else a_verifier(base, maintenant)
+    a_faire = [p for p in a_faire if p in set(base.a_verifier())]
+    for rang, id_produit in enumerate(a_faire):
+        if quota - base.appels_du_mois(maintenant) < 1:
+            res.restants = len(a_faire) - rang
+            break
+        if progression is not None:
+            progression(rang, len(a_faire), f"Vérification chez EveryParts : produit n° {id_produit}")
+        try:
+            presents = client.modeles_compatibles(id_produit)
+        except QuotaEveryParts as e:
+            res.erreurs.append(str(e))
+            res.restants = len(a_faire) - rang
+            break
+        except ErreurEveryParts as e:
+            app_logger.warning(f"[EveryParts] vérification du produit n° {id_produit} : {e}")
+            res.erreurs.append(f"produit n° {id_produit} : {e}")
+            continue
+        res.produits += 1
+        if presents is None:
+            res.inconnus.append(id_produit)
+            continue
+        confirmees, remises = base.verifier(id_produit, presents, maintenant)
+        res.confirmees += confirmees
+        res.remises += remises
+        if remises:
+            res.produits_remis.append(id_produit)
+            app_logger.warning(f"[EveryParts] produit n° {id_produit} : "
+                               f"{accorder(remises, 'compatibilité absente')} après une réponse coupée, "
+                               f"{forme(remises, 'remise')} en file")
+    return res
