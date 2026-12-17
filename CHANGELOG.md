@@ -4,6 +4,18 @@ Toutes les modifications notables de ce projet seront documentées dans ce fichi
 
 ---
 
+## [3.118.2] - 2026-12-17 (PR #243)
+
+Sélection gardée sur la cellule éditée après la fenêtre de suggestion (régression 3.118.0).
+
+### Fenêtre principale : sélection gardée après une saisie dans le tableau (PR #243)
+- Le contrôle au retour sur la fenêtre (3.118.0, `sqlite3 total_changes`) comptait la
+  sauvegarde des saisies du tableau comme une écriture faite ailleurs : fermer la fenêtre
+  de suggestion relisait tout le tableau et le curseur quittait la cellule éditée.
+- `ecritures_sans_relecture()` (ex-`_ecritures_historique`, imbriquable, compté une fois) :
+  saisie d'une cellule et sauvegardes du tableau (cellule seule, lot Suppr) hors compteur ;
+  les écritures des autres fenêtres relisent toujours le tableau au retour.
+
 ## [3.118.1] - 2026-12-17 (PR #241)
 
 Description de la fiche 1001pieces modifiable en HTML, code HTML lisible (une ligne par
