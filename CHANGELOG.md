@@ -4,6 +4,19 @@ Toutes les modifications notables de ce projet seront documentées dans ce fichi
 
 ---
 
+## [3.118.3] - 2026-12-17 (PR #245)
+
+L'affichage ne saute plus en complétant des lignes (suite de 3.118.2).
+
+### Fenêtre principale : l'affichage ne saute plus en complétant des lignes (PR #245)
+- Contrôle au retour : compteur d'écritures relevé au départ de la fenêtre
+  (`WindowDeactivate`) et comparé au retour ; seules comptent les écritures faites
+  pendant que la fenêtre principale n'est pas au premier plan (poignée de remplissage,
+  sauvegarde automatique… ne relisent plus le tableau). Relecture remise à plus tard
+  gardée jusqu'au retour suivant, abandonnée si le tableau a été relu entre-temps.
+- `_retablir_selection` : `reveal_row` jusqu'aux lignes à resélectionner (au-delà des
+  200 premières lignes du défilement virtuel, la sélection partait ailleurs).
+
 ## [3.118.2] - 2026-12-17 (PR #243)
 
 Sélection gardée sur la cellule éditée après la fenêtre de suggestion (régression 3.118.0).
