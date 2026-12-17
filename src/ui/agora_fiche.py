@@ -20,7 +20,7 @@ from PyQt5.QtCore import QSettings, Qt, QThread, QUrl, pyqtSignal
 from PyQt5.QtGui import QDesktopServices, QKeySequence
 from PyQt5.QtWidgets import (
     QApplication, QComboBox, QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
-    QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QShortcut, QSplitter, QTextBrowser,
+    QMessageBox, QPushButton, QScrollArea, QShortcut, QSplitter, QTextBrowser,
     QVBoxLayout, QWidget,
 )
 import qtawesome as qta
@@ -33,6 +33,7 @@ from src.utils.agora.stockage import BaseAgora
 from src.utils.calcul import est_un_calcul, evaluer
 from src.utils.ouverture_modale import ouvrir_modal
 from src.utils.text_utils import cle_tri_naturel
+from .champ_modele_html import ZoneDescriptionHtml
 from .combo_recherche import ComboFiltreColonne
 from .fiche_site_widgets import LONGUEURS_META, JaugeLongueur, TexteMeta
 from .style_manager import StyleManager
@@ -606,8 +607,7 @@ class FicheSiteDialog(QDialog):
         self.apercu_description.setOpenLinks(False)
         self.apercu_description.setFrameShape(QFrame.NoFrame)
         self.apercu_description.setStyleSheet(StyleManager.DESCRIPTION_SANS_CADRE)
-        self.editeur_description = QPlainTextEdit()
-        self.editeur_description.setStyleSheet(StyleManager.EDITEUR_HTML_DESCRIPTION)
+        self.editeur_description = ZoneDescriptionHtml()      # coloré et indenté, comme les gabarits
         self.editeur_description.setVisible(False)
         self.editeur_description.textChanged.connect(self._description_saisie)
         self.resume_description = self._note()
@@ -761,14 +761,14 @@ class FicheSiteDialog(QDialog):
         self._description_retouchee = False
         if self.editeur_description.isVisible():
             self.editeur_description.blockSignals(True)
-            self.editeur_description.setPlainText(texte)
+            self.editeur_description.setText(texte)
             self.editeur_description.blockSignals(False)
         self._maj_resume()
 
     def _description_saisie(self):
         """Frappe dans le code HTML : la fiche prend le texte tel quel (l'aperçu est
         recalculé au retour en mode Aperçu)."""
-        texte = self.editeur_description.toPlainText()
+        texte = self.editeur_description.text()      # sans les retraits ajoutés à l'écran
         self.fiche.description = texte
         self._description_retouchee = texte != self._description_gabarit
         self._maj_resume(apercu=False)
@@ -776,7 +776,7 @@ class FicheSiteDialog(QDialog):
     def _basculer_edition_description(self, edition: bool):
         if edition:
             self.editeur_description.blockSignals(True)
-            self.editeur_description.setPlainText(self.fiche.description)
+            self.editeur_description.setText(self.fiche.description)
             self.editeur_description.blockSignals(False)
         self.apercu_description.setVisible(not edition)
         self.editeur_description.setVisible(edition)

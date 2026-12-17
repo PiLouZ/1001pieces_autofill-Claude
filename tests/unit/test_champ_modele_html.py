@@ -71,3 +71,25 @@ def test_hauteur_suit_le_contenu_jusqu_au_maximum(app, champ):
     champ.setText("x" * 8000)
     app.processEvents()
     assert champ.height() == maximum
+
+
+# --- Description d'une fiche : une ligne par <br> ----------------------------------------
+def test_formater_coupe_apres_br_sur_demande():
+    from src.ui.champ_modele_html import formater_html, compacter_html
+    html = "<p><u><b>Beko</b></u><br>111 - A<br>222 - B<br> 333</p>"
+    assert "111 - A<br>222" in formater_html(html)         # gabarits : pas de coupure après <br>
+    affiche = formater_html(html, couper_apres_br=True)
+    assert affiche.split('\n') == ["<p>", "  <u><b>Beko</b></u><br>", "  111 - A<br>",
+                                   "  222 - B<br> 333</p>"]   # espace après <br> : pas de coupure
+    assert compacter_html(affiche) == html
+
+
+def test_zone_description_rend_le_html_a_l_identique(qapp):
+    from src.ui.champ_modele_html import ZoneDescriptionHtml
+    zone = ZoneDescriptionHtml()
+    html = "<h2>Titre</h2><p>Compatible avec <a href='#'>Beko</a><br>111<br>222</p>"
+    zone.setText(html)
+    assert '\n' in zone.toPlainText() and zone.text() == html
+    brut = "<p>déjà\n  sur plusieurs lignes</p>"            # jamais compacté
+    zone.setText(brut)
+    assert zone.toPlainText() == brut and zone.text() == brut
