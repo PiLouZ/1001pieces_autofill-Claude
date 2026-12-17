@@ -105,10 +105,11 @@ class TestEnTetes:
 
 
 class TestPaires:
-    def test_principale_du_groupe_de_la_courante(self):
-        # Paire écrite Whirlpool d'abord : la principale reste l'Indesit, comme la courante
+    def test_ordre_du_texte_fait_foi(self):
+        # Paire écrite Whirlpool d'abord : la Whirlpool est la principale (ordre du bloc),
+        # même si la courante est Indesit
         bloc = _lire("C00507320 488000507320\nRemplace : 482000023060 C00259740")
-        assert bloc.anciennes == [RefLue('C00259740', '482000023060')]
+        assert bloc.anciennes == [RefLue('482000023060', 'C00259740')]
 
     def test_courante_sans_jumelle(self):
         bloc = _lire("C00507320\nRemplace : C00259740 482000023060")
@@ -239,9 +240,64 @@ class TestRepartirPaires:
 
     def test_cas_utilisateur(self):
         cartes, hors_lot = repartir_paires(self.PAIRES[:3], {'C00508039', 'C00507320', 'C00259740'})
-        assert cartes == [('C00507320', '488000507320'), ('C00259740', '482000023060')]
+        assert cartes == [('C00507320', '488000507320', True), ('C00259740', '482000023060', True)]
         assert hors_lot == [('C00518024', '488000518024')]
 
     def test_seule_la_jumelle_a_sa_carte(self):
         cartes, hors_lot = repartir_paires(self.PAIRES[3:], {'488000999999'})
-        assert cartes == [('488000999999', 'C00999999')] and hors_lot == []
+        # La carte n'est que la jumelle : l'autre réf. y sera la PRINCIPALE
+        assert cartes == [('488000999999', 'C00999999', False)] and hors_lot == []
+
+
+# --- Ordre des principales et associée Beko de forme inconnue (2026-12-17) ------
+BLOC_BEKO = """C00939985 S262900090
+Remplace les références : C00903641 262510005
+C00865333 262900090
+C00868516 262900074"""
+
+
+class TestOrdreEtBekoDeduite:
+    def test_cas_utilisateur(self):
+        """La 1ʳᵉ de chaque ligne est la principale ; S262900090 (forme inconnue,
+        après l'Indesit C00939985) est sa jumelle Beko, pas une ancienne à classer."""
+        bloc = _lire(BLOC_BEKO)
+        assert (bloc.courante, bloc.associee) == ('C00939985', 'S262900090')
+        assert bloc.anciennes == [RefLue('C00903641', '262510005'),
+                                  RefLue('C00865333', '262900090'),
+                                  RefLue('C00868516', '262900074')]
+        assert not bloc.a_classer and not bloc.non_liees
+        assert bloc.origines_deduites == {'S262900090': 'Beko'}
+        plan = planifier_bloc(lignes_du_bloc(bloc), origines=bloc.origines_deduites)
+        assert plan.paires[0] == ('C00939985', 'S262900090')
+        assert plan.origines == {'S262900090': 'Beko'}
+
+    def test_beko_ecrite_en_premier_reste_principale(self):
+        bloc = _lire("C00939985 S262900090\nRemplace : 262510005 C00903641")
+        assert bloc.anciennes == [RefLue('262510005', 'C00903641')]
+
+    def test_forme_whirlpool_inconnue_pas_deduite_beko(self):
+        # Commence par 48 : forme Whirlpool, jamais Beko
+        bloc = _lire("C00939985 48X99")
+        assert bloc.origines_deduites == {} and bloc.associee == ''
+
+    def test_reference_avant_l_indesit_pas_deduite(self):
+        # Une équivalente d'une autre marque écrite AVANT l'Indesit n'est pas sa jumelle
+        bloc = _lire("C00507320 488000507320\nRéférences équivalentes : 93467637 C00316028 481246688999")
+        assert bloc.origines_deduites == {}
+        assert bloc.equivalentes == [RefLue('93467637'), RefLue('C00316028', '481246688999')]
+
+    def test_moins_de_9_chiffres_autre_marque(self):
+        # 93467637 (8 chiffres) après une Indesit : une équivalente d'une autre marque
+        bloc = _lire("C00507320 488000507320\nRéférences équivalentes : C00508039 93467637")
+        assert bloc.origines_deduites == {}
+        assert bloc.equivalentes == [RefLue('C00508039'), RefLue('93467637')]
+
+    def test_deduction_par_ligne_seulement(self):
+        # Fin de ligne Indesit, ligne suivante une réf. inconnue : rien n'est déduit
+        bloc = _lire("C00507320 488000507320\nRemplace : C00259740\nX123456789")
+        assert bloc.origines_deduites == {}
+
+    def test_plan_sans_la_paire_decochee_sans_origine(self):
+        bloc = _lire(BLOC_BEKO)
+        plan = planifier_bloc(lignes_du_bloc(bloc), {'C00939985'}, origines=bloc.origines_deduites)
+        assert plan.origines == {}

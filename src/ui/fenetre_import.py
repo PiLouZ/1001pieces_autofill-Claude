@@ -1191,10 +1191,12 @@ class ImportDialog(QDialog):
         conflit = False
         if ligne.jumelle:
             sur_carte, _ = repartir_paires([(ligne.reference, ligne.jumelle)], set(champs))
+            if sur_carte and not sur_carte[0][2] and not champs[sur_carte[0][0]].peut_porter_principale:
+                sur_carte = []          # la carte ne peut pas porter la principale : à part
             if sur_carte:
-                carte, associee = sur_carte[0]
+                carte, associee, carte_principale = sur_carte[0]
                 champ = champs[carte]
-                issue = champ.issue_proposition(associee)
+                issue = champ.issue_proposition(associee, self.panneau_bloc._origines)
                 if issue == PROPOSEE_DEJA_LA:
                     parts.append("réf. associée déjà sur la carte")
                 elif issue == PROPOSEE_AUTRE:
@@ -1203,6 +1205,8 @@ class ImportDialog(QDialog):
                 elif issue == PROPOSEE_IMPOSSIBLE:
                     conflit = True
                     parts.append(f"pas de réf. associée possible sur la carte {carte}")
+                elif not carte_principale:
+                    parts.append(f"{associee} réf. principale de la carte {carte} (⇄)")
             else:
                 conflit_base, texte = self._etat_paire_en_base(ligne.reference, ligne.jumelle)
                 conflit = conflit_base
@@ -1235,7 +1239,6 @@ class ImportDialog(QDialog):
         """« Appliquer » du panneau : pré-remplit la fenêtre (rien n'est écrit en base
         avant « Importer ») et dit ce qui a été posé, et ce qui ne l'a pas été."""
         from ..services.import_relations import KIND_EQUIVALENCE, KIND_SUCCESSION
-        from ..utils.rapprochement_fiche.bloc_fournisseur import repartir_paires
         from .champ_reference_associee import PROPOSEE_DEJA_LA, PROPOSEE_REMPLIE
         zone = self._relations_groups_zone
         if zone is None:
@@ -1244,10 +1247,9 @@ class ImportDialog(QDialog):
         champs = self._champs_par_reference()
         bilan, non_poses = [], []
 
-        sur_cartes, hors_lot = repartir_paires(plan.paires, set(champs))
+        sur_cartes, hors_lot = self._poser_paires_sur_cartes(plan, champs)
         n_cartes = 0
-        for carte, associee in sur_cartes:
-            issue = champs[carte].proposer(associee)
+        for carte, associee, issue in sur_cartes:
             if issue == PROPOSEE_REMPLIE:
                 n_cartes += 1
             elif issue != PROPOSEE_DEJA_LA:
@@ -1308,6 +1310,29 @@ class ImportDialog(QDialog):
         self.panneau_bloc.fermer()
         self._maj_controle_associees()
 
+    @staticmethod
+    def _poser_paires_sur_cartes(plan, champs) -> Tuple[List[Tuple[str, str, str]],
+                                                          List[Tuple[str, str]]]:
+        """Paires du bloc posées sur les cartes : ([(carte, autre réf., issue)],
+        paires hors lot). Le sens du bloc est gardé : une carte qui n'est que la
+        jumelle reçoit la principale par « ⇄ » ; si elle ne le peut pas (réf.
+        saisie, fiche du site), la paire part hors lot, écrite à l'import dans
+        le bon sens. Les groupes déduits du bloc (réf. Beko de forme inconnue)
+        sont retenus par la carte d'abord."""
+        from ..utils.rapprochement_fiche.bloc_fournisseur import repartir_paires
+        sur_cartes, hors_lot = repartir_paires(plan.paires, set(champs))
+        posees = []
+        for carte, autre, carte_principale in sur_cartes:
+            champ = champs[carte]
+            if not carte_principale and not champ.peut_porter_principale:
+                hors_lot.append((autre, carte))
+                continue
+            champ.retenir_origines(plan.origines)
+            issue = (champ.proposer(autre) if carte_principale
+                     else champ.proposer_principale(autre))
+            posees.append((carte, autre, issue))
+        return posees, hors_lot
+
     def _appliquer_bloc_fichier_seul(self, plan):
         """Fichier seul : la pièce importée prend dans les champs de la section
         Succession la place que le bloc lui donne (courante : ses anciennes et ses
@@ -1315,7 +1340,6 @@ class ImportDialog(QDialog):
         équivalente à la courante). Les relations entre AUTRES références du bloc
         ne s'expriment pas ici : elles sont listées comme non posées. Les paires
         sans la pièce sont écrites à l'import."""
-        from ..utils.rapprochement_fiche.bloc_fournisseur import repartir_paires
         from .champ_reference_associee import PROPOSEE_DEJA_LA, PROPOSEE_REMPLIE
         champ = self.champ_associee
         piece = champ.reference
@@ -1331,11 +1355,12 @@ class ImportDialog(QDialog):
         place = piece if piece in role_de else jumelles.get(piece, '')
         role = role_de.get(place, '')
 
-        sur_piece, hors_lot = repartir_paires(plan.paires, {piece} if piece else set())
-        for _, associee in sur_piece:
-            issue = champ.proposer(associee)
+        sur_piece, hors_lot = self._poser_paires_sur_cartes(
+            plan, {piece: champ} if piece else {})
+        for _, associee, issue in sur_piece:
             if issue == PROPOSEE_REMPLIE:
-                bilan.append(f"réf. associée {associee}")
+                bilan.append(f"réf. principale {associee}" if champ.inversee
+                             else f"réf. associée {associee}")
             elif issue != PROPOSEE_DEJA_LA:
                 non_poses.append(f"{piece} ⇄ {associee}")
         deja = {frozenset(p) for p in self._paires_hors_lot}
@@ -1442,6 +1467,8 @@ class ImportDialog(QDialog):
                      if c.reference and (c.a_completer or c.valeur())]
         sans = [c for _, c in self._champs_associes if c.a_completer]
         appariees = {r for paire in self._paires_hors_lot for r in paire}
+        # Réf. hors lot portée par une carte (sa jumelle, ou sa principale par ⇄)
+        appariees |= {c.valeur() for _, c in self._champs_associes if c.valeur()}
         if seul:
             # Fichier seul : les réf. des champs de la section Succession
             refs = []

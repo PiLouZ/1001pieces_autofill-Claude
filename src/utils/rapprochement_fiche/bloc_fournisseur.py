@@ -26,8 +26,16 @@ par ». Les mots sans chiffre ne sont pas des références (libellés, « : »).
 Paires : la règle des lignes « Remplace » et « Équivalentes » d'une fiche du
 site (`paires_fiche.paires_de_la_ligne`) : une suite de références Whirlpool,
 Indesit ou Beko qui se suivent est liée deux par deux, sinon elle est rendue
-non liée avec sa raison. Dans une paire, la principale est du groupe de la
-courante. Une référence déjà citée plus haut n'est pas reprise (`ignorees`).
+non liée avec sa raison. Dans une paire, l'ordre du texte fait foi : la 1ʳᵉ
+référence est la principale, la 2ᵉ son associée. Une référence déjà citée plus
+haut n'est pas reprise (`ignorees`).
+
+Une réf. Indesit suivie, sur la même ligne, d'une référence de forme inconnue
+qui ne commence pas par 48 (forme Whirlpool) et a au moins 9 chiffres comme
+une réf. Beko : cette référence est Beko
+(S262900090 après C00939985 ; une réf. écrite AVANT l'Indesit n'est pas sa
+jumelle : « 93467637 C00316028 481246688999 »). Ces groupes déduits sont rendus
+(`origines_deduites`) pour être retenus à l'import avec la paire.
 
 Rien n'est écrit : la fenêtre se sert du résultat pour pré-remplir.
 Sans Qt, sans base.
@@ -35,7 +43,7 @@ Sans Qt, sans base.
 
 import re
 from dataclasses import dataclass, field
-from typing import Callable, List, Optional, Sequence, Set, Tuple
+from typing import Callable, Dict, List, Optional, Sequence, Set, Tuple
 
 from src.utils.rapprochement_fiche.associee import ORIGINES_ASSOCIEES, origine_associable
 from src.utils.rapprochement_fiche.paires_fiche import SuiteNonLiee, paires_de_la_ligne
@@ -83,6 +91,8 @@ class BlocFournisseur:
     a_classer: List[RefLue] = field(default_factory=list)
     non_liees: List[SuiteNonLiee] = field(default_factory=list)
     ignorees: List[Tuple[str, str]] = field(default_factory=list)   # (réf., raison)
+    # Groupes déduits du bloc pour des réf. de forme inconnue (réf. → Beko)
+    origines_deduites: Dict[str, str] = field(default_factory=dict)
 
     @property
     def vide(self) -> bool:
@@ -128,12 +138,32 @@ def _sections(texte: str) -> Tuple[List[str], dict]:
     return tete, par_role
 
 
+# Une réf. Beko a 9 ou 10 chiffres (S262900090 : 9) ; en dessous, c'est une autre
+# marque (93467637, 72X0079), équivalente et non jumelle
+_CHIFFRES_BEKO = 9
+
+
+def _origines_deduites(texte: str, origine: Callable[[str], str]) -> Dict[str, str]:
+    """{réf. : 'Beko'} des références de forme inconnue, hors forme Whirlpool (48…),
+    d'au moins 9 chiffres, écrites juste après une réf. Indesit sur la même ligne :
+    sa réf. associée."""
+    deduites: Dict[str, str] = {}
+    for ligne in (texte or '').splitlines():
+        refs = references_du_texte(_EN_TETES.sub(' ', ligne))
+        for indesit, autre in zip(refs, refs[1:]):
+            if (origine(indesit) == 'Indesit' and not origine(autre)
+                    and not autre.startswith('48') and autre not in deduites
+                    and sum(c.isdigit() for c in autre) >= _CHIFFRES_BEKO):
+                deduites[autre] = 'Beko'
+    return deduites
+
+
 def _forment_une_paire(a: str, b: str, origine: Callable[[str], str]) -> bool:
     ga, gb = origine(a), origine(b)
     return ga in ORIGINES_ASSOCIEES and gb in ORIGINES_ASSOCIEES and ga != gb
 
 
-def _lire_role(role: str, refs: Sequence[str], courante: str,
+def _lire_role(role: str, refs: Sequence[str],
                origine: Callable[[str], str], vues: Set[str], bloc: BlocFournisseur):
     # Une réf. déjà citée plus haut coupe la suite, comme une autre marque : la
     # paire de la courante recopiée dans « Remplace » ne fait pas rejeter la ligne
@@ -141,13 +171,11 @@ def _lire_role(role: str, refs: Sequence[str], courante: str,
     masquee = lambda ref: '' if ref in avant else origine(ref)
     paires, non_liees = paires_de_la_ligne(role, refs, '', masquee)
     bloc.non_liees.extend(non_liees)
-    groupe = origine(courante) if courante else ''
     jumelles = {}
     for p in paires:
-        a, b = p.principale, p.associee
-        if groupe and origine(b) == groupe:
-            a, b = b, a                 # principale : du groupe de la courante
-        jumelles[a] = jumelles[b] = (a, b)
+        # Ordre du texte : la 1ʳᵉ de la paire est la principale (sans principale
+        # passée, `paires_de_la_ligne` ne réoriente rien)
+        jumelles[p.principale] = jumelles[p.associee] = (p.principale, p.associee)
     lues = bloc.du_role(role)
     rendues: Set[str] = set()
     for ref in refs:
@@ -174,8 +202,10 @@ def _lire_role(role: str, refs: Sequence[str], courante: str,
 def lire_bloc(texte: str, origine: Optional[Callable[[str], str]] = None) -> BlocFournisseur:
     """Lit un bloc collé (cf. en-tête du module). `origine(ref)` : Whirlpool,
     Indesit, Beko ou autre ; par défaut, l'origine déclarée ou la forme."""
-    origine = origine or origine_associable
+    connue = origine or origine_associable
     bloc = BlocFournisseur()
+    bloc.origines_deduites = _origines_deduites(texte, connue)
+    origine = lambda ref: connue(ref) or bloc.origines_deduites.get(ref, '')
     tete, par_role = _sections(texte or '')
     reste: List[str] = []
     if tete:
@@ -188,9 +218,9 @@ def lire_bloc(texte: str, origine: Optional[Callable[[str], str]] = None) -> Blo
     vues = {r for r in (bloc.courante, bloc.associee) if r}
     for role in (REMPLACE, EQUIVALENTES, REMPLACEE_PAR):
         if par_role.get(role):
-            _lire_role(role, par_role[role], bloc.courante, origine, vues, bloc)
+            _lire_role(role, par_role[role], origine, vues, bloc)
     if reste:
-        _lire_role(A_CLASSER, reste, bloc.courante, origine, vues, bloc)
+        _lire_role(A_CLASSER, reste, origine, vues, bloc)
     return bloc
 
 
@@ -223,6 +253,8 @@ class PlanBloc:
     equivalentes: List[str] = field(default_factory=list)
     remplacee_par: List[str] = field(default_factory=list)
     paires: List[Tuple[str, str]] = field(default_factory=list)     # (principale, jumelle)
+    # Groupes déduits du bloc (réf. de forme inconnue → Beko), pour les paires gardées
+    origines: Dict[str, str] = field(default_factory=dict)
 
 
 def lignes_du_bloc(bloc: BlocFournisseur) -> List[LigneBloc]:
@@ -234,7 +266,8 @@ def lignes_du_bloc(bloc: BlocFournisseur) -> List[LigneBloc]:
 
 
 def planifier_bloc(lignes: Sequence[LigneBloc], decochees: Set[str] = frozenset(),
-                   roles_choisis: Optional[dict] = None) -> PlanBloc:
+                   roles_choisis: Optional[dict] = None,
+                   origines: Optional[Dict[str, str]] = None) -> PlanBloc:
     """Plan des lignes cochées. `roles_choisis` : {clé : REMPLACE ou EQUIVALENTES}
     pour les lignes à classer (défaut : ancienne). Une ligne décochée n'apporte
     rien, ni relation ni paire. Sans courante (décochée ou absente), les
@@ -261,21 +294,24 @@ def planifier_bloc(lignes: Sequence[LigneBloc], decochees: Set[str] = frozenset(
             plan.paires.append((ligne.reference, ligne.jumelle))
     if not plan.courante:
         plan.anciennes, plan.equivalentes, plan.remplacee_par = [], [], []
+    gardees = {r for paire in plan.paires for r in paire}
+    plan.origines = {r: o for r, o in (origines or {}).items() if r in gardees}
     return plan
 
 
 def repartir_paires(paires: Sequence[Tuple[str, str]], refs_cartes: Set[str]
-                    ) -> Tuple[List[Tuple[str, str]], List[Tuple[str, str]]]:
+                    ) -> Tuple[List[Tuple[str, str, bool]], List[Tuple[str, str]]]:
     """(paires à poser sur une carte du lot, paires hors lot). Sur une carte :
-    (réf. de la carte, réf. associée), la principale d'abord si elle a sa carte,
-    sinon la jumelle (la paire part alors dans l'autre sens). Hors lot : aucune
-    des deux n'a de carte, la paire est écrite à l'import."""
+    (réf. de la carte, l'autre réf., la carte est-elle la principale ?), la
+    principale d'abord si elle a sa carte, sinon la jumelle : l'autre réf. y est
+    alors la PRINCIPALE (« ⇄ » de la carte), le sens du bloc est gardé. Hors
+    lot : aucune des deux n'a de carte, la paire est écrite à l'import."""
     sur_cartes, hors_lot = [], []
     for principale, jumelle in paires:
         if principale in refs_cartes:
-            sur_cartes.append((principale, jumelle))
+            sur_cartes.append((principale, jumelle, True))
         elif jumelle in refs_cartes:
-            sur_cartes.append((jumelle, principale))
+            sur_cartes.append((jumelle, principale, False))
         else:
             hors_lot.append((principale, jumelle))
     return sur_cartes, hors_lot
