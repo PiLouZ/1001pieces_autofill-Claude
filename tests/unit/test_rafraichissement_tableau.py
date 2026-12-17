@@ -145,6 +145,22 @@ app.sendEvent(fen, QEvent(QEvent.WindowActivate))
 attendre()
 res['retour_sans_ecriture'] = len(appels)
 
+# 4 bis. Saisie dans le tableau (ex. valeur choisie dans la fenêtre de suggestion)
+# puis retour : rien à relire, le curseur reste sur la cellule éditée
+ligne_wae3 = ligne_de('WAE3')
+table.setCurrentIndex(model.index(ligne_wae3, 6))
+model.setData(model.index(ligne_wae3, 6), 'saisie tableau', Qt.EditRole)
+attendre()
+app.sendEvent(fen, QEvent(QEvent.WindowActivate))
+attendre()
+res['retour_apres_saisie'] = [len(appels), courante(),
+    db.conn.execute("SELECT notes FROM appareils WHERE id=?", (ids[2],)).fetchone()[0]]
+# Effacement multiple (Suppr) : sauvegarde en lot, même règle
+fen.event_driven_save_service.save_cells_batch_immediate({(ligne_wae3, 6)})
+app.sendEvent(fen, QEvent(QEvent.WindowActivate))
+attendre()
+res['retour_apres_lot'] = len(appels)
+
 # 5. Écriture « ailleurs » puis retour : relu, la ligne disparaît
 db.delete_piece('22006747', ids[2])
 selectionner(['WAE5'], 'WAE5')
@@ -210,6 +226,9 @@ def test_le_tableau_suit_la_base():
     assert res['courante_ajout'] == ['WAE5', 2]
     # 4-5. Retour sur la fenêtre : relu seulement si la base a bougé
     assert res['retour_sans_ecriture'] == 0
+    # 4 bis. Saisie dans le tableau : pas de relecture, curseur sur la cellule éditée
+    assert res['retour_apres_saisie'] == [0, ['WAE3', 6], 'saisie tableau']
+    assert res['retour_apres_lot'] == 0
     assert res['retour_apres_ecriture'] == 1
     assert res['apres_retour'] == ['WAE5']
     assert res['courante_retour'] == ['WAE5', 2]
@@ -235,6 +254,31 @@ def test_historique_hors_compteur(test_db_manager):
     assert compteur_ecritures(db) == depart
     db.create_piece_standalone('P_COMPTEE', 'Écriture qui compte')
     assert compteur_ecritures(db) > depart
+
+
+def test_saisie_tableau_hors_compteur(test_db_manager):
+    """Écritures d'une saisie du tableau (sauvegarde + historique imbriqué) :
+    hors compteur, comptées une seule fois ; une écriture d'ailleurs compte."""
+    from src.services.rafraichissement_tableau_service import compteur_ecritures, sans_relecture
+    db = test_db_manager
+    depart = compteur_ecritures(db)
+    with sans_relecture(db):
+        db.create_piece_standalone('P_SAISIE', 'Écrite depuis le tableau')
+        db.ajouter_historique_modification('2026-12-17 10:00:00', 'cell_edit', 'Saisie',
+                                           None, None, None, None, None)
+    assert compteur_ecritures(db) == depart
+    assert db.nb_ecritures_sans_relecture >= 2
+    db.create_piece_standalone('P_AILLEURS', 'Écriture qui compte')
+    assert compteur_ecritures(db) > depart
+
+
+def test_sans_relecture_base_factice():
+    import types
+    from src.services.rafraichissement_tableau_service import sans_relecture
+    with sans_relecture(types.SimpleNamespace()):
+        pass
+    with sans_relecture(None):
+        pass
 
 
 def test_compteur_sans_connexion():

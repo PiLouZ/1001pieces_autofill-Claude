@@ -13,6 +13,8 @@ Deux usages :
   n'est relu quand rien n'a changé.
 """
 
+from contextlib import nullcontext
+
 from ..utils.qt_imports import QApplication, QEvent, QTimer
 from PyQt5.QtCore import QItemSelection, QItemSelectionModel
 from PyQt5.QtWidgets import QAbstractItemView
@@ -24,14 +26,24 @@ from .base_service import BaseService
 
 def compteur_ecritures(db_manager):
     """Lignes écrites par la connexion partagée depuis son ouverture
-    (sqlite3 total_changes), hors historique des modifications (il ne change
-    rien au tableau) ; None si la connexion est inaccessible."""
+    (sqlite3 total_changes), hors écritures sans relecture (historique des
+    modifications, saisies faites dans le tableau : cf.
+    DatabaseHistoriquesMixin.ecritures_sans_relecture) ; None si la connexion
+    est inaccessible."""
     conn = getattr(db_manager, 'conn', None)
     total = getattr(conn, 'total_changes', None)
-    historique = getattr(db_manager, 'ecritures_historique', 0)
-    if not isinstance(total, int) or not isinstance(historique, int):
+    hors_compteur = getattr(db_manager, 'nb_ecritures_sans_relecture', 0)
+    if not isinstance(total, int) or not isinstance(hors_compteur, int):
         return None      # connexion fermée ou factice : jamais d'échec du chargement
-    return total - historique
+    return total - hors_compteur
+
+
+def sans_relecture(db_manager):
+    """Bloc dont les écritures ne font pas relire le tableau au retour sur la
+    fenêtre principale (saisie faite dans le tableau, qui montre déjà la
+    valeur). Base sans ce compteur (factice, tests) : bloc neutre."""
+    bloc = getattr(db_manager, 'ecritures_sans_relecture', None)
+    return bloc() if callable(bloc) else nullcontext()
 
 
 class RafraichissementTableauService(BaseService):

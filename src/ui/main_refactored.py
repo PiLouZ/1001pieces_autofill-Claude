@@ -74,7 +74,7 @@ from .data_management_service import DataManagementService
 from .user_interaction_service import UserInteractionService
 from .log_viewer import LogViewer
 from .piece_management_service import PieceManagementService
-from ..services.rafraichissement_tableau_service import RafraichissementTableauService
+from ..services.rafraichissement_tableau_service import RafraichissementTableauService, sans_relecture
 from .seo_service import SEOService
 from .titre_produit_service import TitreProduitService
 from .fiche_produit_service import FicheProduitService
@@ -1730,7 +1730,11 @@ class MainWindow(QMainWindow):
                     return
 
         db_id = model.get_db_id(row) if model else None
-        self._apply_cell_edit_logic(row, col, old_value, new_value, db_id)
+        # Saisie dans le tableau : il montre déjà la valeur, ses écritures (sauvegarde,
+        # trace, historique) ne font pas relire le tableau au retour sur la fenêtre
+        # (sinon la fermeture d'une fenêtre de suggestion déplaçait la sélection).
+        with sans_relecture(getattr(self, 'db_manager', None)):
+            self._apply_cell_edit_logic(row, col, old_value, new_value, db_id)
 
         # Dissiper l'indicateur de suggestion dès que l'utilisateur renseigne Type/Marque
         # (manuellement ou via une suggestion appliquée) — la ligne n'est plus « à compléter ».
