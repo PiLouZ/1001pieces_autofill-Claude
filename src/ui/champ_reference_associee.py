@@ -171,15 +171,50 @@ class ChampReferenceAssociee(QWidget):
             self._maj_bouton()
         return issue
 
-    def issue_proposition(self, reference: str) -> str:
-        """Ce que `proposer` ferait de cette référence, sans rien poser (aperçu)."""
+    @property
+    def peut_porter_principale(self) -> bool:
+        """« ⇄ » qui garde la pièce (réf. d'un fichier, ses appareils restent) : le
+        champ peut porter la réf. PRINCIPALE de la paire."""
+        return self._garde_la_piece and self._inversion is not None
+
+    def proposer_principale(self, reference: str) -> str:
+        """Bloc fournisseur : la pièce est la JUMELLE de `reference`, écrite en premier
+        dans le bloc. Proposée puis « ⇄ » : elle devient la principale de la paire,
+        la pièce garde ses appareils. Même retour que `proposer` ; IMPOSSIBLE si le
+        champ ne peut pas porter la principale (la paire est alors écrite à part)."""
+        if not self.peut_porter_principale:
+            return PROPOSEE_IMPOSSIBLE
+        issue = self.proposer(reference)
+        if issue == PROPOSEE_REMPLIE and not self._inversee:
+            self.inverser()
+        return issue
+
+    def retenir_origines(self, origines: Dict[str, str]):
+        """Groupes déduits ailleurs (bloc fournisseur : réf. Beko de forme inconnue)
+        pour la pièce ou sa réf. associée : comme choisis ici (affichés, et retenus
+        à l'import avec la paire). Un choix déjà fait ici n'est pas remplacé."""
+        nouveaux = {r: g for r, g in (origines or {}).items()
+                    if g in ORIGINES_ASSOCIEES and self._a_declarer(r)
+                    and r not in self._groupes_choisis}
+        if not nouveaux:
+            return
+        self._groupes_choisis.update(nouveaux)
+        if self._reference in nouveaux:
+            self._afficher()
+        else:
+            self._maj_groupe_associee()
+
+    def issue_proposition(self, reference: str, origines: Optional[Dict[str, str]] = None) -> str:
+        """Ce que `proposer` ferait de cette référence, sans rien poser (aperçu).
+        `origines` : groupes que `retenir_origines` poserait avant."""
         reference = (reference or '').strip()
         if not reference:
             return PROPOSEE_IMPOSSIBLE
         actuelles = self.champ.refs()
         if actuelles:
             return PROPOSEE_DEJA_LA if actuelles[0] == reference else PROPOSEE_AUTRE
-        if not self._reference or not self._origine(self._reference):
+        if not self._reference or not (self._origine(self._reference)
+                                       or (origines or {}).get(self._reference)):
             return PROPOSEE_IMPOSSIBLE
         return PROPOSEE_REMPLIE
 

@@ -47,6 +47,7 @@ class PanneauBlocFournisseur(QFrame):
         super().__init__(parent)
         self._statut = statut
         self._lignes: List[LigneBloc] = []
+        self._origines: Dict[str, str] = {}     # groupes déduits du bloc lu
         self._cases: Dict[str, QCheckBox] = {}
         self._choix_roles: Dict[str, QComboBox] = {}
         self.setObjectName("panneauCollage")
@@ -128,6 +129,7 @@ class PanneauBlocFournisseur(QFrame):
         self._vider_apercu()
         bloc = lire_bloc(self.saisie.toPlainText())
         self._lignes = lignes_du_bloc(bloc)
+        self._origines = dict(bloc.origines_deduites)
         if not self._lignes:
             self._ajouter_texte("Aucune référence lue : collez le bloc du fournisseur, puis « Lire ».")
             self._ajuster_hauteur()
@@ -259,7 +261,8 @@ class PanneauBlocFournisseur(QFrame):
         return {cle: choix.currentData() for cle, choix in self._choix_roles.items()}
 
     def plan(self) -> PlanBloc:
-        return planifier_bloc(self._lignes, self.decochees(), self.roles_choisis())
+        return planifier_bloc(self._lignes, self.decochees(), self.roles_choisis(),
+                              self._origines)
 
     def _maj_recap(self, *_):
         if not self._lignes:
