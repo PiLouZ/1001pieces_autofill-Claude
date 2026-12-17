@@ -95,19 +95,26 @@ class DatabaseHistoriquesMixin:
         )
 
     @contextmanager
-    def _ecritures_historique(self):
-        """Compter à part les lignes écrites dans l'historique : elles ne
-        changent rien à ce qu'affiche le tableau, et le retour sur la fenêtre
-        principale ne doit pas relire le tableau pour elles
-        (RafraichissementTableauService)."""
+    def ecritures_sans_relecture(self):
+        """Compter à part les lignes écrites dans ce bloc : elles ne demandent
+        pas de relire le tableau de la fenêtre principale au retour sur elle
+        (RafraichissementTableauService). Historique des modifications (rien
+        d'affiché) et saisies faites dans le tableau lui-même (il montre déjà
+        la valeur écrite). Blocs imbriqués : compté une seule fois, au bloc
+        extérieur."""
         conn = getattr(self, 'conn', None)
-        avant = getattr(conn, 'total_changes', None)
+        profondeur = getattr(self, '_profondeur_sans_relecture', 0)
+        self._profondeur_sans_relecture = profondeur + 1
+        avant = getattr(conn, 'total_changes', None) if profondeur == 0 else None
         try:
             yield
         finally:
-            apres = getattr(conn, 'total_changes', None)
-            if isinstance(avant, int) and isinstance(apres, int):
-                self.ecritures_historique = getattr(self, 'ecritures_historique', 0) + (apres - avant)
+            self._profondeur_sans_relecture = profondeur
+            if profondeur == 0:
+                apres = getattr(conn, 'total_changes', None)
+                if isinstance(avant, int) and isinstance(apres, int):
+                    self.nb_ecritures_sans_relecture = (
+                        getattr(self, 'nb_ecritures_sans_relecture', 0) + (apres - avant))
 
     def ajouter_historique_modification(self, timestamp: str, action_type: str, title: str,
                                         details: Optional[str], device_ref: Optional[str],
@@ -115,7 +122,7 @@ class DatabaseHistoriquesMixin:
                                         new_value: Optional[str]) -> Optional[int]:
         """Écrire une entrée de l'historique des modifications (commité) ;
         id de la ligne. Lève DatabaseError en cas d'échec (execute_insert)."""
-        with self._ecritures_historique():
+        with self.ecritures_sans_relecture():
             return self.execute_insert(
                 """
                 INSERT INTO modifications_history
@@ -140,13 +147,13 @@ class DatabaseHistoriquesMixin:
                  device_ref, field_name, old_value, new_value)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         """
-        with self._ecritures_historique():
+        with self.ecritures_sans_relecture():
             return self.execute_write_batch([(requete, list(l)) for l in lignes])
 
     def vider_historique(self) -> int:
         """Supprimer tout l'historique des modifications (commité) ; nombre de
         lignes supprimées, ou -1 en cas d'échec."""
-        with self._ecritures_historique():
+        with self.ecritures_sans_relecture():
             return self.execute_write("DELETE FROM modifications_history")
 
     # ── Nettoyage : références marquées distinctes ───────────────────────────

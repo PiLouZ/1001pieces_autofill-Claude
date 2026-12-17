@@ -8,6 +8,7 @@ from ..utils.qt_imports import QTimer
 from ..core.logger import app_logger
 from ..core.config import Config
 from .base_service import BaseService
+from .rafraichissement_tableau_service import sans_relecture
 from ..utils.error_handler import handle_save_service_errors
 from ..ui.style_manager import StyleManager
 
@@ -91,8 +92,10 @@ class EventDrivenSaveService(BaseService):
         # Convertir vers le format attendu par save_cells_batch
         updates_by_db_id = self.database_operations_service._convert_modified_cells_to_updates(modified_cells)
 
-        # Sauvegarder immédiatement
-        success = self.database_operations_service.save_cells_batch(updates_by_db_id)
+        # Sauvegarder immédiatement (le tableau montre déjà la valeur : pas de
+        # relecture au retour sur la fenêtre principale)
+        with sans_relecture(getattr(self.parent_window, 'db_manager', None)):
+            success = self.database_operations_service.save_cells_batch(updates_by_db_id)
 
         if success:
             # Mettre à jour l'indicateur de sauvegarde
@@ -127,7 +130,8 @@ class EventDrivenSaveService(BaseService):
         self._update_save_indicator_pending()
 
         updates_by_db_id = self.database_operations_service._convert_modified_cells_to_updates(modified_cells)
-        success = self.database_operations_service.save_cells_batch(updates_by_db_id)
+        with sans_relecture(getattr(self.parent_window, 'db_manager', None)):
+            success = self.database_operations_service.save_cells_batch(updates_by_db_id)
 
         if success:
             self._update_save_indicator_success()
