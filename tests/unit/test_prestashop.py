@@ -75,6 +75,34 @@ def test_anti_doublon_code_produit_d_une_longue_famille():
     assert len(t.appels) == 1 + MAX_REFS_DOUBLON
 
 
+def test_anti_doublon_reference_a_zeros_de_tete():
+    """NON-RÉGRESSION (2026-12-17) : 00066323, pièce BSH absente d'Agora, donc sans
+    code calculé ; sa fiche GAU066323 (règle BSH : « 00 » retiré) ne contient pas
+    « 00066323 » et n'était pas trouvée. Recherche sans les zéros de tête, une
+    requête comme avant ; SCS866323 (autre pièce) reste écartée."""
+    t = _Transport({'products': (200, {'products': [
+        {'id': 11370, 'reference': 'GAU066323', 'active': '1', 'name': 'Bouchon'},
+        {'id': 2, 'reference': 'SCS866323', 'active': '1', 'name': 'Autre pièce'},
+        {'id': 3, 'reference': 'XX00066323', 'active': '0', 'name': 'Référence complète'}]})})
+    site = SitePrestaShop(ClientPrestaShop('https://dev.1001pieces.com', 'x', t))
+    trouves = site.produits_existants(['00066323'], codes=[''])
+    assert sorted(p.id for p in trouves) == [3, 11370]
+    assert len(t.appels) == 1
+    assert '%5B66323%5D' in t.appels[0][1] or '[66323]' in t.appels[0][1]
+
+
+def test_recherche_reference_sans_zeros():
+    from src.utils.prestashop.site import _recherche_reference
+    cherche, correspond = _recherche_reference('748045')
+    assert cherche == '748045' and correspond('GAU748045') and not correspond('GAU7480451')
+    cherche, correspond = _recherche_reference('00066323')
+    assert cherche == '66323'
+    assert correspond('GAU066323') and correspond('GAU66323') and correspond('00066323')
+    assert not correspond('SCS866323') and not correspond('GAU0663231') and not correspond('A1066323')
+    # Reste trop court : recherche sur la clé entière, comme avant
+    assert _recherche_reference('0001234')[0] == '0001234'
+
+
 def test_anti_doublon_code_cherche_une_seule_fois():
     """Une référence qui est aussi un code n'est pas demandée deux fois."""
     t = _Transport({'products': (200, {'products': []})})

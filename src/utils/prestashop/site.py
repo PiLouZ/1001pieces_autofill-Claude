@@ -11,7 +11,7 @@ import collections
 import re
 import unicodedata
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Tuple
 from xml.sax.saxutils import escape
 
 from src.utils.agora.fiche import TVA
@@ -107,6 +107,22 @@ class Referentiels:
         return next((i for v, i in self.types_appareil.items() if cle(v).startswith(c)), None)
 
 
+def _recherche_reference(ref: str) -> Tuple[str, Callable[[str], bool]]:
+    """(texte à chercher dans les références du site, test d'une référence trouvée)
+    pour une clé de référence ou de code. Une fiche dont la référence finit par la
+    clé est retenue. Pour une clé à zéros de tête, la recherche se fait sans eux et
+    retient aussi une fiche faite de lettres, de zéros puis du reste de la clé : une
+    règle de code peut avoir retiré des zéros (BSH « 00 » : 00066323 → GAU066323,
+    fiche n° 11370 jamais trouvée sans constructeur Agora, 2026-12-17), mais pas
+    SCS866323, autre pièce."""
+    fin = re.compile(rf'{re.escape(ref)}$')
+    coeur = ref.lstrip('0')
+    if coeur == ref or len(coeur) < 5:
+        return ref, lambda r: bool(fin.search(r))
+    sans_zeros = re.compile(rf'[A-Z]*0*{re.escape(coeur)}')
+    return coeur, lambda r: bool(fin.search(r) or sans_zeros.fullmatch(r))
+
+
 class SitePrestaShop:
     def __init__(self, client: Optional[ClientPrestaShop] = None):
         self.client = client or ClientPrestaShop()
@@ -158,9 +174,10 @@ class SitePrestaShop:
                     if len(r) >= 5 and r not in vues][:MAX_REFS_DOUBLON]
             vues.update(cles)
             for ref in cles:
+                cherche, correspond = _recherche_reference(ref)
                 for p in self.client.lister('products', '[id,reference,active,name,price,id_manufacturer]',
-                                            {'reference': f'%[{ref}]%'}, limite='20'):
-                    if re.search(rf'{re.escape(ref)}$', cle(p.get('reference')).upper()):
+                                            {'reference': f'%[{cherche}]%'}, limite='20'):
+                    if correspond(cle(p.get('reference')).upper()):
                         trouves[int(p['id'])] = ProduitSite(int(p['id']), p.get('reference', ''),
                                                            str(p.get('active')) == '1', _texte(p.get('name')),
                                                            _nombre(p.get('price')),
