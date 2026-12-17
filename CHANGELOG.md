@@ -4,6 +4,57 @@ Toutes les modifications notables de ce projet seront documentées dans ce fichi
 
 ---
 
+## [3.118.0] - 2026-12-17 (PR #231 à #239)
+
+Coller le bloc de références d'un fournisseur à l'import, envois EveryParts suivis et
+vérifiés, fenêtre principale toujours à jour, pièce gardée au retrait de son dernier appareil.
+
+### Import : lecteur du bloc fournisseur collé (PR #231)
+- `lire_bloc(texte)` : courante et sa réf. associée, anciennes, équivalentes, « Remplacée
+  par », chacune avec sa jumelle ; trois écritures (en-tête puis paires, même ligne, une
+  seule ligne sans en-tête). Paires selon `paires_de_la_ligne`.
+
+### Import : fenêtre prête à recevoir un bloc collé (PR #232)
+- `lignee_proposee` (sortie de `_preremplir_lignee_source`) ; `ChampReferenceAssociee.proposer`
+  ne remplace jamais une saisie, une réponse mémorisée ni une proposition ; cartes PDF
+  multi-fichiers : réf. associée proposée par la source.
+
+### Import : bouton « Coller les références du fournisseur » (PR #233)
+- Panneau avec aperçu à cocher, « Appliquer » pré-remplit réf. associées, lignée,
+  équivalentes et paires hors lot ; aussi dans la section Succession de l'import d'un
+  seul fichier. Aperçu qui ne chevauche plus le récap sur un écran bas.
+
+### EveryParts : envoi suivi, « à confirmer » vérifiés par l'API (PR #234)
+- Barre de progression dans la barre d'état, un seul envoi à la fois, quitter à la fin de
+  l'envoi.
+- Après une réponse coupée (524), `GET compats/products/{id}` (1 appel par fiche) :
+  présentes → confirmées, absentes → remises en file ; délai de 10 minutes, bouton
+  « Vérifier » dans l'onglet Envoyées.
+
+### Gestionnaire de pièces : fenêtre principale rechargée à la fermeture (PR #235)
+- `total_changes` relevé à l'ouverture et comparé à la fermeture ; `donnees_modifiees`
+  vide les caches et recharge le tableau (recherche, filtres, page gardés).
+
+### Bloc fournisseur : l'ordre du texte donne la principale (PR #236)
+- 1re référence de chaque ligne = principale de la paire ; réf. inconnue d'au moins
+  9 chiffres juste après une Indesit = jumelle Beko (S262900090).
+
+### Fiche PrestaShop : fiche en ligne trouvée malgré les zéros de tête (PR #237)
+- `produits_existants` cherche aussi une clé sans ses zéros de tête (00066323 → GAU066323),
+  même nombre de requêtes.
+
+### Fenêtre principale : tableau relu après un retrait et au retour (PR #238)
+- `RafraichissementTableauService.recharger(raison)` après ajout, retraits et fermeture du
+  gestionnaire, sélection rétablie ; relecture au retour si la base a changé.
+- Cmd+clic : `lignes_selectionnees()` remplace le rectangle englobant de `selectedRanges()`.
+
+### Pièce retirée de son dernier appareil : gardée au catalogue (PR #239)
+- `_safe_delete_piece` ne supprime plus la ligne `pieces` (fini les cascades FK sur
+  successions, équivalences, `produits_site`, `decisions_references`, et `ref_new` mis à
+  NULL) ; rollback en cas d'erreur.
+
+---
+
 ## [3.117.0] - 2026-12-16 (PR #222 à #229)
 
 Fenêtre EveryParts qui montre le contenu de la file, historique harmonisé, filtres de la
