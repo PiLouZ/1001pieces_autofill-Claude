@@ -386,7 +386,9 @@ def test_fenetre_attente_visible_pendant_un_lot(qapp, base_ep, monkeypatch):
     """Pendant l'appel (lent), la barre avance et le temps écoulé s'affiche."""
     from src.ui import everyparts_dialog
     monkeypatch.setattr(everyparts_dialog, 'lire_config', lambda: ('https://ep.test', 'J', 500))
-    monkeypatch.setattr(everyparts_dialog, 'attente_estimee', lambda n: 0.5)
+    from src.ui import everyparts_suivi
+    monkeypatch.setattr(everyparts_suivi, 'attente_estimee', lambda n: 0.5)
+    suivi = everyparts_suivi.suivi()
     vus = []
 
     class _Lent(_FauxClient):
@@ -405,15 +407,118 @@ def test_fenetre_attente_visible_pendant_un_lot(qapp, base_ep, monkeypatch):
     fin = time.time() + 10
     while d._occupe and time.time() < fin:
         qapp.processEvents()
-        if d._lot is not None:
+        if suivi.lot_en_cours:
             vus.append((d.barre.value(), d.etat.text()))
         time.sleep(0.02)
     assert not d._occupe
     assert any("Envoi de 20 compatibilités :" in t and "patience" in t for _, t in vus)
     assert max(v for v, _ in vus) >= 10                   # la barre a bougé pendant l'appel
-    assert d._lot is None and not d._minuterie.isActive()
+    assert not suivi.lot_en_cours and not suivi.minuterie.isActive()
     assert "20 compatibilités envoyées" in d.etat.text()
     d.close()
+
+
+def _FenetreHistorique():
+    from PyQt5.QtWidgets import QWidget
+    fenetre = QWidget()
+    fenetre.user_interaction_service = _Historique()
+    return fenetre
+
+
+class _Lent2(_FauxClient):
+    def envoyer_compats(self, paires):
+        time.sleep(0.6)
+        return super().envoyer_compats(paires)
+
+
+def test_envoi_poursuivi_fenetre_fermee_puis_rouverte(qapp, base_ep, monkeypatch):
+    """Fenêtre fermée pendant l'envoi : il continue ; la fenêtre rouverte reprend la barre,
+    grise « Envoyer » (pas de second envoi en parallèle) et reçoit seule la fin."""
+    from src.ui import everyparts_dialog as ed
+    from src.ui.everyparts_suivi import suivi
+    monkeypatch.setattr(ed, 'lire_config', lambda: ('https://ep.test', 'J', 500))
+    client = _Lent2()
+    monkeypatch.setattr(ed, 'client_compte', lambda base: client)
+    base_ep.ajouter(1, 'HIER', [101, 102], maintenant=datetime.now() - timedelta(days=1))
+    fenetre = _FenetreHistorique()
+    d1 = ed.EveryPartsDialog(fenetre, base=base_ep)
+    d1.show()
+    d1.envoyer(forcer=False)
+    assert suivi().en_cours and suivi().nature == 'envoi'
+    d1.close()
+    d2 = ed.EveryPartsDialog(fenetre, base=base_ep)
+    d2.show()
+    assert d2._occupe and not d2.bouton_envoyer.isEnabled() and d2.barre.isVisibleTo(d2)
+    _attendre(qapp, d2)
+    assert client.envois == [[(1, 101), (1, 102)]]           # envoyé une seule fois
+    assert "2 compatibilités envoyées" in d2.etat.text() and not d2.barre.isVisibleTo(d2)
+    assert len([e for e in fenetre.user_interaction_service.entrees if e.startswith("EveryParts :")]) == 1
+    assert not d2.bouton_envoyer.isEnabled()                  # plus rien à envoyer
+    d2.close()
+
+
+def test_barre_etat_pendant_un_envoi(qapp, base_ep, monkeypatch):
+    """La barre d'état montre l'envoi en cours, fenêtre ouverte ou non, puis disparaît."""
+    from src.ui import everyparts_dialog as ed
+    from src.ui.quotas_barre_etat import QuotasBarreEtat
+    monkeypatch.setattr(ed, 'lire_config', lambda: ('https://ep.test', 'J', 500))
+    client = _Lent2()
+    monkeypatch.setattr(ed, 'client_compte', lambda base: client)
+    base_ep.ajouter(1, 'HIER', [101, 102], maintenant=datetime.now() - timedelta(days=1))
+    ouvertures, relus = [], []
+    barre = QuotasBarreEtat(lambda: None, lambda: ouvertures.append(1),
+                            lire_agora=lambda: None, lire_everyparts=lambda: relus.append(1) or (400, 500))
+    barre.show()
+    tache = barre.tache_everyparts
+    assert not tache.isVisibleTo(barre)
+    d = ed.EveryPartsDialog(None, base=base_ep)
+    d.show()
+    d.envoyer(forcer=False)
+    d.close()
+    vus = []
+    fin = time.time() + 10
+    while d._occupe and time.time() < fin:
+        qapp.processEvents()
+        if tache.isVisibleTo(barre):
+            vus.append(tache.texte.text())
+        time.sleep(0.02)
+    qapp.processEvents()
+    assert any(t.startswith("Envoi EveryParts") for t in vus)
+    assert not tache.isVisibleTo(barre) and len(relus) >= 2   # quota relu à la fin
+    from PyQt5.QtCore import QPoint, Qt
+    from PyQt5.QtTest import QTest
+    QTest.mouseClick(tache, Qt.LeftButton, pos=QPoint(2, 2))
+    assert ouvertures == [1]
+    barre.close()
+
+
+def test_quitter_pendant_un_envoi(qapp, monkeypatch):
+    """Tâche en cours : la fermeture est retenue, « Quitter à la fin » attend la fin."""
+    from PyQt5.QtWidgets import QWidget
+    from src.ui import everyparts_dialog as ed
+    from src.ui import everyparts_suivi as es
+    parent = QWidget()
+    quittes = []
+    assert not es.retenir_fermeture(parent, lambda: quittes.append(1))   # rien ne tourne
+    tache = ed._Tache(lambda avancer: time.sleep(0.4))
+    es.suivi().demarrer(tache, es.ENVOI, "Envoi à EveryParts…", None)
+    tache.start()
+    try:
+        assert es.retenir_fermeture(parent, lambda: quittes.append(1))
+        boite = parent._boite_tache_everyparts
+        assert es.retenir_fermeture(parent, lambda: quittes.append(1))   # même boîte, pas deux
+        a_la_fin = next(b for b in boite.buttons() if b.text() == es.QUITTER_A_LA_FIN)
+        a_la_fin.click()
+        assert quittes == []
+        fin = time.time() + 5
+        while es.tache_en_cours() and time.time() < fin:
+            qapp.processEvents()
+            time.sleep(0.02)
+        for _ in range(5):
+            qapp.processEvents()
+        assert quittes == [1]
+    finally:
+        tache.wait(2000)
 
 
 def test_copier_les_references_pour_le_panel(qapp, base_ep, monkeypatch):

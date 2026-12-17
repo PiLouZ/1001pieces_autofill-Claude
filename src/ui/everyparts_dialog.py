@@ -45,6 +45,7 @@ from src.utils.everyparts.envoi import (RESERVE, a_envoyer, appels_estimes, atte
                                         debut_du_jour, envoyer_file)
 from src.utils.everyparts.referentiel import (QuotaInsuffisant, appels_chargement_complet,
                                               charger_complet, maj_recente, mettre_a_jour)
+from .everyparts_suivi import ENVOI, EXPORT, REFERENTIEL, duree as _duree, suivi
 from .style_manager import StyleManager
 from src.utils.pluriel import accorder, forme
 
@@ -113,13 +114,6 @@ def _date_courte(texte: str) -> str:
 
 def _nombre(n: int) -> str:
     return f"{n:,}".replace(',', ' ')
-
-
-def _duree(secondes: float) -> str:
-    s = int(secondes)
-    if s >= 3600:
-        return f"{s // 3600} h {(s % 3600) // 60:02d}"
-    return f"{s} s" if s < 60 else f"{s // 60} min {s % 60:02d} s"
 
 
 def duree_envoi(nb_compats: int) -> float:
@@ -376,18 +370,14 @@ class EveryPartsDialog(QDialog):
         self.onglets: Dict[str, List[dict]] = {o: [] for o in ONGLETS}
         self.onglet: Optional[str] = None
         self._listes = []                        # listes complètes ouvertes (gardées en vie)
-        self._occupe = False
         self._confirmer_complet = False
-        self._lot = None                         # (départ de la barre, taille, début, texte)
-        self._minuterie = QTimer(self)
-        self._minuterie.setInterval(500)
-        self._minuterie.timeout.connect(self._tic_lot)
         self.jeton, self.quota = False, quota_configure()
         self.setWindowTitle("Compatibilités EveryParts")
         self.resize(1180, 760)
         self._construire()
         self.charger()
         self._rattacher_chargement()
+        self._rattacher_tache()
 
     # --- Construction -----------------------------------------------------------------
     def _construire(self):
@@ -961,7 +951,7 @@ class EveryPartsDialog(QDialog):
         base, quota = self.base, self.quota
         self._signaler("Mise à jour du référentiel…")
         self._lancer(lambda avancer: mettre_a_jour(base, client_compte(base), quota, avancer),
-                     lambda res, erreur: self._referentiel_fini(res, erreur, complet=False))
+                     self._suite(REFERENTIEL), nature=REFERENTIEL)
 
     def chargement_complet(self):
         """Premier appel (menu « Plus… ») : le coût affiché et « Confirmer » ; second : c'est parti."""
@@ -988,8 +978,7 @@ class EveryPartsDialog(QDialog):
         _CHARGEMENT['dernier'] = (0, 0, "Chargement complet du référentiel…")
         tache.progression.connect(lambda i, n, t: _CHARGEMENT.__setitem__('dernier', (i, n, t)))
         tache.finished.connect(lambda: _CHARGEMENT.update(tache=None, arret=None))
-        self._occupe = False                    # le reste de la fenêtre reste utilisable en lecture
-        self._activer()
+        self._activer()                         # le reste de la fenêtre reste utilisable en lecture
 
     def interrompre(self):
         if _CHARGEMENT['arret'] is not None:
@@ -1037,7 +1026,7 @@ class EveryPartsDialog(QDialog):
         self._signaler(f"Chargement de {os.path.basename(chemin)}…")
         self._lancer(lambda avancer: self.base.charger_export(
                          chemin, lambda n: avancer(n, 0, f"{_nombre(n)} modèles lus")),
-                     self._export_charge)
+                     self._suite(EXPORT), nature=EXPORT)
 
     def _export_charge(self, nb, erreur: str):
         self.charger()
@@ -1143,7 +1132,7 @@ class EveryPartsDialog(QDialog):
                     app_logger.warning(f"[EveryParts] mise à jour du référentiel avant l'envoi : {e}")
             return envoyer_file(base, client, quota, forcer=ids, progression=avancer,
                                 debut_lot=getattr(avancer, 'lot', None))
-        self._lancer(envoi, self._envoye)
+        self._lancer(envoi, self._suite(ENVOI), nature=ENVOI)
 
     def _envoye(self, res, erreur: str):
         if erreur:
@@ -1164,37 +1153,42 @@ class EveryPartsDialog(QDialog):
                        else StyleManager.TEXTE_SUCCES)
 
     # --- Tâche de fond ------------------------------------------------------------------------
-    def _debut_lot(self, taille: int):
-        """Un lot part : EveryParts l'enregistre pendant l'appel (jusqu'à 2 minutes). La barre
-        avance d'après la durée prévue, sans dépasser 95 % avant la réponse."""
-        if not _vivant(self) or taille <= 0:
-            return
-        depart = self.barre.value() if self.barre.maximum() > 0 else 0
-        self._lot = (depart, taille, time.monotonic(), f"Envoi de {accorder(taille, 'compatibilité')}")
-        self._tic_lot()
-        self._minuterie.start()
+    @property
+    def _occupe(self) -> bool:
+        """Une tâche qui écrit tourne (lancée ici ou depuis une fenêtre fermée depuis)."""
+        return suivi().en_cours
 
-    def _tic_lot(self):
-        if not _vivant(self) or self._lot is None:
-            self._minuterie.stop()
-            return
-        depart, taille, debut, texte = self._lot
-        ecoule = time.monotonic() - debut
-        prevu = attente_estimee(taille)
-        if self.barre.maximum() > 0:
-            fait = min(0.95, ecoule / prevu) if prevu else 0.95
-            self.barre.setValue(min(self.barre.maximum(), depart + int(taille * fait)))
-        self.etat.setText(f"{texte} : {_duree(ecoule)} sur environ {_duree(prevu)}. "
-                          "EveryParts les enregistre une à une pendant l'appel, patience…")
+    def _suite(self, nature: str) -> Optional[Callable]:
+        """Ce que fait cette fenêtre à la fin d'une tâche de cette nature."""
+        return {ENVOI: self._envoye,
+                REFERENTIEL: lambda res, erreur: self._referentiel_fini(res, erreur, complet=False),
+                EXPORT: self._export_charge}.get(nature)
 
-    def _arreter_lot(self):
-        self._lot = None
-        self._minuterie.stop()
+    def _fin_tache(self, suite: Optional[Callable]) -> Callable:
+        def _fin(resultat, erreur):
+            if not _vivant(self):
+                return
+            self.barre.setVisible(False)
+            if suite is not None:
+                suite(resultat, erreur)
+            else:
+                self.charger()
+        return _fin
+
+    def _rattacher_tache(self):
+        """Fenêtre rouverte pendant un envoi (ou une mise à jour) : la barre reprend ici, les
+        boutons restent grisés et la fin (historique, CSV) passe par cette fenêtre."""
+        s = suivi()
+        s.progression.connect(self._progresser)
+        if not s.en_cours:
+            return
+        s.rattacher(self._fin_tache(self._suite(s.nature)))
+        self._progresser(*s.dernier)
+        self._activer()
 
     def _progresser(self, i, n, texte):
         if not _vivant(self):
             return
-        self._arreter_lot()
         self.barre.setVisible(True)
         if n:
             self.barre.setRange(0, n)
@@ -1203,27 +1197,27 @@ class EveryPartsDialog(QDialog):
             self.barre.setRange(0, 0)
         self.etat.setText(texte)
 
-    def _suivre(self, tache: QThread, suite: Callable, garder: bool = True):
+    def _suivre(self, tache: QThread, suite: Callable):
+        """Chargement complet : suivi par `_CHARGEMENT`, la fenêtre reste utilisable."""
         def _fin(resultat, erreur):
             if not _vivant(self):
                 return
-            if garder:
-                self._occupe = False
-            self._arreter_lot()
             self.barre.setVisible(False)
             suite(resultat, erreur)
         tache.progression.connect(self._progresser)
-        tache.lot.connect(self._debut_lot)
         tache.termine.connect(_fin)
 
-    def _lancer(self, fonction: Callable, suite: Callable, garder: bool = True) -> QThread:
-        """`garder` : la fenêtre reste occupée jusqu'à la fin (sauf chargement complet)."""
-        if garder:
-            self._occupe = True
-        self._activer()
-        self._progresser(0, 0, self.etat.text())
+    def _lancer(self, fonction: Callable, suite: Optional[Callable], garder: bool = True,
+                nature: str = '') -> QThread:
+        """`garder` : tâche qui écrit, une seule à la fois, suivie hors de la fenêtre
+        (`everyparts_suivi`) ; sinon (chargement complet) suivie par cette fenêtre."""
         tache = _Tache(fonction)
-        self._suivre(tache, suite, garder)
+        if garder:
+            suivi().demarrer(tache, nature, self.etat.text(), self._fin_tache(suite))
+        else:
+            self._progresser(0, 0, self.etat.text())
+            self._suivre(tache, suite)
+        self._activer()
         tache.finished.connect(lambda: _TACHES.discard(tache))
         _TACHES.add(tache)
         tache.start()

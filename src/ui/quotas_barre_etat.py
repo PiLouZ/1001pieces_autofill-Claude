@@ -9,6 +9,10 @@
 Les deux compteurs sont tenus en local (agora.db, everyparts.db) : les lire ne coûte
 aucun appel. Logo seul dans la barre, nom de la plateforme et détail dans l'infobulle.
 Une plateforme sans clé configurée n'est pas affichée. Un clic ouvre sa fenêtre.
+
+Pendant un envoi EveryParts (ou une mise à jour du référentiel), une petite barre de
+progression s'affiche juste après le logo EveryParts, que la fenêtre EveryParts soit
+ouverte ou non (`BarreTacheEveryParts`, alimentée par `everyparts_suivi`).
 """
 
 from typing import Callable, Dict, Optional, Tuple
@@ -16,7 +20,7 @@ from typing import Callable, Dict, Optional, Tuple
 from src.core.logger import app_logger
 from src.utils.pluriel import accorder, forme
 
-from ..utils.qt_imports import QHBoxLayout, QLabel, Qt, QTimer, QWidget
+from ..utils.qt_imports import QHBoxLayout, QLabel, QProgressBar, Qt, QTimer, QWidget
 from .style_manager import StyleManager, logo_path
 
 SEUIL_AGORA = 2                  # appels restants (par service) à partir desquels on prévient
@@ -88,6 +92,60 @@ def _html(logo: str, morceaux) -> str:
     return image + chiffres
 
 
+class BarreTacheEveryParts(QWidget):
+    """« Envoi EveryParts 12 000 / 39 448 » et sa barre, visibles le temps de la tâche ;
+    le détail (lot en cours, attente) dans l'infobulle ; un clic ouvre la fenêtre."""
+
+    def __init__(self, ouvrir: Callable[[], None], parent=None, suivi=None):
+        super().__init__(parent)
+        from .everyparts_suivi import suivi as suivi_unique
+        self._ouvrir = ouvrir
+        self._suivi = suivi or suivi_unique()
+        disposition = QHBoxLayout(self)
+        disposition.setContentsMargins(0, 0, 0, 0)
+        disposition.setSpacing(4)
+        self.texte = QLabel(self)
+        self.texte.setStyleSheet(StyleManager.QUOTA_BARRE_ETAT)
+        self.barre = QProgressBar(self)
+        self.barre.setTextVisible(False)
+        self.barre.setFixedSize(120, 8)
+        self.barre.setStyleSheet(StyleManager.BARRE_PROGRESSION_DISCRETE)
+        disposition.addWidget(self.texte)
+        disposition.addWidget(self.barre)
+        self.setCursor(Qt.PointingHandCursor)
+        self._suivi.progression.connect(self._afficher)
+        self._suivi.fin.connect(self._masquer)
+        if self._suivi.en_cours:
+            self._afficher(*self._suivi.dernier)
+        else:
+            self._masquer()
+
+    def _afficher(self, valeur: int, maximum: int, detail: str):
+        if not self._suivi.en_cours:
+            return
+        libelle = self._suivi.libelle()
+        if maximum:
+            self.barre.setRange(0, maximum)
+            self.barre.setValue(min(valeur, maximum))
+            self.texte.setText(f"{libelle} {nombre(valeur)} / {nombre(maximum)}")
+        else:
+            self.barre.setRange(0, 0)                # indéterminée (préparation)
+            self.texte.setText(libelle)
+        self.setToolTip(f"<b>{libelle}</b>"
+                        + (f"<br>{detail}" if detail else '')
+                        + "<br><i>Se poursuit fenêtre fermée. Clic : compatibilités EveryParts.</i>")
+        self.setVisible(True)
+
+    def _masquer(self):
+        self.setVisible(False)
+
+    def mousePressEvent(self, evenement):
+        if evenement.button() == Qt.LeftButton:
+            self._ouvrir()
+        else:
+            super().mousePressEvent(evenement)
+
+
 class QuotasBarreEtat(QWidget):
     """Les deux quotas côte à côte ; `rafraichir()` relit les compteurs locaux."""
 
@@ -102,6 +160,9 @@ class QuotasBarreEtat(QWidget):
         self.everyparts = _QuotaCliquable(ouvrir_everyparts, self)
         disposition.addWidget(self.agora)
         disposition.addWidget(self.everyparts)
+        self.tache_everyparts = BarreTacheEveryParts(ouvrir_everyparts, self)
+        disposition.addWidget(self.tache_everyparts)
+        self.tache_everyparts._suivi.fin.connect(self.rafraichir)     # appels consommés
         self._minuteur = QTimer(self)
         self._minuteur.timeout.connect(self.rafraichir)
         self._minuteur.start(RAFRAICHIR_MS)
