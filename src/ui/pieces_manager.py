@@ -230,10 +230,17 @@ class PiecesTableWidget(QTableWidget):
 
 class PiecesManagerWindow(QDialog):
     """Fenêtre de gestion des pièces"""
-    
+
+    # Émis à la fermeture quand la base a été modifiée pendant que la fenêtre
+    # était ouverte : la fenêtre principale se recharge alors
+    donnees_modifiees = pyqtSignal()
+
     def __init__(self, parent, db_manager):
         super().__init__(parent)
         self.db_manager = db_manager
+        # Compteur d'écritures SQLite relevé à l'ouverture (None = fenêtre fermée)
+        self._ecritures_a_l_ouverture = None
+        self.finished.connect(self._signaler_modifications)
         self.setWindowTitle("Gestionnaire des pièces - 1001pieces.com")
         self.setModal(False)
         # Taille adaptée à l'écran disponible
@@ -263,8 +270,27 @@ class PiecesManagerWindow(QDialog):
         recharger les données à chaque ré-affichage, sinon elles restent figées
         au premier chargement (listes et statuts périmés)."""
         super().showEvent(event)
+        # Relevé à la première apparition seulement : un retour du Dock
+        # (fenêtre réduite) ne doit pas effacer les modifications déjà faites
+        if self._ecritures_a_l_ouverture is None:
+            self._ecritures_a_l_ouverture = self._compteur_ecritures()
         if self._data_loaded:
             self._load_pieces_data()
+
+    def _compteur_ecritures(self):
+        """Lignes écrites par la connexion partagée depuis son ouverture
+        (sqlite3 total_changes), None si la connexion est inaccessible."""
+        conn = getattr(self.db_manager, 'conn', None)
+        return getattr(conn, 'total_changes', None)
+
+    def _signaler_modifications(self, *_):
+        """Fermeture (✕, Échap) : prévenir la fenêtre principale si la base a
+        bougé. Compteur illisible = modification supposée (mieux vaut un
+        rechargement de trop qu'un affichage périmé)."""
+        avant, apres = self._ecritures_a_l_ouverture, self._compteur_ecritures()
+        self._ecritures_a_l_ouverture = None
+        if avant is None or apres is None or apres != avant:
+            self.donnees_modifiees.emit()
 
     def _init_ui(self):
         """Initialiser l'interface utilisateur"""
