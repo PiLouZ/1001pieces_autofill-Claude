@@ -386,6 +386,8 @@ class _SourceFactice:
         return {'reference': "201050694"}
 
     def rendre(self, contexte, nom):
+        if nom == "Profil 2":                # liste d'appareils : une ligne par <br>
+            return {'html': "<p>111 - A<br>222 - B</p>", 'resume': f"résumé {nom}"}
         return {'html': f"<div><b>{nom}</b></div>", 'resume': f"résumé {nom}"}
 
     def copier(self, contexte, nom):
@@ -413,6 +415,7 @@ def test_apercu_liste_rendu_et_copie(app, monkeypatch):
     assert "201050694" in d.titre_label.text()
     d.filtre.setText("profil 2")
     assert d.nom_courant() == "Profil 2"
+    assert d.code.toPlainText() == "<p>111 - A<br>\n  222 - B</p>"
     d.filtre.setText("")
     d.liste.setCurrentRow(2)
     assert d.resume_label.text() == "résumé Profil 10"

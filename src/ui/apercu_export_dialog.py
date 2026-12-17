@@ -326,7 +326,7 @@ class ApercuExportDialog(QDialog):
             self.resume_label.setText(raison)
             return
         self.rendu.setHtml(f"<html><body style='font-size:13px; padding:8px;'>{rendu['html']}</body></html>")
-        self.code.setPlainText(formater_html(rendu['html']))
+        self.code.setPlainText(formater_html(rendu['html'], couper_apres_br=True))   # une ligne par appareil
         self.resume_label.setText(rendu['resume'])
 
     # ─── Actions ─────────────────────────────────────────────────────────
