@@ -1445,7 +1445,25 @@ class DatabaseManager(DatabaseFts5Mixin, DatabaseSupersessionMixin, DatabaseSetu
     @_with_query_lock
     @handle_database_operation_errors(return_value=False, log_prefix="Erreur suppression pièce")
     def _safe_delete_piece(self, ref_piece: str, appareil_id: int) -> bool:
-        """Helper sécurisé pour supprimer une pièce spécifique d'un appareil"""
+        """Helper sécurisé pour retirer une pièce d'un appareil.
+
+        Seule l'association disparaît : retirée de son dernier appareil, la pièce
+        reste au catalogue comme une pièce seule (cf. creer_piece_seule), avec son
+        libellé, ses successions, équivalences, réf. associée et lien de fiche.
+        Avant, la ligne `pieces` était supprimée et les clés étrangères emportaient
+        en cascade ses relations (et mettaient à NULL le `ref_new` des anciennes
+        références qu'elle remplaçait). Supprimer une pièce du catalogue reste
+        possible, explicitement, depuis le gestionnaire (delete_piece_catalog).
+        """
+        try:
+            return self._retirer_association(ref_piece, appareil_id)
+        except Exception:
+            # Ne pas laisser un DELETE en attente, que le prochain commit enregistrerait
+            self.conn.rollback()
+            raise
+
+    def _retirer_association(self, ref_piece: str, appareil_id: int) -> bool:
+        """Corps de _safe_delete_piece (transaction annulée par l'appelant en cas d'erreur)."""
         # Étape 1: Trouver la pièce et l'association
         query = """
             SELECT p.id, pa.id
@@ -1461,16 +1479,8 @@ class DatabaseManager(DatabaseFts5Mixin, DatabaseSupersessionMixin, DatabaseSetu
 
         piece_id, assoc_id = result
 
-        # Étape 2: Supprimer l'association
+        # Étape 2: Supprimer l'association (la pièce reste au catalogue)
         self.cursor.execute("DELETE FROM piece_associations WHERE id = ?", (assoc_id,))
-
-        # Étape 3: Vérifier si la pièce a d'autres associations
-        self.cursor.execute("SELECT COUNT(*) FROM piece_associations WHERE piece_id = ?", (piece_id,))
-        remaining_assocs = self.cursor.fetchone()[0]
-
-        # Si plus d'associations, supprimer la pièce aussi
-        if remaining_assocs == 0:
-            self.cursor.execute("DELETE FROM pieces WHERE id = ?", (piece_id,))
 
         self.conn.commit()
 
