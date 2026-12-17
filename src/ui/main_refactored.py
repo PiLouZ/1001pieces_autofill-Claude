@@ -74,6 +74,7 @@ from .data_management_service import DataManagementService
 from .user_interaction_service import UserInteractionService
 from .log_viewer import LogViewer
 from .piece_management_service import PieceManagementService
+from ..services.rafraichissement_tableau_service import RafraichissementTableauService
 from .seo_service import SEOService
 from .titre_produit_service import TitreProduitService
 from .fiche_produit_service import FicheProduitService
@@ -248,6 +249,8 @@ class MainWindow(QMainWindow):
         self.grouped_history_service = GroupedHistoryService(self.user_interaction_service)
         self.history_service = HistoryService(self)
         self.piece_management_service = PieceManagementService(self)
+        # Tableau relu après une écriture, et au retour sur la fenêtre si la base a bougé
+        self.rafraichissement_tableau = RafraichissementTableauService(self)
         self.seo_service = SEOService(self)
         self.titre_produit_service = TitreProduitService(self)
         self.fiche_produit_service = FicheProduitService(self)

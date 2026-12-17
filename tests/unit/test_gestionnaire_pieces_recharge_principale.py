@@ -105,6 +105,8 @@ def test_compteur_illisible_recharge_par_prudence(qapp, fenetre):
 def _fausse_fenetre_principale(db):
     """Un vrai QWidget : le gestionnaire (QDialog) exige un parent widget."""
     from src.utils.qt_imports import QWidget
+    from PyQt5.QtWidgets import QTableView
+    from src.services.rafraichissement_tableau_service import RafraichissementTableauService
     db.cache_invalidation = MagicMock()
     db.invalidate_search_cache = MagicMock(wraps=db.invalidate_search_cache)
     mw = QWidget()
@@ -112,6 +114,8 @@ def _fausse_fenetre_principale(db):
     mw.pieces_manager = None
     mw.incomplete_button_service = MagicMock()
     mw._force_refresh_display = MagicMock()
+    mw.table = QTableView(mw)            # sans modèle : aucune sélection à rétablir
+    mw.rafraichissement_tableau = RafraichissementTableauService(mw)
     return mw
 
 
