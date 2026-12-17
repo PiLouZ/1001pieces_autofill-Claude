@@ -231,17 +231,8 @@ class PiecesPanelService:
     # ── Helpers internes ───────────────────────────────────────────────────
 
     def _get_selected_rows(self) -> Set[int]:
-        selected_rows = set()
-        selected_ranges = self.main_window.table.selectedRanges()
-        if selected_ranges:
-            for r in selected_ranges:
-                for row in range(r.topRow(), r.bottomRow() + 1):
-                    selected_rows.add(row)
-        else:
-            current_row = self.main_window.table.currentRow()
-            if current_row >= 0:
-                selected_rows.add(current_row)
-        return selected_rows
+        # Lignes réellement sélectionnées (Cmd+clic compris), sinon la courante
+        return set(self.main_window.table.lignes_selectionnees())
 
     def _get_piece_description(self, ref_piece: str, selected_rows: Set[int]) -> str:
         for row in selected_rows:

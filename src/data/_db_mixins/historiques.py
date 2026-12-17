@@ -12,6 +12,7 @@ modifications, qui passait par execute_query (sans commit) et revenait au
 lancement suivant si rien d'autre n'écrivait entre-temps.
 """
 
+from contextlib import contextmanager
 from typing import Any, List, Optional, Tuple
 
 
@@ -93,22 +94,38 @@ class DatabaseHistoriquesMixin:
             f"SELECT COUNT(*) FROM modifications_history {where}", params
         )
 
+    @contextmanager
+    def _ecritures_historique(self):
+        """Compter à part les lignes écrites dans l'historique : elles ne
+        changent rien à ce qu'affiche le tableau, et le retour sur la fenêtre
+        principale ne doit pas relire le tableau pour elles
+        (RafraichissementTableauService)."""
+        conn = getattr(self, 'conn', None)
+        avant = getattr(conn, 'total_changes', None)
+        try:
+            yield
+        finally:
+            apres = getattr(conn, 'total_changes', None)
+            if isinstance(avant, int) and isinstance(apres, int):
+                self.ecritures_historique = getattr(self, 'ecritures_historique', 0) + (apres - avant)
+
     def ajouter_historique_modification(self, timestamp: str, action_type: str, title: str,
                                         details: Optional[str], device_ref: Optional[str],
                                         field_name: Optional[str], old_value: Optional[str],
                                         new_value: Optional[str]) -> Optional[int]:
         """Écrire une entrée de l'historique des modifications (commité) ;
         id de la ligne. Lève DatabaseError en cas d'échec (execute_insert)."""
-        return self.execute_insert(
-            """
-            INSERT INTO modifications_history
-                (timestamp, action_type, title, details,
-                 device_ref, field_name, old_value, new_value)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            [timestamp, action_type, title, details,
-             device_ref, field_name, old_value, new_value]
-        )
+        with self._ecritures_historique():
+            return self.execute_insert(
+                """
+                INSERT INTO modifications_history
+                    (timestamp, action_type, title, details,
+                     device_ref, field_name, old_value, new_value)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                [timestamp, action_type, title, details,
+                 device_ref, field_name, old_value, new_value]
+            )
 
     def ajouter_historique_modifications(self, lignes: List[Tuple]) -> bool:
         """Écrire plusieurs entrées de l'historique en une seule transaction
@@ -123,12 +140,14 @@ class DatabaseHistoriquesMixin:
                  device_ref, field_name, old_value, new_value)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         """
-        return self.execute_write_batch([(requete, list(l)) for l in lignes])
+        with self._ecritures_historique():
+            return self.execute_write_batch([(requete, list(l)) for l in lignes])
 
     def vider_historique(self) -> int:
         """Supprimer tout l'historique des modifications (commité) ; nombre de
         lignes supprimées, ou -1 en cas d'échec."""
-        return self.execute_write("DELETE FROM modifications_history")
+        with self._ecritures_historique():
+            return self.execute_write("DELETE FROM modifications_history")
 
     # ── Nettoyage : références marquées distinctes ───────────────────────────
 

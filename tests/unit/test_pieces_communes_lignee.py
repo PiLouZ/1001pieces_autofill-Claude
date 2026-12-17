@@ -44,8 +44,7 @@ class _FausseFenetre:
         self.db_manager = db
         self.pieces_list = PiecesListWidget()
         self.table = Mock()
-        self.table.selectedRanges.return_value = [
-            Mock(topRow=Mock(return_value=0), bottomRow=Mock(return_value=len(ids) - 1))]
+        self.table.lignes_selectionnees.return_value = set(range(len(ids)))
         self.table_fill_service = Mock()
         self.table_fill_service.get_db_id_from_row.side_effect = lambda _t, row: ids[row]
         self.pieces_header_label = Mock()

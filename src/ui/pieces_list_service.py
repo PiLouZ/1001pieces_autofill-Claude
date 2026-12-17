@@ -585,10 +585,8 @@ class PiecesListService:
         if not item:
             return
 
-        selected_ranges = self.main_window.table.selectedRanges()
-        total_selected = sum(
-            r.bottomRow() - r.topRow() + 1 for r in selected_ranges
-        ) if selected_ranges else 0
+        # Lignes réellement sélectionnées (Cmd+clic compris)
+        total_selected = len(self.main_window.table.lignes_selectionnees())
 
         if total_selected <= 1:
             return  # Rien de spécial à proposer pour sélection simple
