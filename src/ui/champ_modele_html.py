@@ -48,14 +48,27 @@ def _coupure_entre_blocs(avant: str, apres: str) -> bool:
                 and m_apres.group(1).lower() in _BALISES_EN_LIGNE)
 
 
-def formater_html(texte: str) -> str:
+# Fin d'un <br> suivi d'un texte (liste d'appareils « réf<br>réf<br>… ») : pas d'une
+# espace, que la coupure suivie de son retrait ne pourrait pas rendre à l'identique
+_APRES_BR = re.compile(r'<br\s*/?>(?=[^\s<])', re.IGNORECASE)
+_AVANT_BR = re.compile(r'<br[\s/>]', re.IGNORECASE)
+
+
+def formater_html(texte: str, couper_apres_br: bool = False) -> str:
     """Affichage indenté d'un modèle sur une ligne : saut de ligne entre deux
-    balises de bloc qui se touchent, retrait de deux espaces par niveau."""
+    balises de bloc qui se touchent, retrait de deux espaces par niveau.
+    `couper_apres_br` : passe aussi à la ligne après un <br> suivi de texte
+    (description d'une fiche, une ligne par appareil)."""
+    coupures = {m.end() for m in re.finditer(r'>(?=<)', texte)
+                if _coupure_entre_blocs(texte[texte.rfind('<', 0, m.end()):m.end()], texte[m.end():])}
+    if couper_apres_br:
+        # Le <br> reste au bout de la ligne qu'il termine, le texte suivant passe à la ligne
+        coupures = {c for c in coupures if not _AVANT_BR.match(texte, c)}
+        coupures.update(m.end() for m in _APRES_BR.finditer(texte))
     morceaux, debut = [], 0
-    for m in re.finditer(r'>(?=<)', texte):
-        if _coupure_entre_blocs(texte[debut:m.end()], texte[m.end():]):
-            morceaux.append(texte[debut:m.end()])
-            debut = m.end()
+    for fin in sorted(coupures):
+        morceaux.append(texte[debut:fin])
+        debut = fin
     segments = morceaux + [texte[debut:]]
     lignes = []
     profondeur = 0
@@ -150,7 +163,11 @@ class ChampModeleHtml(QPlainTextEdit):
         return compacter_html(self.toPlainText())
 
     def setText(self, texte: str) -> None:
-        self.setPlainText(formater_html(self._une_ligne(texte or "")))
+        self.setPlainText(self._formater(self._une_ligne(texte or "")))
+
+    @staticmethod
+    def _formater(texte: str) -> str:
+        return formater_html(texte)
 
     def insert(self, texte: str) -> None:
         self.insertPlainText(self._une_ligne(texte))
@@ -184,7 +201,7 @@ class ChampModeleHtml(QPlainTextEdit):
     def focusOutEvent(self, event):
         super().focusOutEvent(event)
         # Indentation refaite en quittant la zone (le texte enregistré ne change pas)
-        affiche = formater_html(self.text())
+        affiche = self._formater(self.text())
         if affiche != self.toPlainText():
             self.setPlainText(affiche)
 
@@ -213,3 +230,53 @@ class ChampModeleHtml(QPlainTextEdit):
         super().resizeEvent(event)
         # La largeur change le nombre de lignes après retour à la ligne
         self._ajuster_hauteur()
+
+
+class ZoneDescriptionHtml(ChampModeleHtml):
+    """Code HTML d'une description de fiche : même coloration, mêmes retraits et même
+    texte rendu à l'identique que les champs de gabarit, plus une ligne par <br>
+    (listes d'appareils). Occupe toute la place donnée et défile.
+
+    Une description qui contient déjà des sauts de ligne n'est pas mise en forme
+    (compacter les retirerait) : elle est montrée et rendue telle quelle."""
+
+    def __init__(self, parent=None):
+        self._brut = False
+        super().__init__(parent)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        self.setMinimumHeight(0)
+        self.setMaximumHeight(16777215)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+
+    def setText(self, texte: str) -> None:
+        texte = texte or ""
+        self._brut = '\n' in texte or '\r' in texte
+        self.setPlainText(texte if self._brut else self._formater(texte))
+
+    def text(self) -> str:
+        return self.toPlainText() if self._brut else super().text()
+
+    @staticmethod
+    def _formater(texte: str) -> str:
+        return formater_html(texte, couper_apres_br=True)
+
+    def keyPressEvent(self, event):
+        if self._brut:
+            QPlainTextEdit.keyPressEvent(self, event)
+        else:
+            super().keyPressEvent(event)
+
+    def insertFromMimeData(self, source):
+        if self._brut:
+            QPlainTextEdit.insertFromMimeData(self, source)
+        else:
+            super().insertFromMimeData(source)
+
+    def focusOutEvent(self, event):
+        if self._brut:
+            QPlainTextEdit.focusOutEvent(self, event)
+        else:
+            super().focusOutEvent(event)
+
+    def _ajuster_hauteur(self) -> None:
+        pass                                # hauteur donnée par la carte, pas par le contenu

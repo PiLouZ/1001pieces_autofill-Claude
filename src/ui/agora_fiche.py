@@ -20,7 +20,8 @@ from PyQt5.QtCore import QSettings, Qt, QThread, QUrl, pyqtSignal
 from PyQt5.QtGui import QDesktopServices, QKeySequence
 from PyQt5.QtWidgets import (
     QApplication, QComboBox, QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
-    QPushButton, QScrollArea, QShortcut, QSplitter, QTextBrowser, QVBoxLayout, QWidget,
+    QMessageBox, QPushButton, QScrollArea, QShortcut, QSplitter, QTextBrowser,
+    QVBoxLayout, QWidget,
 )
 import qtawesome as qta
 
@@ -30,7 +31,9 @@ from src.utils.agora.fiche import (FABRICANTS_SITE, CategoriesSite, FicheSite,
                                    ajouter_aux_fichiers_du_jour, erreur_ean, fabricant_site)
 from src.utils.agora.stockage import BaseAgora
 from src.utils.calcul import est_un_calcul, evaluer
+from src.utils.ouverture_modale import ouvrir_modal
 from src.utils.text_utils import cle_tri_naturel
+from .champ_modele_html import ZoneDescriptionHtml
 from .combo_recherche import ComboFiltreColonne
 from .fiche_site_widgets import LONGUEURS_META, JaugeLongueur, TexteMeta
 from .style_manager import StyleManager
@@ -182,6 +185,9 @@ class FicheSiteDialog(QDialog):
         self.doublons = []
         self.cible_maj = None               # fiche déjà en ligne à mettre à jour (doublon)
         self._prix_propose = fiche.prix_ttc  # prix d'Agora (ou saisi) à l'ouverture, pour comparer
+        # Description : celle du gabarit, et si elle a été retouchée à la main depuis
+        self._description_gabarit = fiche.description
+        self._description_retouchee = False
         self.id_cree: Optional[int] = None
         self.dossier = ''
         self.setWindowTitle(f"Fiche PrestaShop et Cogilog — {fiche.reference}")
@@ -455,6 +461,7 @@ class FicheSiteDialog(QDialog):
             config.get_fiche_profile_names() if config else [],
             config.get_default_fiche_profile_name() if config else '', self._maj_description)
         self.gabarit_fiche.setMinimumWidth(160)
+        self._gabarit_fiche_retenu = self.gabarit_fiche.currentText()   # celui de la description
         self.champ_categorie = self._choix_libre(CategoriesSite().categories, f.categorie)
         self.champ_categorie.currentTextChanged.connect(lambda *_: self._proposer_type_piece())
         self.champ_fabricant = self._choix_libre(sorted(set(FABRICANTS_SITE.values())), f.fabricant)
@@ -587,14 +594,29 @@ class FicheSiteDialog(QDialog):
         libelle.setStyleSheet(StyleManager.LIBELLE_CHAMP)
         pose_choix.addWidget(libelle)
         pose_choix.addWidget(self.gabarit_fiche)
+        # Bascule Aperçu (rendu) / Modifier (code HTML) : le HTML retouché part tel quel,
+        # sans passer par le rendu de Qt (son toHtml() réécrirait toutes les balises)
+        self.bouton_modifier_description = QPushButton()
+        self.bouton_modifier_description.setCheckable(True)
+        self.bouton_modifier_description.setAutoDefault(False)
+        self.bouton_modifier_description.setStyleSheet(StyleManager.SECONDARY_ACTION_BUTTON)
+        self.bouton_modifier_description.toggled.connect(self._basculer_edition_description)
+        pose_choix.addWidget(self.bouton_modifier_description)
         carte, pose = self._carte("Description", 'fa5s.align-left', choix)
         self.apercu_description = QTextBrowser()
         self.apercu_description.setOpenLinks(False)
         self.apercu_description.setFrameShape(QFrame.NoFrame)
         self.apercu_description.setStyleSheet(StyleManager.DESCRIPTION_SANS_CADRE)
+        self.editeur_description = ZoneDescriptionHtml()      # coloré et indenté, comme les gabarits
+        self.editeur_description.setVisible(False)
+        self.editeur_description.textChanged.connect(self._description_saisie)
         self.resume_description = self._note()
+        self.resume_description.setTextFormat(Qt.RichText)
+        self.resume_description.linkActivated.connect(lambda *_: self._revenir_au_gabarit())
         pose.addWidget(self.apercu_description, 1)
+        pose.addWidget(self.editeur_description, 1)
         pose.addWidget(self.resume_description)
+        self._maj_bouton_modifier()
         colonne.addWidget(carte, 1)
         return colonne
 
@@ -695,15 +717,91 @@ class FicheSiteDialog(QDialog):
             self.champ_nom.setCursorPosition(0)
 
     def _maj_description(self):
+        """Autre gabarit choisi. Une description retouchée à la main n'est remplacée
+        qu'après confirmation ; sinon le gabarit d'avant revient dans la liste."""
+        if self._description_retouchee:
+            self._confirmer_perte_retouches(self._appliquer_gabarit, self._garder_retouches)
+            return
+        self._appliquer_gabarit()
+
+    def _appliquer_gabarit(self):
         if self.ctx_fiche is not None:
-            self.fiche.description = self.main_window.fiche_produit_service.rendre(
+            self._description_gabarit = self.main_window.fiche_produit_service.rendre(
                 self.ctx_fiche, self.gabarit_fiche.currentText() or None)['html']
+        self._gabarit_fiche_retenu = self.gabarit_fiche.currentText()
+        self._remplacer_description(self._description_gabarit)
+
+    def _garder_retouches(self):
+        """Changement de gabarit refusé : la liste revient au gabarit des retouches."""
+        self.gabarit_fiche.blockSignals(True)
+        self.gabarit_fiche.setCurrentText(self._gabarit_fiche_retenu)
+        self.gabarit_fiche.blockSignals(False)
+
+    def _revenir_au_gabarit(self):
+        if self._description_retouchee:
+            self._confirmer_perte_retouches(
+                lambda: self._remplacer_description(self._description_gabarit), lambda: None)
+
+    def _confirmer_perte_retouches(self, sur_oui: Callable, sur_non: Callable):
+        """Oui/Non non bloquant, sur la fiche (jamais exec_) ; Entrée et Échap gardent les retouches."""
+        boite = QMessageBox(self)
+        boite.setWindowTitle("Description retouchée")
+        boite.setIcon(QMessageBox.Question)
+        boite.setText("La description a été modifiée à la main.")
+        boite.setInformativeText("Reprendre la description du gabarit ? Les retouches seront perdues.")
+        oui = boite.addButton("Reprendre le gabarit", QMessageBox.AcceptRole)
+        non = boite.addButton("Garder mes retouches", QMessageBox.RejectRole)
+        boite.setDefaultButton(non)
+        boite.setEscapeButton(non)
+        ouvrir_modal(boite, sur_fin=lambda *_: sur_oui() if boite.clickedButton() is oui else sur_non())
+
+    def _remplacer_description(self, texte: str):
+        """Description du gabarit (ou retouches abandonnées) : aperçu et éditeur à jour."""
+        self.fiche.description = texte
+        self._description_retouchee = False
+        if self.editeur_description.isVisible():
+            self.editeur_description.blockSignals(True)
+            self.editeur_description.setText(texte)
+            self.editeur_description.blockSignals(False)
         self._maj_resume()
 
-    def _maj_resume(self):
+    def _description_saisie(self):
+        """Frappe dans le code HTML : la fiche prend le texte tel quel (l'aperçu est
+        recalculé au retour en mode Aperçu)."""
+        texte = self.editeur_description.text()      # sans les retraits ajoutés à l'écran
+        self.fiche.description = texte
+        self._description_retouchee = texte != self._description_gabarit
+        self._maj_resume(apercu=False)
+
+    def _basculer_edition_description(self, edition: bool):
+        if edition:
+            self.editeur_description.blockSignals(True)
+            self.editeur_description.setText(self.fiche.description)
+            self.editeur_description.blockSignals(False)
+        self.apercu_description.setVisible(not edition)
+        self.editeur_description.setVisible(edition)
+        self._maj_bouton_modifier()
+        if edition:
+            self.editeur_description.setFocus()
+        else:
+            self._maj_resume()
+
+    def _maj_bouton_modifier(self):
+        edition = self.bouton_modifier_description.isChecked()
+        self.bouton_modifier_description.setText(" Aperçu" if edition else " Modifier")
+        self.bouton_modifier_description.setIcon(
+            qta.icon('fa5s.eye' if edition else 'fa5s.code', color="#343a40"))
+        self.bouton_modifier_description.setToolTip(
+            "Revenir à la description rendue" if edition
+            else "Modifier le code HTML de la description (pour cette fiche seulement)")
+
+    def _maj_resume(self, apercu: bool = True):
         regle = f" · prix : {html.escape(self.agora['regle_prix'])}" if self.agora.get('regle_prix') else ''
-        self.resume_description.setText(f"{len(self.fiche.description)} caractères{regle}")
-        self.apercu_description.setHtml(self.fiche.description)
+        retouche = (" · <b>modifiée à la main</b> · <a href='gabarit'>Revenir au gabarit</a>"
+                    if self._description_retouchee else '')
+        self.resume_description.setText(f"{len(self.fiche.description)} caractères{regle}{retouche}")
+        if apercu:
+            self.apercu_description.setHtml(self.fiche.description)
 
     def _maj_ht(self):
         texte = self.champ_prix.text()

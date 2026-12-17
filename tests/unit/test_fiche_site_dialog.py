@@ -583,3 +583,99 @@ def test_nom_historique_sans_la_reference_du_titre():
                          reference='R', prix_ttc=1.0)) == 'Verin rayflex 400N'
     assert nom(FicheSite(code='X1', nom='Relais - Y2', libelle='L', reference='R', prix_ttc=1.0)) == 'Relais - Y2'
     assert nom(FicheSite(code='', nom='Relais', libelle='L', reference='R', prix_ttc=1.0)) == 'Relais'
+
+
+# --- Description modifiable (code HTML) ---------------------------------------------------
+class _FicheProduit:
+    def rendre(self, ctx, gabarit):
+        return {'html': f'<p>gabarit {gabarit}</p>'}
+
+
+def _repondre(qapp, texte_bouton: str):
+    """Clique le bouton de la boîte de confirmation ouverte (non bloquante)."""
+    from PyQt5.QtWidgets import QApplication, QMessageBox
+    boites = [w for w in QApplication.topLevelWidgets() if isinstance(w, QMessageBox) and w.isVisible()]
+    assert len(boites) == 1
+    bouton = next(b for b in boites[0].buttons() if b.text() == texte_bouton)
+    bouton.click()
+    qapp.processEvents()
+
+
+def _avec_gabarits(dialogue):
+    dialogue.ctx_fiche = object()
+    dialogue.main_window.fiche_produit_service = _FicheProduit()
+    return dialogue
+
+
+def test_description_modifiable_en_html(dialogue):
+    d = dialogue
+    assert not d.editeur_description.isVisible() and d.apercu_description.isVisible()
+    assert d.bouton_modifier_description.text().strip() == "Modifier"
+    d.bouton_modifier_description.click()
+    assert d.editeur_description.isVisible() and not d.apercu_description.isVisible()
+    assert d.editeur_description.toPlainText() == '<p>x</p>'          # le HTML brut, pas celui de Qt
+    assert d.bouton_modifier_description.text().strip() == "Aperçu"
+    d.editeur_description.setPlainText('<p>retouchée <b>ici</b></p>')
+    assert d.fiche.description == '<p>retouchée <b>ici</b></p>'     # part tel quel
+    assert d._relever().description == '<p>retouchée <b>ici</b></p>'
+    assert "modifiée à la main" in d.resume_description.text()
+    assert f"{len(d.fiche.description)} caractères" in d.resume_description.text()
+    d.bouton_modifier_description.click()                          # retour à l'aperçu
+    assert d.apercu_description.isVisible()
+    assert 'retouchée' in d.apercu_description.toPlainText()
+    assert d.fiche.description == '<p>retouchée <b>ici</b></p>'     # l'aperçu ne réécrit rien
+
+
+def test_retouche_annulee_redevient_gabarit(dialogue):
+    d = dialogue
+    d.bouton_modifier_description.click()
+    d.editeur_description.setPlainText('<p>y</p>')
+    d.editeur_description.setPlainText('<p>x</p>')                 # même texte que le gabarit
+    assert not d._description_retouchee
+    assert "modifiée" not in d.resume_description.text()
+
+
+def test_gabarit_sans_retouche_remplace_sans_question(qapp, dialogue):
+    d = _avec_gabarits(dialogue)
+    d.gabarit_fiche.setCurrentText('A')
+    assert d.fiche.description == '<p>gabarit A</p>'
+
+
+def test_gabarit_change_demande_avant_d_ecraser(qapp, dialogue):
+    d = _avec_gabarits(dialogue)
+    d.bouton_modifier_description.click()
+    d.editeur_description.setPlainText('<p>mes retouches</p>')
+    d.gabarit_fiche.setCurrentText('A')
+    _repondre(qapp, "Garder mes retouches")
+    assert d.fiche.description == '<p>mes retouches</p>'
+    assert d.gabarit_fiche.currentText() == 'b'                    # la liste revient au gabarit d'avant
+    d.gabarit_fiche.setCurrentText('A')
+    _repondre(qapp, "Reprendre le gabarit")
+    assert d.fiche.description == '<p>gabarit A</p>'
+    assert d.editeur_description.toPlainText() == '<p>gabarit A</p>'   # éditeur ouvert : à jour
+    assert not d._description_retouchee
+
+
+def test_revenir_au_gabarit(qapp, dialogue):
+    d = dialogue
+    d.bouton_modifier_description.click()
+    d.editeur_description.setPlainText('<p>z</p>')
+    d.resume_description.linkActivated.emit('gabarit')
+    _repondre(qapp, "Reprendre le gabarit")
+    assert d.fiche.description == '<p>x</p>'
+    assert "modifiée" not in d.resume_description.text()
+
+
+def test_cmd_entree_depuis_l_editeur(qapp, dialogue):
+    from PyQt5.QtCore import Qt
+    from PyQt5.QtTest import QTest
+    d = dialogue
+    appels = []
+    d.bouton_creer.setEnabled(True)
+    d.bouton_creer.clicked.disconnect()
+    d.bouton_creer.clicked.connect(lambda: appels.append(1))
+    d.bouton_modifier_description.click()
+    d.editeur_description.setFocus()
+    QTest.keyClick(d.editeur_description, Qt.Key_Return, Qt.ControlModifier)
+    assert appels == [1]
+    assert '\n' not in d.editeur_description.toPlainText()
