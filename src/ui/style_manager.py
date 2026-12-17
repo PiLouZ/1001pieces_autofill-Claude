@@ -407,6 +407,9 @@ class StyleManager:
     DEFILEMENT_TRANSPARENT = ("QScrollArea#defilementFiche, QScrollArea#defilementFiche > QWidget > QWidget"
                               " { background: transparent; }")
     DESCRIPTION_SANS_CADRE = "QTextBrowser { background: white; border: none; }"
+    EDITEUR_HTML_DESCRIPTION = ("QPlainTextEdit { background: #fbfcfd; border: 1px solid #ced4da;"
+                                " border-radius: 4px; font-family: Menlo, monospace; font-size: 11px;"
+                                " color: #212529; }")
     APERCU_NOM = "font-size: 15px; color: #212529; background: transparent;"
     APERCU_PRIX_TTC = "font-size:20px;font-weight:700;color:#1f3a93"      # dans un <span style=…>
     GOOGLE_URL = "color: #188038; font-size: 12px; background: transparent;"
