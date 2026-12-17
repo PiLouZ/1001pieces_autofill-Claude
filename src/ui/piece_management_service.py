@@ -170,11 +170,7 @@ class PieceManagementService:
         ref_piece = item.data(Qt.UserRole)
         if not ref_piece:
             return
-        mw = self.main_window
-        from .pieces_manager import PiecesManagerWindow
-        if not hasattr(mw, 'pieces_manager') or not mw.pieces_manager:
-            mw.pieces_manager = PiecesManagerWindow(mw, mw.db_manager)
-        mw.pieces_manager.open_on_piece(ref_piece)
+        self._gestionnaire().open_on_piece(ref_piece)
 
     @handle_ui_errors(log_prefix="Erreur suppression pièce", show_message=True)
     def delete_piece(self, item: QListWidgetItem) -> None:
@@ -287,8 +283,27 @@ class PieceManagementService:
         """Fenêtre du gestionnaire de pièces, créée au premier besoin."""
         from .pieces_manager import PiecesManagerWindow
         if not hasattr(self.main_window, 'pieces_manager') or not self.main_window.pieces_manager:
-            self.main_window.pieces_manager = PiecesManagerWindow(self.main_window, self.main_window.db_manager)
+            fenetre = PiecesManagerWindow(self.main_window, self.main_window.db_manager)
+            fenetre.donnees_modifiees.connect(self.recharger_apres_gestionnaire)
+            self.main_window.pieces_manager = fenetre
         return self.main_window.pieces_manager
+
+    @handle_ui_errors(log_prefix="Erreur rechargement après gestionnaire de pièces", show_message=False)
+    def recharger_apres_gestionnaire(self) -> None:
+        """Gestionnaire de pièces fermé après modification : caches vidés puis
+        tableau rechargé, recherche, filtres et page en cours conservés."""
+        mw = self.main_window
+        db = mw.db_manager
+        cache = getattr(db, 'cache_invalidation', None)
+        if cache is not None:
+            # Vide aussi le préchargement de la page suivante (callback du tableau)
+            cache.invalidate_search_cache("fermeture du gestionnaire de pièces")
+        db.invalidate_search_cache(invalidate_total_count=True)
+        boutons_incompletes = getattr(mw, 'incomplete_button_service', None)
+        if boutons_incompletes is not None:
+            boutons_incompletes.invalidate_cache("fermeture du gestionnaire de pièces")
+        mw._force_refresh_display()
+        app_logger.info("Fenêtre principale rechargée après le gestionnaire de pièces")
 
     @handle_ui_errors(log_prefix="Erreur ouverture édition du libellé", show_message=True)
     def completer_libelle(self, ref: str) -> None:
