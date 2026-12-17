@@ -4089,7 +4089,15 @@ class MainWindow(QMainWindow):
         Pas de question « modifications non sauvegardées » : chaque édition est
         enregistrée aussitôt par EventDrivenSaveService (modified_cells n'est plus
         jamais alimenté ; la question ne pouvait plus apparaître).
+
+        Envoi EveryParts en cours : la question « Quitter à la fin / maintenant » d'abord
+        (everyparts_suivi.retenir_fermeture), la fermeture est annulée en attendant.
         """
+        if not getattr(self, '_quitter_malgre_everyparts', False):
+            from .everyparts_suivi import retenir_fermeture
+            if retenir_fermeture(self, self._quitter_malgre_tache_everyparts):
+                event.ignore()
+                return
         # Sauvegarder les paramètres
         self.settings.setValue("geometry", self.saveGeometry())
         self.settings.setValue("windowState", self.saveState())
@@ -4102,6 +4110,10 @@ class MainWindow(QMainWindow):
         self._shutdown_cleanly()
 
         event.accept()
+
+    def _quitter_malgre_tache_everyparts(self):
+        self._quitter_malgre_everyparts = True
+        self.close()
 
     def _shutdown_cleanly(self):
         """Séquence d'arrêt propre, idempotente, partagée par closeEvent ET par

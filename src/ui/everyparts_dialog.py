@@ -42,9 +42,10 @@ from src.utils.everyparts.base import (ATTENTE, ENVOYEE, MODELE_INCONNU, PREFIXE
 from src.utils.everyparts.client import (TAILLE_LOT, URL_PAR_DEFAUT, ConfigAbsente, lire_config,
                                          quota_configure)
 from src.utils.everyparts.envoi import (RESERVE, a_envoyer, appels_estimes, attente_estimee, client_compte,
-                                        debut_du_jour, envoyer_file)
+                                        a_verifier, debut_du_jour, envoyer_file, verifier_envois)
 from src.utils.everyparts.referentiel import (QuotaInsuffisant, appels_chargement_complet,
                                               charger_complet, maj_recente, mettre_a_jour)
+from .everyparts_suivi import ENVOI, EXPORT, REFERENTIEL, VERIFICATION, duree as _duree, suivi
 from .style_manager import StyleManager
 from src.utils.pluriel import accorder, forme
 
@@ -60,8 +61,10 @@ _EXPLICATIONS = {
           "depuis, ne lui sont pas encore connues : elles partiront demain, ou tout de suite par une "
           "synchro forcée (1 appel de plus par fiche).",
     ENVOYEES: "« À confirmer » : EveryParts a mis plus de 100 s à enregistrer le lot, la réponse a été "
-              "coupée mais l'enregistrement s'est poursuivi. Un coup d'œil au panel, puis « Marquer "
-              "comme confirmée ».",
+              "coupée mais l'enregistrement s'est poursuivi. L'outil le relit chez EveryParts 10 minutes "
+              "après (à l'ouverture de cette fenêtre, ou avant l'envoi suivant) : présentes, les "
+              "compatibilités sont confirmées ; absentes, elles repartent. « Vérifier » "
+              "le fait tout de suite.",
     REFUS: "Modèles qu'EveryParts ne connaît plus (supprimés chez lui depuis la lecture du référentiel) : "
            "leurs appareils partent dans le CSV EveryParts habituel, pour un import manuel. "
            "Le reste de la fiche est parti.",
@@ -113,13 +116,6 @@ def _date_courte(texte: str) -> str:
 
 def _nombre(n: int) -> str:
     return f"{n:,}".replace(',', ' ')
-
-
-def _duree(secondes: float) -> str:
-    s = int(secondes)
-    if s >= 3600:
-        return f"{s // 3600} h {(s % 3600) // 60:02d}"
-    return f"{s} s" if s < 60 else f"{s // 60} min {s % 60:02d} s"
 
 
 def duree_envoi(nb_compats: int) -> float:
@@ -376,18 +372,15 @@ class EveryPartsDialog(QDialog):
         self.onglets: Dict[str, List[dict]] = {o: [] for o in ONGLETS}
         self.onglet: Optional[str] = None
         self._listes = []                        # listes complètes ouvertes (gardées en vie)
-        self._occupe = False
         self._confirmer_complet = False
-        self._lot = None                         # (départ de la barre, taille, début, texte)
-        self._minuterie = QTimer(self)
-        self._minuterie.setInterval(500)
-        self._minuterie.timeout.connect(self._tic_lot)
         self.jeton, self.quota = False, quota_configure()
         self.setWindowTitle("Compatibilités EveryParts")
         self.resize(1180, 760)
         self._construire()
         self.charger()
         self._rattacher_chargement()
+        self._rattacher_tache()
+        QTimer.singleShot(0, self._verifier_a_l_ouverture)
 
     # --- Construction -----------------------------------------------------------------
     def _construire(self):
@@ -579,6 +572,12 @@ class EveryPartsDialog(QDialog):
         self.bouton_confirmer.setToolTip("Vérifié dans le panel EveryParts : les compatibilités à la réponse "
                                          "coupée de la sélection ne sont plus « à confirmer »")
         self.bouton_confirmer.clicked.connect(self.confirmer)
+        self.bouton_verifier = QPushButton("Vérifier")
+        self.bouton_verifier.setToolTip("Relit chez EveryParts les compatibilités à la réponse coupée de la "
+                                        "sélection (1 appel par fiche) : présentes, elles sont confirmées ; "
+                                        "absentes, elles repartent en file")
+        self.bouton_verifier.clicked.connect(lambda: self.verifier([p['id_product'] for p in self.selection()
+                                                                    if p['a_confirmer']]))
         self.bouton_panel = QPushButton("Ouvrir le panel EveryParts")
         self.bouton_panel.clicked.connect(self.ouvrir_panel)
         self.bouton_csv = QPushButton("Générer le CSV")
@@ -591,7 +590,7 @@ class EveryPartsDialog(QDialog):
         self.bouton_retirer = QPushButton("Retirer de la file")
         self.bouton_retirer.setToolTip("Retire de la file ce qui n'est pas encore envoyé pour la sélection")
         self.bouton_retirer.clicked.connect(self.retirer)
-        for b in (self.bouton_forcer, self.bouton_confirmer, self.bouton_panel, self.bouton_csv,
+        for b in (self.bouton_forcer, self.bouton_verifier, self.bouton_confirmer, self.bouton_panel, self.bouton_csv,
                   self.bouton_remettre):
             b.setStyleSheet(StyleManager.SECONDARY_COMPACT_BUTTON)
             actions.addWidget(b)
@@ -867,7 +866,8 @@ class EveryPartsDialog(QDialog):
             if p['a_confirmer']:
                 texte += (f" Réponse coupée après 100 s pour {_nombre(p['a_confirmer'])} "
                           f"{forme(p['a_confirmer'], 'compatibilité')} : EveryParts a poursuivi "
-                          "l'enregistrement. <b>À confirmer dans le panel.</b>")
+                          "l'enregistrement. <b>À confirmer</b> : vérifiée chez EveryParts 10 minutes "
+                          "après l'envoi, ou par « Vérifier ».")
             else:
                 texte += " Confirmée par EveryParts."
             return texte
@@ -903,6 +903,7 @@ class EveryPartsDialog(QDialog):
         visibles = {
             self.bouton_forcer: onglet == NUIT,
             self.bouton_confirmer: onglet == ENVOYEES,
+            self.bouton_verifier: onglet == ENVOYEES,
             self.bouton_panel: onglet == ENVOYEES,
             self.bouton_csv: onglet == REFUS,
             self.bouton_remettre: onglet == REFUS,
@@ -914,6 +915,7 @@ class EveryPartsDialog(QDialog):
         self.bouton_forcer.setText(f"Envoyer maintenant (synchro forcée, +{len(sel) or 1} "
                                    f"{forme(len(sel) or 1, 'appel')})")
         self.bouton_confirmer.setEnabled(libre and any(p['a_confirmer'] for p in sel))
+        self.bouton_verifier.setEnabled(libre and self.jeton and any(p['a_confirmer'] for p in sel))
         self.bouton_csv.setEnabled(libre and any(p['sans_csv'] for p in sel)
                                    and getattr(self.main_window, 'export_manager', None) is not None)
         self.bouton_retirer.setEnabled(libre and any(p['attente'] or p['refusees'] for p in sel))
@@ -961,7 +963,7 @@ class EveryPartsDialog(QDialog):
         base, quota = self.base, self.quota
         self._signaler("Mise à jour du référentiel…")
         self._lancer(lambda avancer: mettre_a_jour(base, client_compte(base), quota, avancer),
-                     lambda res, erreur: self._referentiel_fini(res, erreur, complet=False))
+                     self._suite(REFERENTIEL), nature=REFERENTIEL)
 
     def chargement_complet(self):
         """Premier appel (menu « Plus… ») : le coût affiché et « Confirmer » ; second : c'est parti."""
@@ -988,8 +990,7 @@ class EveryPartsDialog(QDialog):
         _CHARGEMENT['dernier'] = (0, 0, "Chargement complet du référentiel…")
         tache.progression.connect(lambda i, n, t: _CHARGEMENT.__setitem__('dernier', (i, n, t)))
         tache.finished.connect(lambda: _CHARGEMENT.update(tache=None, arret=None))
-        self._occupe = False                    # le reste de la fenêtre reste utilisable en lecture
-        self._activer()
+        self._activer()                         # le reste de la fenêtre reste utilisable en lecture
 
     def interrompre(self):
         if _CHARGEMENT['arret'] is not None:
@@ -1037,7 +1038,7 @@ class EveryPartsDialog(QDialog):
         self._signaler(f"Chargement de {os.path.basename(chemin)}…")
         self._lancer(lambda avancer: self.base.charger_export(
                          chemin, lambda n: avancer(n, 0, f"{_nombre(n)} modèles lus")),
-                     self._export_charge)
+                     self._suite(EXPORT), nature=EXPORT)
 
     def _export_charge(self, nb, erreur: str):
         self.charger()
@@ -1057,6 +1058,41 @@ class EveryPartsDialog(QDialog):
         n = sum(self.base.remettre_en_file(p['id_product']) for p in self.selection())
         self.charger()
         self._signaler(f"{accorder(n, 'compatibilité remise')} en file.")
+
+    # --- Vérification des envois à la réponse coupée -------------------------------------------
+    def _verifier_a_l_ouverture(self):
+        """Envois coupés depuis plus de 10 minutes : vérifiés tout seuls à l'ouverture."""
+        if not _vivant(self) or not self.jeton or suivi().en_cours or _CHARGEMENT['tache'] is not None:
+            return
+        try:
+            ids = a_verifier(self.base)
+        except Exception as e:
+            app_logger.warning(f"[EveryParts] produits à vérifier illisibles : {e}")
+            return
+        if ids:
+            self.verifier(ids)
+
+    def verifier(self, ids):
+        if not ids:
+            return
+        base, quota = self.base, self.quota
+        self._signaler(f"Vérification chez EveryParts de {accorder(len(ids), 'fiche')} à confirmer…")
+        app_logger.info(f"[EveryParts] vérification des envois coupés : {ids}")
+        self._lancer(lambda avancer: verifier_envois(base, client_compte(base), quota, ids=ids,
+                                                     progression=avancer),
+                     self._suite(VERIFICATION), nature=VERIFICATION)
+
+    def _verifie(self, res, erreur: str):
+        self.charger()
+        if erreur:
+            self._signaler(f"Vérification impossible : {erreur}", StyleManager.TEXTE_ERREUR_SOMBRE)
+            return
+        resume = res.resume()
+        app_logger.info(f"[EveryParts] {resume}")
+        self._historique(f"EveryParts : {resume}" + ''.join(f"\n[!] {e}" for e in res.erreurs[:5]))
+        self._signaler(resume, StyleManager.TEXTE_ERREUR_SOMBRE if res.erreurs
+                       else StyleManager.TEXTE_AVERTISSEMENT if (res.remises or res.inconnus or res.restants)
+                       else StyleManager.TEXTE_SUCCES)
 
     def confirmer(self):
         n = sum(self.base.confirmer(p['id_product']) for p in self.selection())
@@ -1141,9 +1177,14 @@ class EveryPartsDialog(QDialog):
                     mettre_a_jour(base, client, quota, avancer)
                 except Exception as e:
                     app_logger.warning(f"[EveryParts] mise à jour du référentiel avant l'envoi : {e}")
-            return envoyer_file(base, client, quota, forcer=ids, progression=avancer,
-                                debut_lot=getattr(avancer, 'lot', None))
-        self._lancer(envoi, self._envoye)
+            verification = None
+            if a_verifier(base):                 # envois coupés : relus d'abord, les absentes repartent
+                verification = verifier_envois(base, client, quota, progression=avancer)
+            res = envoyer_file(base, client, quota, forcer=ids, progression=avancer,
+                               debut_lot=getattr(avancer, 'lot', None))
+            res.verification = verification
+            return res
+        self._lancer(envoi, self._suite(ENVOI), nature=ENVOI)
 
     def _envoye(self, res, erreur: str):
         if erreur:
@@ -1164,37 +1205,42 @@ class EveryPartsDialog(QDialog):
                        else StyleManager.TEXTE_SUCCES)
 
     # --- Tâche de fond ------------------------------------------------------------------------
-    def _debut_lot(self, taille: int):
-        """Un lot part : EveryParts l'enregistre pendant l'appel (jusqu'à 2 minutes). La barre
-        avance d'après la durée prévue, sans dépasser 95 % avant la réponse."""
-        if not _vivant(self) or taille <= 0:
-            return
-        depart = self.barre.value() if self.barre.maximum() > 0 else 0
-        self._lot = (depart, taille, time.monotonic(), f"Envoi de {accorder(taille, 'compatibilité')}")
-        self._tic_lot()
-        self._minuterie.start()
+    @property
+    def _occupe(self) -> bool:
+        """Une tâche qui écrit tourne (lancée ici ou depuis une fenêtre fermée depuis)."""
+        return suivi().en_cours
 
-    def _tic_lot(self):
-        if not _vivant(self) or self._lot is None:
-            self._minuterie.stop()
-            return
-        depart, taille, debut, texte = self._lot
-        ecoule = time.monotonic() - debut
-        prevu = attente_estimee(taille)
-        if self.barre.maximum() > 0:
-            fait = min(0.95, ecoule / prevu) if prevu else 0.95
-            self.barre.setValue(min(self.barre.maximum(), depart + int(taille * fait)))
-        self.etat.setText(f"{texte} : {_duree(ecoule)} sur environ {_duree(prevu)}. "
-                          "EveryParts les enregistre une à une pendant l'appel, patience…")
+    def _suite(self, nature: str) -> Optional[Callable]:
+        """Ce que fait cette fenêtre à la fin d'une tâche de cette nature."""
+        return {ENVOI: self._envoye,
+                REFERENTIEL: lambda res, erreur: self._referentiel_fini(res, erreur, complet=False),
+                EXPORT: self._export_charge, VERIFICATION: self._verifie}.get(nature)
 
-    def _arreter_lot(self):
-        self._lot = None
-        self._minuterie.stop()
+    def _fin_tache(self, suite: Optional[Callable]) -> Callable:
+        def _fin(resultat, erreur):
+            if not _vivant(self):
+                return
+            self.barre.setVisible(False)
+            if suite is not None:
+                suite(resultat, erreur)
+            else:
+                self.charger()
+        return _fin
+
+    def _rattacher_tache(self):
+        """Fenêtre rouverte pendant un envoi (ou une mise à jour) : la barre reprend ici, les
+        boutons restent grisés et la fin (historique, CSV) passe par cette fenêtre."""
+        s = suivi()
+        s.progression.connect(self._progresser)
+        if not s.en_cours:
+            return
+        s.rattacher(self._fin_tache(self._suite(s.nature)))
+        self._progresser(*s.dernier)
+        self._activer()
 
     def _progresser(self, i, n, texte):
         if not _vivant(self):
             return
-        self._arreter_lot()
         self.barre.setVisible(True)
         if n:
             self.barre.setRange(0, n)
@@ -1203,27 +1249,27 @@ class EveryPartsDialog(QDialog):
             self.barre.setRange(0, 0)
         self.etat.setText(texte)
 
-    def _suivre(self, tache: QThread, suite: Callable, garder: bool = True):
+    def _suivre(self, tache: QThread, suite: Callable):
+        """Chargement complet : suivi par `_CHARGEMENT`, la fenêtre reste utilisable."""
         def _fin(resultat, erreur):
             if not _vivant(self):
                 return
-            if garder:
-                self._occupe = False
-            self._arreter_lot()
             self.barre.setVisible(False)
             suite(resultat, erreur)
         tache.progression.connect(self._progresser)
-        tache.lot.connect(self._debut_lot)
         tache.termine.connect(_fin)
 
-    def _lancer(self, fonction: Callable, suite: Callable, garder: bool = True) -> QThread:
-        """`garder` : la fenêtre reste occupée jusqu'à la fin (sauf chargement complet)."""
-        if garder:
-            self._occupe = True
-        self._activer()
-        self._progresser(0, 0, self.etat.text())
+    def _lancer(self, fonction: Callable, suite: Optional[Callable], garder: bool = True,
+                nature: str = '') -> QThread:
+        """`garder` : tâche qui écrit, une seule à la fois, suivie hors de la fenêtre
+        (`everyparts_suivi`) ; sinon (chargement complet) suivie par cette fenêtre."""
         tache = _Tache(fonction)
-        self._suivre(tache, suite, garder)
+        if garder:
+            suivi().demarrer(tache, nature, self.etat.text(), self._fin_tache(suite))
+        else:
+            self._progresser(0, 0, self.etat.text())
+            self._suivre(tache, suite)
+        self._activer()
         tache.finished.connect(lambda: _TACHES.discard(tache))
         _TACHES.add(tache)
         tache.start()

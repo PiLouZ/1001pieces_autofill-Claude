@@ -188,6 +188,24 @@ class ClientEveryParts:
         details = meta.get('errorDetails') or []
         return sorted({int(i) for i in details if str(i).isdigit()})
 
+    def modeles_compatibles(self, id_produit: int) -> Optional[set]:
+        """N° des modèles compatibles avec le produit chez EveryParts (compatibilités
+        supprimées exclues), toutes années confondues ; None si EveryParts ne connaît pas
+        le produit. Réponse non paginée, en liste de listes (essai du 17/12/2026)."""
+        meta, reponse = self.appel('GET', f'compats/products/{int(id_produit)}', accepter=(404,))
+        if meta.get('code') == 404:
+            texte = _message(meta, None, 404).lower()
+            return set() if 'association' in texte else None
+
+        def aplatir(x):
+            if isinstance(x, dict):
+                yield x
+            elif isinstance(x, list):
+                for e in x:
+                    yield from aplatir(e)
+        return {int(c['modele_id']) for c in aplatir(reponse)
+                if c.get('modele_id') is not None and not c.get('deleted_at')}
+
     # --- Référentiel : modèles, types, constructeurs -------------------------------------
     @staticmethod
     def _liste(reponse: Any) -> List[dict]:
