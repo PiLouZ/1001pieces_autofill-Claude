@@ -136,54 +136,85 @@ attendre()
 res['apres_ajout'] = refs_affichees()
 res['courante_ajout'] = courante()
 
+# Départ vers une autre fenêtre puis retour (offscreen : événements envoyés à la main)
+def partir():
+    app.sendEvent(fen, QEvent(QEvent.WindowDeactivate))
+
+def revenir():
+    app.sendEvent(fen, QEvent(QEvent.WindowActivate))
+    attendre()
+
+def notes(i):
+    return db.conn.execute("SELECT notes FROM appareils WHERE id=?", (i,)).fetchone()[0]
+
 # 4. Retour sur la fenêtre : rien n'a bougé → pas de relecture
 appels = []
 origine = tc.load_data
 tc.load_data = lambda *a, **k: (appels.append(1), origine(*a, **k))[1]
 fen.rafraichissement_tableau._moment_propice = lambda: True   # offscreen : fenêtre jamais « active »
-app.sendEvent(fen, QEvent(QEvent.WindowActivate))
-attendre()
+partir()
+revenir()
 res['retour_sans_ecriture'] = len(appels)
 
-# 4 bis. Saisie dans le tableau (ex. valeur choisie dans la fenêtre de suggestion)
-# puis retour : rien à relire, le curseur reste sur la cellule éditée
+# 4 bis. Fenêtre de suggestion : on la quitte pour elle, la valeur choisie est
+# écrite dans le tableau, retour : rien à relire, curseur sur la cellule éditée
 ligne_wae3 = ligne_de('WAE3')
 table.setCurrentIndex(model.index(ligne_wae3, 6))
+partir()
 model.setData(model.index(ligne_wae3, 6), 'saisie tableau', Qt.EditRole)
 attendre()
-app.sendEvent(fen, QEvent(QEvent.WindowActivate))
-attendre()
-res['retour_apres_saisie'] = [len(appels), courante(),
-    db.conn.execute("SELECT notes FROM appareils WHERE id=?", (ids[2],)).fetchone()[0]]
+revenir()
+res['retour_apres_saisie'] = [len(appels), courante(), notes(ids[2])]
 # Effacement multiple (Suppr) : sauvegarde en lot, même règle
+partir()
 fen.event_driven_save_service.save_cells_batch_immediate({(ligne_wae3, 6)})
-app.sendEvent(fen, QEvent(QEvent.WindowActivate))
-attendre()
+revenir()
 res['retour_apres_lot'] = len(appels)
 
-# 5. Écriture « ailleurs » puis retour : relu, la ligne disparaît
-db.delete_piece('22006747', ids[2])
+# 4 ter. Poignée de remplissage (sauvegarde sans le compteur à part) faite
+# pendant que la fenêtre est au premier plan : ne compte pas au retour suivant
+model.blockSignals(True)
+model.setData(model.index(ligne_wae3, 6), 'poignee', Qt.EditRole)
+model.blockSignals(False)
+fen._save_specific_rows([ligne_wae3], 6, 6)
+partir()
+revenir()
+res['retour_apres_poignee'] = [len(appels), courante(), notes(ids[2])]
+
+# 5. Écriture « ailleurs » (pendant l'absence) puis retour : relu, la ligne disparaît
 selectionner(['WAE5'], 'WAE5')
-app.sendEvent(fen, QEvent(QEvent.WindowActivate))
-attendre()
+partir()
+db.delete_piece('22006747', ids[2])
+revenir()
 res['retour_apres_ecriture'] = len(appels)
 res['apres_retour'] = refs_affichees()
 res['courante_retour'] = courante()
 
 # 6. Moment mal choisi (boîte ouverte, cellule en édition…) : rien, le prochain retour rattrape
-del fen.rafraichissement_tableau._moment_propice
+partir()
 db.delete_piece('22006747', ids[4])
 fen.rafraichissement_tableau._moment_propice = lambda: False
-app.sendEvent(fen, QEvent(QEvent.WindowActivate))
-attendre()
+revenir()
 res['moment_mal_choisi'] = [len(appels), refs_affichees()]
 fen.rafraichissement_tableau._moment_propice = lambda: True
-app.sendEvent(fen, QEvent(QEvent.WindowActivate))
-attendre()
+partir()
+revenir()
 res['rattrape'] = [len(appels), refs_affichees()]
+# Remise à plus tard puis tableau relu entre-temps (recherche) : pas de 2e relecture
+partir()
+db.delete_piece('22006747', ids[3])
+fen.rafraichissement_tableau._moment_propice = lambda: False
+revenir()
+tc.load_data('22006747', is_search=True)
+attendre()
+n = len(appels)
+fen.rafraichissement_tableau._moment_propice = lambda: True
+partir()
+revenir()
+res['attente_soldee'] = len(appels) - n
+del fen.rafraichissement_tableau._moment_propice
 
 # 7. Le vrai contrôle refuse pendant l'édition d'une cellule
-del fen.rafraichissement_tableau._moment_propice
 fen.search_input.setText('')
 tc.load_data('', is_search=True)
 fen.activateWindow()
@@ -195,6 +226,35 @@ if fen.isActiveWindow():
     attendre()
     res['edition'] = [table.state() == table.EditingState,
                       fen.rafraichissement_tableau._moment_propice()]
+
+# 8. Relu avec la ligne courante au-delà des premières lignes affichées
+# (défilement virtuel) : même appareil, même colonne, pas une autre ligne
+if table.state() == table.EditingState:
+    table.closePersistentEditor(table.currentIndex())
+    table.setFocus()
+    attendre()
+cnx = sqlite3.connect(Config.DB_FILE)
+cnx.executemany("INSERT INTO appareils(type, manufacturer, ref_modele, commercial_ref) VALUES (?,?,?,?)",
+                [('Four', 'Beko', 'LOT%03d' % i, '') for i in range(300)])
+cnx.commit(); cnx.close()
+fen.search_input.setText('')
+tc.pending_search_term = ''            # posé à la main à l'étape 3
+db.cache_invalidation.invalidate_search_cache('test : appareils insérés à part')
+db.invalidate_search_cache(invalidate_total_count=True)
+tc.load_data('', is_search=True)       # recherche = réf. de pièce : liste complète
+attendre()
+fen.rafraichissement_tableau._moment_propice = lambda: True
+res['affichees_au_depart'] = model.rowCount()
+model.reveal_row(260)
+table.setCurrentIndex(model.index(260, 1))
+attendre()
+visee = courante()
+partir()
+db.conn.execute("UPDATE appareils SET notes='ailleurs' WHERE ref_modele='LOT000'")
+db.conn.commit()
+n = len(appels)
+revenir()
+res['loin'] = [len(appels) - n, visee, courante(), table.currentIndex().row()]
 
 print('RESULTAT ' + json.dumps(res))
 fen.close()
@@ -229,12 +289,20 @@ def test_le_tableau_suit_la_base():
     # 4 bis. Saisie dans le tableau : pas de relecture, curseur sur la cellule éditée
     assert res['retour_apres_saisie'] == [0, ['WAE3', 6], 'saisie tableau']
     assert res['retour_apres_lot'] == 0
+    # 4 ter. Écrit depuis la fenêtre principale elle-même : ne compte pas au retour
+    assert res['retour_apres_poignee'] == [0, ['WAE3', 6], 'poignee']
     assert res['retour_apres_ecriture'] == 1
     assert res['apres_retour'] == ['WAE5']
     assert res['courante_retour'] == ['WAE5', 2]
     # 6. Pas sous les pieds de l'utilisateur ; rattrapé au retour suivant
     assert res['moment_mal_choisi'] == [1, ['WAE5']]
     assert res['rattrape'] == [2, []]
+    assert res['attente_soldee'] == 0
+    # 8. Au-delà des premières lignes affichées : même appareil, même colonne
+    assert res['affichees_au_depart'] < 260
+    assert res['loin'][0] == 1
+    assert res['loin'][2] == res['loin'][1]
+    assert res['loin'][3] == 260
     # 7. Cellule en édition : pas de relecture (si la fenêtre a pu être activée)
     assert res['edition'] in (None, [True, False])
 

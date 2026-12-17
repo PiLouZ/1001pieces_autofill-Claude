@@ -7,10 +7,13 @@ Deux usages :
   pièces. Caches vidés puis tableau relu avec la recherche, les filtres et la
   page en cours ; la sélection est rétablie sur les mêmes appareils s'ils sont
   encore affichés, sinon sur la ligne qui a pris la place de la courante.
-- retour sur la fenêtre principale (activation) : si la base a bougé depuis le
-  dernier chargement du tableau, même rechargement. Le compteur d'écritures de
-  la connexion partagée (sqlite3 `total_changes`) dit si elle a bougé : rien
-  n'est relu quand rien n'a changé.
+- retour sur la fenêtre principale (activation) : si la base a bougé pendant
+  que la fenêtre n'était pas au premier plan, même rechargement. Le compteur
+  d'écritures de la connexion partagée (sqlite3 `total_changes`), relevé quand
+  on quitte la fenêtre et comparé au retour, dit si elle a bougé : ce qui
+  s'écrit depuis la fenêtre principale elle-même (saisie, poignée de
+  remplissage, Cmd+D, sauvegarde automatique…) ne compte pas, le tableau
+  l'affiche déjà ; rien n'est relu quand rien n'a changé.
 """
 
 from contextlib import nullcontext
@@ -54,6 +57,11 @@ class RafraichissementTableauService(BaseService):
         self.main_window = main_window
         # Retour sur la fenêtre : un seul contrôle en attente à la fois
         self._controle_prevu = False
+        # Compteur relevé quand on quitte la fenêtre (None : pas encore quittée)
+        self._ecritures_au_depart = None
+        # Relecture remise à plus tard (moment mal choisi) : chargement du
+        # tableau à cette date ; un chargement depuis la rend inutile
+        self._relecture_en_attente = None
         main_window.installEventFilter(self)
 
     # ── Rechargement ────────────────────────────────────────────────────────
@@ -114,9 +122,17 @@ class RafraichissementTableauService(BaseService):
         lignes = [r for r in (modele.find_row_by_db_id(i) for i in etat['ids']) if r is not None]
         ligne_courante = modele.find_row_by_db_id(etat['id_courant']) if etat['id_courant'] is not None else None
         if ligne_courante is None:
-            ligne_courante = lignes[0] if lignes else min(etat['ligne'], modele.rowCount() - 1)
+            ligne_courante = lignes[0] if lignes else min(etat['ligne'], self._nb_lignes_chargees(modele) - 1)
         if not lignes:
             lignes = [ligne_courante]
+        # Défilement virtuel : le rechargement n'expose que les premières lignes
+        # (Config.FETCH_INITIAL) ; afficher jusqu'aux lignes à resélectionner,
+        # sinon leurs index sont invalides et la sélection part ailleurs.
+        reveler = getattr(modele, 'reveal_row', None)
+        if callable(reveler):
+            reveler(max(lignes + [ligne_courante]))
+        lignes = [l for l in lignes if l < modele.rowCount()] or [min(ligne_courante, modele.rowCount() - 1)]
+        ligne_courante = min(ligne_courante, modele.rowCount() - 1)
 
         table.verticalScrollBar().setValue(etat['defilement'])
         selection = QItemSelection()
@@ -132,29 +148,55 @@ class RafraichissementTableauService(BaseService):
         if panneau is not None:
             panneau.update_pieces_panel()
 
+    @staticmethod
+    def _nb_lignes_chargees(modele) -> int:
+        """Lignes chargées de la page (affichées ou non encore, défilement
+        virtuel) ; à défaut, lignes affichées."""
+        compter = getattr(modele, 'loaded_record_count', None)
+        return compter() if callable(compter) else modele.rowCount()
+
     # ── Retour sur la fenêtre principale ────────────────────────────────────
     def eventFilter(self, source, event):
-        if source is self.main_window and event.type() == QEvent.WindowActivate and not self._controle_prevu:
-            # Après l'activation : la fenêtre quittée (feuille, boîte) a fini de se fermer
-            self._controle_prevu = True
-            QTimer.singleShot(0, self._controler_au_retour)
+        if source is self.main_window:
+            if event.type() == QEvent.WindowDeactivate:
+                # Départ vers une autre fenêtre : ce qui s'écrira d'ici le retour
+                # vient d'ailleurs. Relevé seulement s'il n'y en a pas déjà un
+                # (deux départs sans retour entre eux : le premier compte).
+                if self._ecritures_au_depart is None:
+                    self._ecritures_au_depart = compteur_ecritures(self.main_window.db_manager)
+            elif event.type() == QEvent.WindowActivate and not self._controle_prevu:
+                # Après l'activation : la fenêtre quittée (feuille, boîte) a fini de se fermer
+                self._controle_prevu = True
+                QTimer.singleShot(0, self._controler_au_retour)
         return False
 
     @handle_ui_errors(log_prefix="Erreur contrôle au retour sur la fenêtre", show_message=False)
     def _controler_au_retour(self) -> None:
         self._controle_prevu = False
-        if not self.base_a_bouge():
+        a_bouge = self.base_a_bouge()
+        # Prochain départ : nouveau relevé
+        self._ecritures_au_depart = None
+        tc = getattr(self.main_window, 'table_controller', None)
+        chargement = getattr(tc, 'ecritures_au_chargement', None)
+        if self._relecture_en_attente is not None:
+            if self._relecture_en_attente == chargement:
+                a_bouge = True           # remise au retour précédent, rien relu depuis
+            else:
+                self._relecture_en_attente = None   # tableau relu entre-temps
+        if not a_bouge:
             return
         if not self._moment_propice():
             # Rien de perdu : le prochain retour sur la fenêtre recontrôlera
+            self._relecture_en_attente = chargement
             return
+        self._relecture_en_attente = None
         self.recharger("base modifiée ailleurs, retour sur la fenêtre principale")
 
     def base_a_bouge(self) -> bool:
-        """Écritures depuis le début du dernier chargement du tableau ?
-        Compteur illisible : non (pas de rechargement à chaque activation)."""
-        tc = getattr(self.main_window, 'table_controller', None)
-        avant = getattr(tc, 'ecritures_au_chargement', None)
+        """Écritures pendant que la fenêtre principale n'était pas au premier
+        plan (depuis le dernier départ) ? Pas de départ relevé ou compteur
+        illisible : non (pas de rechargement à chaque activation)."""
+        avant = self._ecritures_au_depart
         apres = compteur_ecritures(self.main_window.db_manager)
         return avant is not None and apres is not None and apres != avant
 
