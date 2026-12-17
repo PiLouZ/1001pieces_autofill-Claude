@@ -4,6 +4,22 @@ Toutes les modifications notables de ce projet seront documentées dans ce fichi
 
 ---
 
+## [3.118.1] - 2026-12-17 (PR #241)
+
+Description de la fiche 1001pieces modifiable en HTML, code HTML lisible (une ligne par
+appareil).
+
+### Fiche 1001pieces : description modifiable en HTML (PR #241)
+- Carte Description : bascule Modifier / Aperçu ; éditeur `ZoneDescriptionHtml`
+  (coloration et retraits de `ChampModeleHtml`), HTML rendu à l'identique (compacté,
+  jamais passé par le `toHtml()` de Qt) ; une description qui a déjà des sauts de ligne
+  est gardée telle quelle.
+- « modifiée à la main » + lien « Revenir au gabarit » ; changer de gabarit après une
+  retouche demande confirmation (non bloquante, « Garder mes retouches » par défaut).
+- `formater_html(couper_apres_br=True)` : une ligne par `<br>` suivi de texte, aussi dans
+  l'onglet Code de l'aperçu d'export (affichage seul, Copier inchangé). Gabarits : mise en
+  forme inchangée.
+
 ## [3.118.0] - 2026-12-17 (PR #231 à #239)
 
 Coller le bloc de références d'un fournisseur à l'import, envois EveryParts suivis et
