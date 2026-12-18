@@ -81,3 +81,63 @@ def test_sans_gabarit(qapp, reglages):
     b = BoutonGabarit([], '', lambda: reglages, CLE, "Gabarit")
     assert b.currentText() == '' and b.count() == 0 and not b.isEnabled()
     b.deleteLater()
+
+
+# --- Aperçu en direct --------------------------------------------------------------------
+
+def _ouvrir(bouton):
+    menu = bouton.menu_gabarits
+    menu.popup(bouton.mapToGlobal(bouton.rect().bottomLeft()))
+    QTest.qWait(10)
+    return menu
+
+
+def _attendre_apercu():
+    QTest.qWait(BoutonGabarit.DELAI_APERCU_MS + 60)
+
+
+def test_parcours_au_clavier_demande_un_apercu_puis_echap_revient(bouton):
+    demandes = []
+    bouton.apercuDemande.connect(demandes.append)
+    menu = _ouvrir(bouton)
+    QTest.keyClick(menu.champ_filtre, Qt.Key_Down)        # Fiche standard → abc 2
+    _attendre_apercu()
+    assert demandes == ['abc 2']
+    QTest.keyClick(menu.champ_filtre, Qt.Key_Escape)
+    assert demandes == ['abc 2', '']
+    assert bouton.currentText() == 'Fiche standard'       # rien d'appliqué
+
+
+def test_parcours_rapide_un_seul_rendu(bouton):
+    demandes = []
+    bouton.apercuDemande.connect(demandes.append)
+    menu = _ouvrir(bouton)
+    for _ in range(3):
+        QTest.keyClick(menu.champ_filtre, Qt.Key_Down)
+    _attendre_apercu()
+    assert demandes == ['Informations']
+    menu.close()
+
+
+def test_retour_sur_le_courant_rend_le_rendu_en_cours(bouton):
+    demandes = []
+    bouton.apercuDemande.connect(demandes.append)
+    menu = _ouvrir(bouton)
+    QTest.keyClick(menu.champ_filtre, Qt.Key_Down)
+    _attendre_apercu()
+    QTest.keyClick(menu.champ_filtre, Qt.Key_Up)          # retour sur Fiche standard
+    _attendre_apercu()
+    assert demandes == ['abc 2', '']
+    menu.close()
+    assert demandes == ['abc 2', '']                      # déjà revenu : pas de 2e retour
+
+
+def test_entree_fin_d_apercu_avant_le_choix(bouton):
+    evenements = []
+    bouton.apercuDemande.connect(lambda n: evenements.append(('apercu', n)))
+    bouton.currentTextChanged.connect(lambda n: evenements.append(('choix', n)))
+    menu = _ouvrir(bouton)
+    QTest.keyClicks(menu.champ_filtre, 'zeb')
+    _attendre_apercu()
+    QTest.keyClick(menu.champ_filtre, Qt.Key_Return)
+    assert evenements == [('apercu', 'Zèbre'), ('apercu', ''), ('choix', 'Zèbre')]

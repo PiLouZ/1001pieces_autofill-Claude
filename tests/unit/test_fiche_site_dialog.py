@@ -688,3 +688,67 @@ def test_cmd_entree_depuis_l_editeur(qapp, dialogue):
     QTest.keyClick(d.editeur_description, Qt.Key_Return, Qt.ControlModifier)
     assert appels == [1]
     assert '\n' not in d.editeur_description.toPlainText()
+
+
+# --- Aperçu en direct des gabarits -------------------------------------------------------
+
+class _FicheProduitCompteur:
+    def __init__(self):
+        self.appels = []
+
+    def rendre(self, ctx, nom):
+        self.appels.append(nom)
+        return {'html': f'<p>gabarit {nom}</p>'}
+
+
+def test_apercu_description_sans_rien_appliquer(dialogue):
+    d = dialogue
+    d.ctx_fiche = object()
+    d.main_window.fiche_produit_service = service = _FicheProduitCompteur()
+    d.gabarit_fiche.apercuDemande.emit('A')
+    assert 'gabarit A' in d.apercu_description.toPlainText()
+    assert d.bandeau_apercu_description.isVisible()
+    assert "Aperçu : A" in d.bandeau_apercu_description.text()
+    assert d.fiche.description == '<p>x</p>'                       # la fiche ne change pas
+    assert d.gabarit_fiche.currentText() == 'b'
+    d.gabarit_fiche.apercuDemande.emit('A')                        # 2e survol : rendu en cache
+    assert service.appels == ['A']
+    d.gabarit_fiche.apercuDemande.emit('')                         # fin : rendu d'avant
+    assert not d.bandeau_apercu_description.isVisible()
+    assert d.apercu_description.toPlainText().strip() == 'x'
+
+
+def test_apercu_garde_les_retouches(dialogue):
+    d = dialogue
+    d.ctx_fiche = object()
+    d.main_window.fiche_produit_service = _FicheProduitCompteur()
+    d.bouton_modifier_description.click()
+    d.editeur_description.setPlainText('<p>mes retouches</p>')
+    d.gabarit_fiche.apercuDemande.emit('A')                        # mode Modifier : pas d'aperçu
+    assert not d.bandeau_apercu_description.isVisible()
+    assert d.editeur_description.toPlainText() == '<p>mes retouches</p>'
+    d.bouton_modifier_description.click()                          # retour à l'aperçu rendu
+    d.gabarit_fiche.apercuDemande.emit('A')
+    assert 'gabarit A' in d.apercu_description.toPlainText()
+    d.gabarit_fiche.apercuDemande.emit('')
+    assert 'mes retouches' in d.apercu_description.toPlainText()
+    assert d.fiche.description == '<p>mes retouches</p>' and d._description_retouchee
+
+
+def test_apercu_du_nom_dans_la_carte_seulement(dialogue):
+    d = dialogue
+
+    class _Titre:
+        def rendre(self, ctx, nom):
+            return {'html': f'Titre <{nom}>'}
+
+    d.ctx_titre = object()
+    d.main_window.titre_produit_service = _Titre()
+    nom_avant = d.champ_nom.text()
+    d.gabarit_titre.apercuDemande.emit('Zèbre')
+    assert d.apercu_nom.text() == '<b>Titre &lt;Zèbre&gt;</b>'
+    assert d.bandeau_apercu_nom.isVisible()
+    assert d.champ_nom.text() == nom_avant                         # le champ ne change pas
+    d.gabarit_titre.apercuDemande.emit('')
+    assert not d.bandeau_apercu_nom.isVisible()
+    assert nom_avant in d.apercu_nom.text()

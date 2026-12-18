@@ -7,12 +7,17 @@ récents. Ici, un bouton « ★ Fiche standard ▾ » ouvre MenuGabarits en mode
 sélecteur, sous le bouton : défaut en tête, filtre par mots, récents, gabarit
 courant coché.
 
+Aperçu en direct : parcourir le menu (souris ou ↑/↓) émet apercuDemande(nom)
+après un court délai, pour que la fiche affiche le rendu du gabarit en
+surbrillance sans rien appliquer ; la fermeture du menu émet apercuDemande('')
+avant le choix éventuel (Entrée ou clic), qui passe ensuite par currentTextChanged.
+
 Garde le sous-ensemble de l'API de QComboBox lu par la fiche et ses tests
 (currentText, setCurrentText, count, itemText, currentTextChanged) : la logique
 de la fiche (confirmation des retouches, retour au gabarit d'avant) ne change pas.
 """
 
-from PyQt5.QtCore import Qt, pyqtSignal
+from PyQt5.QtCore import Qt, QTimer, pyqtSignal
 from PyQt5.QtWidgets import QPushButton
 
 from src.utils.text_utils import cle_tri_naturel
@@ -24,9 +29,12 @@ class BoutonGabarit(QPushButton):
     """Bouton affichant le gabarit choisi ; clic, Espace ou Entrée ouvrent le menu."""
 
     currentTextChanged = pyqtSignal(str)
+    # Gabarit à montrer pendant le parcours du menu ; '' : revenir au rendu en cours
+    apercuDemande = pyqtSignal(str)
 
     LARGEUR_MIN = 200
     LARGEUR_MAX = 320
+    DELAI_APERCU_MS = 150     # parcours rapide au clavier : pas un rendu par ligne
 
     def __init__(self, noms, defaut, settings_fn, cle_recents, nom_accessible, parent=None):
         """
@@ -52,6 +60,14 @@ class BoutonGabarit(QPushButton):
                                           cle_recents, selecteur=True)
         self.menu_gabarits.triggered.connect(lambda action: self.setCurrentText(action.data()))
         self.menu_gabarits.aboutToShow.connect(self._preparer_menu)
+        self.menu_gabarits.hovered.connect(self._survol)
+        self.menu_gabarits.aboutToHide.connect(self._fin_apercu)
+        self._en_apercu = ''          # gabarit montré en aperçu ('' : aucun)
+        self._a_montrer = ''
+        self._minuterie_apercu = QTimer(self)
+        self._minuterie_apercu.setSingleShot(True)
+        self._minuterie_apercu.setInterval(self.DELAI_APERCU_MS)
+        self._minuterie_apercu.timeout.connect(self._montrer_apercu)
         self.setMenu(self.menu_gabarits)
         self.setEnabled(bool(self._noms))
         self.setCurrentText(self._defaut or (self._noms[0] if self._noms else ''))
@@ -95,3 +111,30 @@ class BoutonGabarit(QPushButton):
             if action.isChecked():
                 self.menu_gabarits.setActiveAction(action)
                 break
+
+    # ─── Aperçu en direct ────────────────────────────────────────────────
+
+    def _survol(self, action):
+        """Ligne en surbrillance (souris ou clavier) : aperçu après le délai. Les en-têtes,
+        le champ de filtre et « Aucun gabarit » ne sont pas des gabarits."""
+        nom = action.data() if action.isCheckable() else None
+        if not isinstance(nom, str) or not nom:
+            return
+        self._a_montrer = nom
+        self._minuterie_apercu.start()
+
+    def _montrer_apercu(self):
+        if not self.menu_gabarits.isVisible():
+            return
+        # Gabarit en cours : son rendu est déjà affiché, on y revient
+        nom = '' if self._a_montrer == self._courant else self._a_montrer
+        if nom != self._en_apercu:
+            self._en_apercu = nom
+            self.apercuDemande.emit(nom)
+
+    def _fin_apercu(self):
+        """Menu fermé (choix, Échap ou clic ailleurs) : rendu d'avant rétabli."""
+        self._minuterie_apercu.stop()
+        if self._en_apercu:
+            self._en_apercu = ''
+            self.apercuDemande.emit('')
