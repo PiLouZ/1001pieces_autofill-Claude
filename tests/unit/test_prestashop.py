@@ -269,3 +269,73 @@ def test_modifier_retire_les_champs_en_lecture_seule():
     methode, url, corps = envois[0]
     assert methode == 'PUT' and url.endswith('/api/products/19923')
     assert b'manufacturer_name' not in corps and b'<quantity>' not in corps and b'Ancien nom' in corps
+
+
+# --- Recherche libre d'une fiche (bandeau « Chercher une fiche… ») ---------------------------
+def test_chercher_fiche_par_numero_reference_et_nom():
+    """N° de fiche lu directement, puis références et noms : sans doublon, n° d'abord."""
+    t = _Transport({
+        'products/18056': (200, {'product': {'id': 18056, 'reference': 'NOTS136AA2294EZ', 'active': '1',
+                                             'name': [{'id': '1', 'value': 'Joint de porte'}],
+                                             'price': '10.000000', 'id_manufacturer': '3'}}),
+        'products': (200, {'products': [
+            {'id': 18056, 'reference': 'NOTS136AA2294EZ', 'active': '1', 'name': 'Joint de porte'},
+            {'id': 7, 'reference': 'X18056', 'active': '0', 'name': 'Autre'},
+            {'id': 8, 'reference': 'SANSRAPPORT', 'active': '1', 'name': 'Sans rapport'}]})})
+    site = SitePrestaShop(ClientPrestaShop('https://dev.1001pieces.com', 'x', t))
+    trouves = site.chercher_fiches('18056')
+    assert [(p.id, p.actif) for p in trouves] == [(18056, True), (7, False)]
+    assert trouves[0].nom == 'Joint de porte' and trouves[0].id_fabricant == 3
+    assert t.appels[0][1].split('?')[0].endswith('/products/18056')
+
+
+def test_chercher_fiche_numero_inconnu():
+    """Pas de fiche de ce n° (404) : pas d'erreur, la recherche par référence continue."""
+    t = _Transport({'products/99': (404, {'errors': [{'code': 0, 'message': 'introuvable'}]}),
+                    'products': (200, {'products': []})})
+    site = SitePrestaShop(ClientPrestaShop('https://dev.1001pieces.com', 'x', t))
+    assert site.chercher_fiches('99') == []
+
+
+def test_chercher_fiche_par_mots_du_nom():
+    """Le mot le plus long part au site, tous les mots filtrent ensuite (sans accents)."""
+    t = _Transport({'products': (200, {'products': [
+        {'id': 1, 'reference': 'A1', 'active': '1', 'name': 'Joint de porte réfrigérateur'},
+        {'id': 2, 'reference': 'A2', 'active': '1', 'name': 'Joint de cuve réfrigérateur'}]})})
+    site = SitePrestaShop(ClientPrestaShop('https://dev.1001pieces.com', 'x', t))
+    trouves = site.chercher_fiches('porte refrigerateur]%')
+    assert [p.id for p in trouves] == [1]
+    url_nom = t.appels[-1][1]
+    assert 'filter%5Bname%5D' in url_nom or 'filter[name]' in url_nom
+    assert 'refrigerateur' in url_nom and '%5D%25%5D' not in url_nom     # syntaxe des filtres préservée
+
+
+def test_chercher_fiche_vide():
+    t = _Transport({})
+    site = SitePrestaShop(ClientPrestaShop('https://dev.1001pieces.com', 'x', t))
+    assert site.chercher_fiches('  ') == [] and t.appels == []
+
+
+def test_erreur_porte_le_code_http():
+    t = _Transport({'products/5': (404, {'errors': [{'code': 0, 'message': 'introuvable'}]}),
+                    'products/6': (500, {'errors': [{'code': 0, 'message': 'panne'}]})})
+    c = ClientPrestaShop('https://dev.1001pieces.com', 'x', t)
+    with pytest.raises(ErreurPrestaShop) as e:
+        c.lire('products', 5)
+    assert e.value.code == 404
+
+
+def test_produits_par_id():
+    """Fiches liées relues par leur n° : 404 = absente (à oublier), autre erreur = levée."""
+    t = _Transport({'products/5': (404, {'errors': [{'code': 0, 'message': 'introuvable'}]}),
+                    'products/6': (500, {'errors': [{'code': 0, 'message': 'panne'}]}),
+                    'products/7': (200, {'product': {'id': 7, 'reference': 'GAU1', 'active': '0',
+                                                     'name': [{'id': '1', 'value': 'Joint'}]}})})
+    site = SitePrestaShop(ClientPrestaShop('https://dev.1001pieces.com', 'x', t))
+    lus, absents = site.produits_par_id([7, 5, 7])
+    assert [(p.id, p.reference, p.actif, p.nom) for p in lus] == [(7, 'GAU1', False, 'Joint')]
+    assert absents == [5] and len(t.appels) == 2
+    with pytest.raises(ErreurPrestaShop):
+        site.produits_par_id([6])
+    with pytest.raises(ErreurPrestaShop):                 # recherche : une panne n'est pas « aucune fiche »
+        site.chercher_fiches('6')
