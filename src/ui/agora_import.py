@@ -29,10 +29,11 @@ from PyQt5.QtWidgets import (
 import qtawesome as qta
 
 from src.core.logger import app_logger
-from src.utils.agora.apprentissage import apprendre_depuis_base, dernier_apprentissage
+from src.utils.agora.apprentissage import (Correspondances, apprendre_depuis_base,
+                                          dernier_apprentissage)
 from src.utils.agora.client import (APPAREILS, INFO, ClientAgora, ErreurAgora,
                                     lire_cle)
-from src.utils.agora.conversion import (cle_marque, code_emg_propose, libelle_piece,
+from src.utils.agora.conversion import (LignesAppareils, cle_marque, code_emg_propose, libelle_piece,
                                         lignes_appareils, prix_emg)
 from src.utils.agora.myspace import (COMMANDABLE, CONSTRUCTEURS, GENRES, SANS_FICHIER,
                                      FamilleAgora, FamillesMySpace, charger_fichiers,
@@ -141,6 +142,7 @@ class SaisieAgora(QDialog):
         self.cas: Dict[str, Optional[list]] = {}
         self._thread = None
         self._marques: Optional[Dict[str, str]] = None
+        self._correspondances = None        # votes appris (chargés au premier besoin)
         self._site = None                   # webservice du site (anti-doublon), si configuré
         self._tache_site = None
         self._texte_famille_courant = ''
@@ -361,6 +363,7 @@ class SaisieAgora(QDialog):
             return
         if comptes:
             app_logger.info(f"[Agora] MySpace chargé : {sum(comptes.values())} lignes, {len(comptes)} fichiers")
+        self._correspondances = None        # votes recalculés : relus au prochain calcul
         self._maj_myspace()
         echec = getattr(tache, 'erreur_apprentissage', '')
         if echec:
@@ -539,6 +542,22 @@ class SaisieAgora(QDialog):
                 self._marques.setdefault(cle_marque(marque), marque)
         return self._marques
 
+    def _correspondances_apprises(self):
+        """Types et marques appris par vote (agora.db), lus une fois par fenêtre.
+        Tables vides (jamais apprises) : aucun vote, les règles décident comme avant.
+        Lecture impossible : None, règles seules."""
+        if self._correspondances is None:
+            try:
+                self._correspondances = Correspondances(self.base)
+            except Exception as e:
+                app_logger.error(f"[Agora] Correspondances MySpace illisibles, règles seules : {e}")
+                return None
+        return self._correspondances
+
+    def _lignes_appareils(self, cas: list) -> LignesAppareils:
+        return lignes_appareils(cas, lambda a: self.familles.produits(a, self.constructeur),
+                                self._marques_connues(), self._correspondances_apprises())
+
     def _agora_repond(self, r: dict):
         self._thread = None
         self.bouton_chercher.setEnabled(True)
@@ -600,8 +619,7 @@ class SaisieAgora(QDialog):
         for ref, cas in self.cas.items():
             if not cas:
                 continue
-            lignes = lignes_appareils(cas, lambda a: self.familles.produits(a, self.constructeur),
-                                      self._marques_connues())
+            lignes = self._lignes_appareils(cas)
             if ref == courante:
                 relations = {'remplace': anciennes, 'associee': associee or ''}
             elif ref == associee:
@@ -654,8 +672,7 @@ class SaisieAgora(QDialog):
             return
         QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
-            self.lignes = lignes_appareils(
-                tous, lambda a: self.familles.produits(a, self.constructeur), self._marques_connues())
+            self.lignes = self._lignes_appareils(tous)
         finally:
             QApplication.restoreOverrideCursor()
 
