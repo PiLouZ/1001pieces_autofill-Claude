@@ -141,3 +141,49 @@ class TestMenuAvecRecherche:
         assert [a.text() for a in menu._actions_recents] == ['Zèbre']
         assert len(_visibles(menu)) == 8  # 1 récent + 7 gabarits
         menu.close()
+
+
+class TestModeSelecteur:
+    """Bouton « Gabarit » de la fiche : défaut en tête, coche, défaut jamais en récent."""
+
+    def _selecteur(self, bouton, noms=NOMS, reglages=None):
+        reglages = reglages if reglages is not None else ReglagesFactices()
+        return MenuGabarits(bouton, noms, 'Défaut', lambda: reglages, CLE, selecteur=True), reglages
+
+    def test_peu_de_gabarits_defaut_en_tete_puis_separateur(self, bouton):
+        menu, _ = self._selecteur(bouton, ['b', 'Défaut', 'a 2'])
+        assert not menu.avec_recherche
+        actions = menu.actions()
+        assert actions[0].text() == '★ Défaut  (par défaut)' and actions[0].data() == 'Défaut'
+        assert actions[1].isSeparator()
+        assert [a.text() for a in actions[2:]] == ['a 2', 'b']
+        assert all(a.isCheckable() for a in actions if not a.isSeparator())
+
+    def test_seuil_de_recherche_compte_le_defaut(self, bouton):
+        menu, _ = self._selecteur(bouton, ['Défaut', 'a', 'b', 'c', 'd', 'e'])
+        assert menu.avec_recherche
+
+    def test_defaut_premier_resultat_et_filtre_sur_le_nom(self, bouton):
+        menu, _ = self._selecteur(bouton)
+        _ouvrir(menu)
+        assert _visibles(menu)[0] == '★ Défaut  (par défaut)'
+        menu.champ_filtre.setText('defaut')
+        assert _visibles(menu) == ['★ Défaut  (par défaut)']
+        menu.champ_filtre.setText('par')                     # « par défaut » n'est pas dans le nom
+        assert _visibles(menu) == []
+        menu.close()
+
+    def test_cocher_y_compris_les_recents(self, bouton):
+        menu, _ = self._selecteur(bouton, reglages=ReglagesFactices({CLE: ['gamma', 'Défaut']}))
+        _ouvrir(menu)
+        assert [a.data() for a in menu._actions_recents] == ['gamma']    # défaut écarté
+        menu.cocher('gamma')
+        assert sorted(a.data() for a in menu.actions() if a.isChecked()) == ['gamma', 'gamma']
+        menu.cocher('Défaut')
+        assert [a.data() for a in menu.actions() if a.isChecked()] == ['Défaut']
+        menu.close()
+
+    def test_mode_normal_inchange(self, bouton):
+        menu, _, _ = _menu(bouton)
+        assert menu._defaut is None
+        assert not any(a.isCheckable() for a in menu.actions())

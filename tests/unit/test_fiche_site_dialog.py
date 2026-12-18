@@ -117,6 +117,15 @@ def test_gabarits_tries(dialogue):
     assert g.currentText() == 'défaut titre'
 
 
+def test_gabarits_boutons_accessibles(dialogue):
+    from src.ui.bouton_gabarit import BoutonGabarit
+    assert isinstance(dialogue.gabarit_titre, BoutonGabarit)
+    assert isinstance(dialogue.gabarit_fiche, BoutonGabarit)
+    assert dialogue.gabarit_titre.accessibleName() == "Gabarit du nom"
+    assert dialogue.gabarit_fiche.accessibleName() == "Gabarit de la description"
+    assert dialogue.gabarit_titre.text() == '\u2605 défaut titre'      # défaut repéré par l'étoile
+
+
 def test_prix_calcule(dialogue):
     dialogue.champ_prix.setText("10*1,2")
     assert "= 12,00 € TTC" in dialogue.prix_ht.text() and "10,00 € HT" in dialogue.prix_ht.text()
