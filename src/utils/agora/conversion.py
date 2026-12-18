@@ -19,16 +19,59 @@ from typing import Callable, Dict, Iterable, List, Optional, Tuple
 # référence » (Pierre-Louis, 2026-12-11) : l'en-tête est reconnu tel quel au mapping
 ENTETES = ['Ref technique', 'Ref commerciale', 'Marque', 'Type', 'Autre référence']
 
-# Désignation du référentiel produits (français) → type de l'outil ; 1re règle qui s'applique
+# Désignation du référentiel produits MySpace → type de l'outil ; 1re règle qui s'applique,
+# donc l'ordre compte (mesuré sur la base le 2026-12-17). « ^motif » : la désignation
+# commence par le motif (abréviations « LV60… », « LLPOSE… », « FEE … » : cherchées
+# n'importe où, « lv » trouverait aussi « SILVER »). Un type vide arrête la recherche.
 _TYPES = [
-    ('lave-vaisselle', 'Lave-vaisselle'), ('lave vaisselle', 'Lave-vaisselle'),
-    ('lavante', 'Lavante-séchante'), ('lave-linge', 'Lave-linge'), ('lave linge', 'Lave-linge'),
-    ('machine a laver', 'Lave-linge'), ('seche-linge', 'Sèche-linge'), ('seche linge', 'Sèche-linge'),
-    ('micro-ondes', 'Micro-ondes'), ('micro ondes', 'Micro-ondes'),
-    ('four', 'Four'), ('cuisiniere', 'Cuisinière'), ('table de cuisson', 'Plaque'),
-    ('tables / plaques', 'Plaque'), ('plaque', 'Plaque'), ('hotte', 'Hotte'),
-    ('congel', 'Congélateur'), ('combine', 'Réfrigérateur'), ('refrig', 'Réfrigérateur'),
-    ('frigo', 'Réfrigérateur'), ('cave a vin', 'Cave à vin'), ('aspirateur', 'Aspirateur'),
+    # Accessoires d'abord : un kit ou un accessoire n'est pas l'appareil qu'il cite
+    ('accessoire', ''), ('set de recyclage', 'Kit de recyclage'), ('kit de recyclage', 'Kit de recyclage'),
+    # Lavage : la lavante-séchante avant le lave-linge (« Lave-linge séchant »)
+    ('lave-vaisselle', 'Lave-vaisselle'), ('lave vaisselle', 'Lave-vaisselle'), ('lave-vaiss', 'Lave-vaisselle'),
+    ('lava vaisselle', 'Lave-vaisselle'), ('dishwasher', 'Lave-vaisselle'),
+    ('^lv ', 'Lave-vaisselle'), ('^lv60', 'Lave-vaisselle'),
+    ('lavante', 'Lavante-séchante'), ('lave-linge sechant', 'Lavante-séchante'),
+    ('lave linge sechant', 'Lavante-séchante'), ('machine a laver-sech', 'Lavante-séchante'),
+    ('washer dryer', 'Lavante-séchante'), ('washer-dryer', 'Lavante-séchante'),
+    ('washing machine-dry', 'Lavante-séchante'),
+    ('lave-linge', 'Lave-linge'), ('lave linge', 'Lave-linge'), ('machine a laver', 'Lave-linge'),
+    ('washing machine', 'Lave-linge'), ('front loader', 'Lave-linge'), ('eurowasher', 'Lave-linge'),
+    ('^ll', 'Lave-linge'),
+    ('seche-linge', 'Sèche-linge'), ('seche linge', 'Sèche-linge'), ('tumble dryer', 'Sèche-linge'),
+    ('^sl ', 'Sèche-linge'), ('sechoir a linge', 'Sèche-linge'),
+    # Cuisson : four combiné, micro-ondes et four vapeur avant « four »
+    ('micro-ondes combine', 'Four combiné micro-ondes'), ('oven w/ integr. microw', 'Four combiné micro-ondes'),
+    ('oven with microwave', 'Four combiné micro-ondes'), ('oven + microwave', 'Four combiné micro-ondes'),
+    ('combi mo', 'Four combiné micro-ondes'), ('combine mo', 'Four combiné micro-ondes'),
+    ('four combi encastrable', 'Four combiné micro-ondes'), ('four combi compact', 'Four combiné micro-ondes'),
+    ('micro-onde', 'Micro-ondes'), ('micro onde', 'Micro-ondes'), ('microonde', 'Micro-ondes'),
+    ('microwave', 'Micro-ondes'), ('^fmo', 'Micro-ondes'),
+    ('four vapeur', 'Four vapeur'), ('four a vapeur', 'Four vapeur'),
+    ('four de cuisson a la vapeur', 'Four vapeur'), ('combivap', 'Four vapeur'), ('steamoven', 'Four vapeur'),
+    ('cuisiniere', 'Cuisinière'), ('cooker', 'Cuisinière'), ('^cs ', 'Cuisinière'),
+    ('centre de cuisson', 'Cuisinière'), ('fours posables', 'Cuisinière'),
+    ('cooktop', 'Plaque'), ('hob', 'Plaque'),
+    ('four', 'Four'), ('oven', 'Four'), ('^fee ', 'Four'),
+    ('^table top', 'Réfrigérateur'),
+    ('table de cuisson', 'Plaque'), ('tables / plaques', 'Plaque'), ('plaque', 'Plaque'), ('^table', 'Plaque'),
+    ('foyer', 'Plaque'), ('taque', 'Plaque'),
+    ('hotte', 'Hotte'), ('^hot.', 'Hotte'), ('chemine', 'Hotte'), ('hood', 'Hotte'),
+    # Froid : cave avant combiné, réfrigérateur avant congélateur (« combiné réfrigérateur-congélateur »)
+    ('cave a vin', 'Cave à vin'), ('cave vin', 'Cave à vin'), ('vieillis', 'Cave à vin'),
+    ('climatisation des v', 'Cave à vin'), ('armoire des vins', 'Cave à vin'),
+    ('combine', 'Réfrigérateur'), ('combi', 'Réfrigérateur'),
+    ('refr', 'Réfrigérateur'), ('refigera', 'Réfrigérateur'), ('^ref ', 'Réfrigérateur'),
+    ('^ref.', 'Réfrigérateur'), ('fridge', 'Réfrigérateur'), ('frigo', 'Réfrigérateur'),
+    ('side by side', 'Réfrigérateur'), ('centre de conservation', 'Réfrigérateur'),
+    ('centre de fraicheur', 'Réfrigérateur'), ('centre de provision', 'Réfrigérateur'),
+    ('double-porte', 'Réfrigérateur'), ('double porte', 'Réfrigérateur'),
+    ('congel', 'Congélateur'), ('cong.', 'Congélateur'), ('freezer', 'Congélateur'), ('coffre', 'Congélateur'),
+    ('froid', 'Réfrigérateur'),
+    # Divers (« cafe » seul : couleur « VERRE CAFE » d'un réfrigérateur)
+    ('aspirateur', 'Aspirateur'), ('^aspi ', 'Aspirateur'),
+    ('espresso', 'Machine à café'), ('machine a cafe', 'Machine à café'), ('cafetiere', 'Machine à café'),
+    ('coffee machine', 'Machine à café'),
+    ('chauffe eau', 'Chauffe-eau'), ('chauffe-eau', 'Chauffe-eau'), ('radiateur', 'Chauffage'),
 ]
 # Marques génériques du référentiel : pas une marque d'appareil
 _MARQUES_VIDES = {'autresmarques', 'autremarque', 'divers', ''}
@@ -45,9 +88,9 @@ def cle_marque(marque: str) -> str:
 
 def type_depuis_designation(designation: str) -> str:
     """Type d'appareil d'après la désignation du référentiel ('' si inconnu)."""
-    d = sans_accents((designation or '').lower())
+    d = sans_accents((designation or '').lower()).strip()
     for motif, type_ in _TYPES:
-        if motif in d:
+        if d.startswith(motif[1:]) if motif.startswith('^') else motif in d:
             return type_
     return ''
 

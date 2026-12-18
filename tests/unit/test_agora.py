@@ -233,10 +233,138 @@ def test_marque_dans_designation():
     assert marque_dans_designation('LG 123', connues) == ''          # marque trop courte : ignorée
 
 
-def test_type_depuis_designation():
-    assert type_depuis_designation('COMB. RÉFRIGÉ.-CONGÉL.-ENCASTR') == 'Congélateur'
-    assert type_depuis_designation('Four micro-ondes 17 litres') == 'Micro-ondes'
-    assert type_depuis_designation('GS60BISM') == ''
+# Désignations réelles du référentiel MySpace → type saisi en base (mesures du 2026-12-17)
+_DESIGNATIONS_TYPES = [
+    # Ordre : réfrigérateur avant congélateur (le combiné était classé Congélateur)
+    ('COMB. RÉFRIGÉ.-CONGÉL.-ENCASTR', 'Réfrigérateur'),
+    ('COMBINÉ RÉFRIGÉRATEUR-CONGÉLAT', 'Réfrigérateur'),
+    ('RÉFRIGÉRATEUR-CONGÉLATEUR-CONG', 'Réfrigérateur'),
+    ("Vario combi réfr./congél. 36''", 'Réfrigérateur'),
+    ('RÉFR.-CONGÉLATEUR-CONGÉL. EN H', 'Réfrigérateur'),
+    ('Free-standing fridge-freezer', 'Réfrigérateur'),
+    ('Combi posable / Froid statique', 'Réfrigérateur'),
+    ('Armoire posable / Froid statique', 'Réfrigérateur'),
+    ('Side by side', 'Réfrigérateur'),
+    ('Centre de conservation indépendant', 'Réfrigérateur'),
+    ('Centre de fraîcheur', 'Réfrigérateur'),
+    ('Centre de Provision,', 'Réfrigérateur'),
+    ('Double-porte encastrable', 'Réfrigérateur'),
+    ('Double portes posable / Froid Ventilé', 'Réfrigérateur'),
+    ('REF 2 PORTES', 'Réfrigérateur'),
+    ('REF.POSE/L S.FREEZER --', 'Réfrigérateur'),
+    ('REFIGERATUEUR-POSE LIBRE-VENTI', 'Réfrigérateur'),
+    ('Table top', 'Réfrigérateur'),
+    ('Réfrigérateur encastrable', 'Réfrigérateur'),
+    ('Frigo américain', 'Réfrigérateur'),
+    ('Congélateur-armoire pose libre', 'Congélateur'),
+    ('CONGÉLATEUR-MODELE TABLE-TOP-A', 'Congélateur'),
+    ('COFFRE NÉGATIF STATIQUE', 'Congélateur'),
+    ("Vario cong. 24''/distr. glace G", 'Congélateur'),
+    ('Vario 400 freezer, ice, 45,7cm', 'Congélateur'),
+    # Cave à vin avant combiné
+    ('CAVE COMBINEE VIEILLIS. DES VI', 'Cave à vin'),
+    ('CAVE VIEILLISSEMENT VINS-MODEL', 'Cave à vin'),
+    ('ARMOIRE DE CLIMATISATION DES V', 'Cave à vin'),
+    ('ARMOIRE DES VINS EN POSE LIBRE', 'Cave à vin'),
+    ('CAVE VIN VARIO400 L45,7CM', 'Cave à vin'),
+    ('Cave a vin', 'Cave à vin'),
+    # Micro-ondes et four combiné avant « four »
+    ('Four a Microondes Go', 'Micro-ondes'),
+    ('Fours compacts a micro-onde', 'Micro-ondes'),
+    ('Microondes', 'Micro-ondes'),
+    ('Built-in microwave oven', 'Micro-ondes'),
+    ('FMO ELEC. AVEC GRILL --', 'Micro-ondes'),
+    ('Four micro-ondes 17 litres', 'Micro-ondes'),
+    ('Micro ondes encastrable', 'Micro-ondes'),
+    ('Four compact + micro-ondes combiné', 'Four combiné micro-ondes'),
+    ('Compact built-in oven w/ integr. microw.', 'Four combiné micro-ondes'),
+    ('Oven with microwave', 'Four combiné micro-ondes'),
+    ('Electric built-in oven + microwave 45cm', 'Four combiné micro-ondes'),
+    ('FOUR COMPACT COMBI MO H45 45L NOIR', 'Four combiné micro-ondes'),
+    ('FOUR COMBINE MO PYROLYSE HC BLACKSTEEL', 'Four combiné micro-ondes'),
+    ('Four combi encastrable', 'Four combiné micro-ondes'),
+    ('Four combi compact - gourmet', 'Four combiné micro-ondes'),
+    # Four vapeur avant « four »
+    ('Four a vapeur', 'Four vapeur'),
+    ('Four vapeur', 'Four vapeur'),
+    ('Four de cuisson a la vapeur', 'Four vapeur'),
+    ('Combivap. 60cm serie 400 inox ch.G cde.H', 'Four vapeur'),
+    ('Steamoven 60cm 400series ANT L ctr.T', 'Four vapeur'),
+    # Cuisinière (encastrable comprise : décision du 2026-12-17)
+    ('Cuisiniere Encastrab', 'Cuisinière'),
+    ('Cuisiniere électrique encastrable', 'Cuisinière'),
+    ('Cuisiniere Verticale', 'Cuisinière'),
+    ('Built-in cooker', 'Cuisinière'),
+    ('CS MIXTE FOUR PYRO. --', 'Cuisinière'),
+    ('Centre de cuisson a gaz', 'Cuisinière'),
+    ('FOURS POSABLES GAZ', 'Cuisinière'),
+    # Four
+    ('Electric built-in oven', 'Four'),
+    ('FEE PYRO CHAL TOURN --', 'Four'),
+    ('Four encastrable', 'Four'),
+    # Plaque (hob avant oven)
+    ('TABLE A INDUCTION --', 'Plaque'),
+    ('TABLE GAZ 4FEUX', 'Plaque'),
+    ('TABLE DE CUISSON', 'Plaque'),
+    ('Tables / plaques gaz', 'Plaque'),
+    ('Plaque de Cuisson Induction', 'Plaque'),
+    ('Foyer électrique', 'Plaque'),
+    ('Taque électrique', 'Plaque'),
+    ('Electric cooktop', 'Plaque'),
+    ('Induction hob, oven control', 'Plaque'),
+    # Hotte et kit de recyclage
+    ('Hotte encastrable', 'Hotte'),
+    ('hot.-cheminées en appui mural', 'Hotte'),
+    ('Cheminées', 'Hotte'),
+    ('Flat hood', 'Hotte'),
+    ('SET DE RECYCLAGE HOTTE ILOT', 'Kit de recyclage'),
+    ('Kit de recyclage CleanAir', 'Kit de recyclage'),
+    # Lavage
+    ('Lave-linge séchant', 'Lavante-séchante'),
+    ('Machine a laver-Sech', 'Lavante-séchante'),
+    ('Washing Machine-Drye', 'Lavante-séchante'),
+    ('Washer dryer', 'Lavante-séchante'),
+    ('LAVANTE-SECHANTE --', 'Lavante-séchante'),
+    ('Lave-linge hublot', 'Lave-linge'),
+    ('Machine a laver', 'Lave-linge'),
+    ('Washing Machine', 'Lave-linge'),
+    ('FRONT LOADER', 'Lave-linge'),
+    ('EuroWasher', 'Lave-linge'),
+    ('LLPOSE/L/T ESSOR.VAR --', 'Lave-linge'),
+    ('LL POSE/L TOP --', 'Lave-linge'),
+    ('Seche-linge Front a Evac.', 'Sèche-linge'),
+    ('Tumble Dryer', 'Sèche-linge'),
+    ('SL FRONTAL CONDENS. --', 'Sèche-linge'),
+    ('Sechoir a Linge', 'Sèche-linge'),
+    ('Lave-vaisselle intégrable', 'Lave-vaisselle'),
+    ('Lave-vaiss. 60 cm enc./sous plan trav.', 'Lave-vaisselle'),
+    ('Lava Vaisselle', 'Lave-vaisselle'),
+    ('Dishwashers 60 cm built-in/built-under', 'Lave-vaisselle'),
+    ('LV60 TT INT 14CVTS 44DB 6PG 5T AAA', 'Lave-vaisselle'),
+    ('LV ENCAST/INT. 60CM --', 'Lave-vaisselle'),
+    # Divers
+    ('Aspirateur-Traineau', 'Aspirateur'),
+    ('ASPI SANS SAC', 'Aspirateur'),
+    ('Machine a espresso entierement automat.', 'Machine à café'),
+    ('MACHINE A CAFE ENCASTRABLE 45CM', 'Machine à café'),
+    ('Cafetiere automatique integrable', 'Machine à café'),
+    ('Fully automatic coffee machine', 'Machine à café'),
+    ('CHAUFFE EAU', 'Chauffe-eau'),
+    ('RADIATEUR --', 'Chauffage'),
+    # Rien : accessoire, couleur « café », référence en guise de désignation
+    ('Accessoire', ''),
+    ('COMBI NO-FROST 287L A+ 60CM VERRE CAFE', 'Réfrigérateur'),
+    ('ESPRESSO SILVER', 'Machine à café'),
+    ('GS60BISM', ''),
+    ('LVL9E2XZ', ''),
+    ('', ''),
+    (None, ''),
+]
+
+
+@pytest.mark.parametrize('designation,type_attendu', _DESIGNATIONS_TYPES)
+def test_type_depuis_designation(designation, type_attendu):
+    assert type_depuis_designation(designation) == type_attendu
 
 
 def test_prix_emg():
