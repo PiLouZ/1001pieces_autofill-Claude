@@ -12,8 +12,7 @@ recalculés au chargement des fichiers MySpace et à la demande. Le seuil n'est
 appliqué qu'à la lecture (Config.MYSPACE_VOTE_PART_MIN / _APPAREILS_MIN) : on peut
 le changer sans recalculer.
 
-Lecture d'un type : règle imposée par l'utilisateur, sinon vote net, sinon les
-règles de désignation (conversion._TYPES). D'une marque : vote net, sinon
+Lecture d'un type : vote net, sinon les règles de désignation (conversion._TYPES). D'une marque : vote net, sinon
 marque_canonique puis marque_dans_designation.
 """
 
@@ -27,11 +26,11 @@ from pathlib import Path
 from typing import Callable, Dict, Iterable, Optional, Tuple
 
 from .conversion import (cle_marque, marque_canonique, marque_dans_designation,
-                         sans_accents, type_depuis_designation, type_impose)
+                         sans_accents, type_depuis_designation)
 from .stockage import BaseAgora, cle_ref
 
 # Origine d'une valeur lue (pour la preuve affichée par les lots suivants)
-IMPOSEE, VOTE, REGLE = 'règle imposée', 'vote', 'règle'
+VOTE, REGLE = 'vote', 'règle'
 _DETAIL_MAX = 5           # voix gardées par clé, pour la preuve
 
 
@@ -207,10 +206,7 @@ class Correspondances:
         return self._net(self._marques.get(cle_marque(marque_myspace)))
 
     def type_appareil(self, designation: str) -> Tuple[str, str]:
-        """(type, origine) : règle imposée, vote net, règles de désignation ; ('', '')."""
-        impose = type_impose(designation)
-        if impose:
-            return impose, IMPOSEE
+        """(type, origine) : vote net, sinon règles de désignation ; ('', '')."""
         vote = self.vote_type(designation)
         if vote:
             return vote.valeur, VOTE

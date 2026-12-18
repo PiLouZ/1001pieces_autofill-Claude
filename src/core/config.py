@@ -123,8 +123,8 @@ class Config:
     # Correspondances MySpace apprises par vote (src/utils/agora/apprentissage.py) :
     # désignation → type et marque MySpace → marque de l'outil. Mesuré le 2026-12-18
     # en apprenant avant le 2026-07-01, vérifié sur les 63 756 appareils créés depuis :
-    # types justes 53,7 % → 55,1 % (règle imposée Cuisinière comprise ; 1 129 appareils
-    # de plus typés, justes 1 109 fois), marques 88,4 % → 90,2 % (faux 1 849 → 681).
+    # types justes 55,7 % → 57,2 % (1 128 appareils de plus typés), marques
+    # 88,4 % → 90,2 % (faux 1 849 → 681).
     # 95 % sur 5 appareils couvre un peu moins sans moins d'erreurs.
     MYSPACE_VOTE_PART_MIN = 0.90
     MYSPACE_VOTE_APPAREILS_MIN = 3

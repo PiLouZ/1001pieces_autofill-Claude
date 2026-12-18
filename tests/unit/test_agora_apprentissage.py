@@ -5,10 +5,9 @@ import sqlite3
 
 import pytest
 
-from src.utils.agora.apprentissage import (IMPOSEE, REGLE, VOTE, Correspondances, Vote,
+from src.utils.agora.apprentissage import (REGLE, VOTE, Correspondances, Vote,
                                            apprendre, apprendre_depuis_base, cle_designation,
                                            dernier_apprentissage)
-from src.utils.agora.conversion import type_impose
 from src.utils.agora.myspace import charger_fichiers
 from src.utils.agora.stockage import BaseAgora
 
@@ -23,6 +22,8 @@ PRODUITS = [
     *[_produit(f'CE{i}', '', 'HOTPOINT', 'Cuisinière électrique encastrable') for i in range(5)],
     *[_produit(f'PA{i}', '', 'Bosch', 'Divers froid') for i in range(4)],
     _produit('DEUX', '', 'Bosch', 'Désignation à deux'),
+    # Agora mêle posables et encastrées sous « Cuisinière verticale » : ici 3 Four
+    *[_produit(f'CV{i}', '', 'BALAY', 'Cuisinière verticale') for i in range(3)],
     _produit('', 'SEULE-COM', 'ARISTON', 'Four a Microondes'),
     # Même réf. technique : la ligne avec une marque l'emporte
     _produit('DOUBLE', '', '', 'Sans marque'),
@@ -46,6 +47,7 @@ APPAREILS = [
     ('Réfrigérateur', 'Bosch', 'PA0', ''), ('Réfrigérateur', 'Bosch', 'PA1', ''),
     ('Réfrigérateur', 'Bosch', 'PA2', ''), ('Congélateur', 'Siemens', 'PA3', ''),
     ('Plaque', 'Bosch', 'DEUX', ''),
+    *[('Four', 'Balay', f'CV{i}', '') for i in range(3)],
     ('Micro-ondes', 'Hotpoint-Ariston', 'inconnue', 'seule com'),   # rapproché par la réf. com.
     ('Lave-vaisselle', 'Bosch', 'DOUBLE', ''),
     ('', '', 'LS0', ''),                        # sans type ni marque : ne vote pas
@@ -61,14 +63,6 @@ def _table(base, table):
 def test_cle_designation():
     assert cle_designation("  COMBINÉ   Réfrigérateur ") == 'combine refrigerateur'
     assert cle_designation(None) == ''
-
-
-def test_type_impose_cuisiniere_encastrable():
-    for d in ('Cuisinière électrique encastrable', 'CUISINIERE ENCASTRAB', 'Cuisiniere encastr.',
-              'Built-in cooker', 'Built-in/built-under cooker/oven'):
-        assert type_impose(d) == 'Cuisinière', d
-    for d in ('Cuisinière électrique indépendant', 'Four encastrable', 'Lave-linge', ''):
-        assert type_impose(d) == '', d
 
 
 def test_apprendre_compte_les_voix(base):
@@ -105,12 +99,15 @@ def test_seuils_a_la_lecture(base):
     assert Correspondances(base, part_min=0.9, appareils_min=6).vote_type('Lave-linge séchant') is None
 
 
-def test_type_imposee_puis_vote_puis_regle(base):
+def test_type_vote_puis_regle(base):
     apprendre(base, APPAREILS)
     c = Correspondances(base, part_min=0.9, appareils_min=3)
-    # Le vote dit Four (5 sur 5), la décision de l'utilisateur l'emporte
-    assert c.vote_type('Cuisinière électrique encastrable').valeur == 'Four'
-    assert c.type_appareil('Cuisinière électrique encastrable') == ('Cuisinière', IMPOSEE)
+    # Le vote (3 Four) l'emporte sur la règle (« cuisiniere » → Cuisinière)
+    assert c.type_appareil('Cuisinière verticale') == ('Four', VOTE)
+    assert Correspondances(base, part_min=0.9, appareils_min=4).type_appareil(
+        'Cuisinière verticale') == ('Cuisinière', REGLE)
+    # Vote et règle d'accord : un four encastrable
+    assert c.type_appareil('Cuisinière électrique encastrable') == ('Four', VOTE)
     assert c.type_appareil('Lave-linge séchant') == ('Lavante-séchante', VOTE)
     assert c.type_appareil('Plaque de cuisson induction') == ('Plaque', REGLE)
     assert c.type_appareil('XYZ123') == ('', '')
