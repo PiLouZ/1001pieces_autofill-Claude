@@ -642,6 +642,11 @@ class StyleManager:
         " subcontrol-position: center right; right: 8px; }"
     )
 
+    # Bandeau « Aperçu : gabarit » de la fiche pendant le parcours du menu de gabarits
+    # (texte #1f3a93 sur #e8f1fb : contraste ≈ 9:1)
+    BANDEAU_APERCU_GABARIT = ("color: #1f3a93; background: #e8f1fb; border: 1px solid #b6d0f0;"
+                              " border-radius: 4px; padding: 3px 8px; font-size: 11px;")
+
     # Rôle « Compact » : outils à l'intérieur d'une fenêtre (Parcourir, Ajouter une
     # colonne, Désélectionner tout, actions groupées) — contour discret, 11 px.
     SECONDARY_COMPACT_BUTTON = (

@@ -467,6 +467,9 @@ class FicheSiteDialog(QDialog):
             config.get_default_fiche_profile_name() if config else '', self._maj_description,
             self.CLE_RECENTS_FICHE, "Gabarit de la description")
         self._gabarit_fiche_retenu = self.gabarit_fiche.currentText()   # celui de la description
+        self._rendus_titre, self._rendus_fiche = {}, {}                 # aperçus en direct
+        self.gabarit_titre.apercuDemande.connect(self._apercu_gabarit_titre)
+        self.gabarit_fiche.apercuDemande.connect(self._apercu_gabarit_fiche)
         self.champ_categorie = self._choix_libre(CategoriesSite().categories, f.categorie)
         self.champ_categorie.currentTextChanged.connect(lambda *_: self._proposer_type_piece())
         self.champ_fabricant = self._choix_libre(sorted(set(FABRICANTS_SITE.values())), f.fabricant)
@@ -571,6 +574,8 @@ class FicheSiteDialog(QDialog):
             texte.addWidget(w)
         texte.addStretch(1)
         ligne.addLayout(texte, 1)
+        self.bandeau_apercu_nom = self._bandeau_apercu()
+        pose.addWidget(self.bandeau_apercu_nom)
         pose.addLayout(ligne)
         colonne.addWidget(carte)
 
@@ -619,6 +624,8 @@ class FicheSiteDialog(QDialog):
         self.resume_description = self._note()
         self.resume_description.setTextFormat(Qt.RichText)
         self.resume_description.linkActivated.connect(lambda *_: self._revenir_au_gabarit())
+        self.bandeau_apercu_description = self._bandeau_apercu()
+        pose.addWidget(self.bandeau_apercu_description)
         pose.addWidget(self.apercu_description, 1)
         pose.addWidget(self.editeur_description, 1)
         pose.addWidget(self.resume_description)
@@ -710,6 +717,56 @@ class FicheSiteDialog(QDialog):
         choix = BoutonGabarit(noms, defaut, self._reglages, cle_recents, nom_accessible)
         choix.currentTextChanged.connect(lambda *_: rappel())
         return choix
+
+    # ─── Aperçu en direct des gabarits (parcours du menu, rien n'est appliqué) ──
+
+    @staticmethod
+    def _bandeau_apercu() -> QLabel:
+        bandeau = QLabel()
+        bandeau.setStyleSheet(StyleManager.BANDEAU_APERCU_GABARIT)
+        bandeau.setWordWrap(True)
+        bandeau.setVisible(False)
+        return bandeau
+
+    @staticmethod
+    def _texte_bandeau(nom: str) -> str:
+        return f"Aperçu : {nom} · Entrée ou clic pour appliquer, Échap pour revenir"
+
+    def _rendu_en_cache(self, cache: dict, service, ctx, nom: str) -> str:
+        """Rendu d'un gabarit, calculé une fois par fenêtre (le contexte ne change pas)."""
+        if nom not in cache:
+            cache[nom] = service.rendre(ctx, nom)['html']
+        return cache[nom]
+
+    def _apercu_gabarit_fiche(self, nom: str):
+        """Description rendue avec le gabarit survolé, à l'écran seulement : ni la fiche,
+        ni la description du gabarit retenu, ni les retouches ne changent. Désactivé en
+        mode Modifier (le code HTML retouché reste sous les yeux)."""
+        bandeau = self.bandeau_apercu_description
+        if not nom or self.ctx_fiche is None or self.bouton_modifier_description.isChecked():
+            if bandeau.isVisible():
+                bandeau.setVisible(False)
+                self.apercu_description.setHtml(self.fiche.description)
+            return
+        self.apercu_description.setHtml(self._rendu_en_cache(
+            self._rendus_fiche, self.main_window.fiche_produit_service, self.ctx_fiche, nom))
+        bandeau.setText(self._texte_bandeau(nom))
+        bandeau.setVisible(True)
+
+    def _apercu_gabarit_titre(self, nom: str):
+        """Nom rendu avec le gabarit survolé, dans la carte « Aperçu sur le site » ;
+        le champ Nom de la fiche ne change pas."""
+        bandeau = self.bandeau_apercu_nom
+        if not nom or self.ctx_titre is None:
+            if bandeau.isVisible():
+                bandeau.setVisible(False)
+                self._maj_apercu()
+            return
+        titre = self._rendu_en_cache(
+            self._rendus_titre, self.main_window.titre_produit_service, self.ctx_titre, nom)
+        self.apercu_nom.setText(f"<b>{html.escape(titre)}</b>")
+        bandeau.setText(self._texte_bandeau(nom))
+        bandeau.setVisible(True)
 
     def _maj_titre(self):
         if self.ctx_titre is not None:
