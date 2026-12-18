@@ -7,7 +7,10 @@ Base locale d'Agora : `data/agora.db` (à côté de `appareils.db`, non suivie p
 - `myspace_pieces`, `myspace_produits`, `myspace_meta` : fichiers MySpace chargés ;
 - `myspace_vote_types`, `myspace_vote_marques` : correspondances désignation → type
   et marque MySpace → marque de l'outil, apprises par vote sur appareils.db
-  (apprentissage.py).
+  (apprentissage.py) ;
+- `fiches_site_liees` : fiche du site choisie à la main (bouton « Chercher une fiche… »
+  de la fiche PrestaShop) pour une référence ou un code, par environnement : l'outil
+  la propose d'office les fois suivantes.
 
 Une connexion par opération : la base est lue depuis le thread principal et
 depuis les threads d'appel à l'API.
@@ -19,7 +22,7 @@ import re
 import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timezone
-from typing import Any, Iterator, Optional, Tuple
+from typing import Any, Iterable, Iterator, List, Optional, Tuple
 
 _NON_ALNUM = re.compile(r'[^A-Z0-9]')
 
@@ -64,6 +67,14 @@ CREATE TABLE IF NOT EXISTS fiches_agora (
     prix_ttc      REAL,
     regle_prix    TEXT,
     importee_le   TEXT
+);
+CREATE TABLE IF NOT EXISTS fiches_site_liees (
+    env         TEXT NOT NULL,
+    cle         TEXT NOT NULL,
+    id_produit  INTEGER NOT NULL,
+    reference   TEXT,
+    le          TEXT NOT NULL,
+    PRIMARY KEY (env, cle)
 );
 CREATE TABLE IF NOT EXISTS agora_echecs (
     service  TEXT NOT NULL,
@@ -185,6 +196,31 @@ class BaseAgora:
             if isinstance(donnees, dict):
                 return int(cle.split('|', 1)[0]), donnees
         return None
+
+    # --- Fiches du site choisies à la main -------------------------------------------
+    def lier_fiche_site(self, env: str, cles: Iterable[str], id_produit: int, reference: str) -> None:
+        """Retient la fiche n° id_produit pour ces références ou codes (dans cet environnement)."""
+        le = datetime.now(timezone.utc).isoformat(timespec='seconds')
+        with self.connexion() as c:
+            c.executemany("INSERT OR REPLACE INTO fiches_site_liees VALUES (?, ?, ?, ?, ?)",
+                          [(env, k, int(id_produit), reference, le)
+                           for k in dict.fromkeys(cle_ref(x) for x in cles) if k])
+
+    def fiches_site_liees(self, env: str, cles: Iterable[str]) -> List[int]:
+        """N° des fiches retenues pour ces références ou codes, sans doublon."""
+        cles = [k for k in dict.fromkeys(cle_ref(x) for x in cles) if k]
+        if not cles:
+            return []
+        with self.connexion() as c:
+            rows = c.execute(f"SELECT id_produit FROM fiches_site_liees WHERE env = ? "
+                             f"AND cle IN ({','.join('?' * len(cles))}) ORDER BY le DESC",
+                             (env, *cles)).fetchall()
+        return list(dict.fromkeys(r[0] for r in rows))
+
+    def oublier_fiche_site(self, env: str, id_produit: int) -> None:
+        """Fiche disparue du site : ses liaisons sont oubliées."""
+        with self.connexion() as c:
+            c.execute("DELETE FROM fiches_site_liees WHERE env = ? AND id_produit = ?", (env, int(id_produit)))
 
     # --- Méta ---------------------------------------------------------------------------
     def meta(self, cle: str) -> Optional[str]:

@@ -16,12 +16,15 @@ from xml.sax.saxutils import escape
 
 from src.utils.agora.fiche import TVA
 
-from .client import ClientPrestaShop
+from .client import ClientPrestaShop, ErreurPrestaShop
 
 ID_LANGUE = 1                 # français, seule langue du site
 CARACTERISTIQUE_TYPE_PIECE = 42
 CARACTERISTIQUE_TYPE_APPAREIL = 47
 MAX_REFS_DOUBLON = 12
+MAX_RESULTATS_RECHERCHE = 30
+# Champs d'un produit lus pour l'anti-doublon et la recherche d'une fiche
+CHAMPS_PRODUIT = '[id,reference,active,name,price,id_manufacturer]'
 
 
 def cle(texte: str) -> str:
@@ -175,14 +178,65 @@ class SitePrestaShop:
             vues.update(cles)
             for ref in cles:
                 cherche, correspond = _recherche_reference(ref)
-                for p in self.client.lister('products', '[id,reference,active,name,price,id_manufacturer]',
+                for p in self.client.lister('products', CHAMPS_PRODUIT,
                                             {'reference': f'%[{cherche}]%'}, limite='20'):
                     if correspond(cle(p.get('reference')).upper()):
-                        trouves[int(p['id'])] = ProduitSite(int(p['id']), p.get('reference', ''),
-                                                           str(p.get('active')) == '1', _texte(p.get('name')),
-                                                           _nombre(p.get('price')),
-                                                           int(_nombre(p.get('id_manufacturer')) or 0) or None)
+                        trouves[int(p['id'])] = _produit_site(p)
         return list(trouves.values())
+
+    def chercher_fiches(self, texte: str, limite: int = MAX_RESULTATS_RECHERCHE) -> List[ProduitSite]:
+        """Recherche libre d'une fiche du site, quand l'anti-doublon ne l'a pas trouvée :
+        un n° de fiche, un morceau de référence ou des mots du nom. Dans cet ordre, sans
+        doublon, au plus `limite` fiches. Plus large que l'anti-doublon : c'est
+        l'utilisateur qui choisit ensuite la fiche à mettre à jour."""
+        texte = (texte or '').strip()
+        trouves: Dict[int, ProduitSite] = {}
+        numero = texte.lstrip('#').strip()
+        if numero.isdigit() and len(numero) <= 7:       # un n° de fiche (au-delà : une référence)
+            try:
+                p = self.client.lire('products', int(numero))
+            except ErreurPrestaShop as e:
+                if e.code != 404:                       # aucune fiche de ce n° : rien ; sinon l'erreur
+                    raise
+                p = {}
+            if p.get('id'):
+                trouves[int(p['id'])] = _produit_site(p)
+        ref = cle(texte).upper()
+        if len(ref) >= 3:
+            for p in self.client.lister('products', CHAMPS_PRODUIT, {'reference': f'%[{ref}]%'},
+                                        limite=str(limite), tri='[id_DESC]'):
+                if ref in cle(p.get('reference')).upper():
+                    trouves.setdefault(int(p['id']), _produit_site(p))
+        # Nom : le mot le plus long au site (filtre d'un seul tenant), tous les mots ensuite
+        # (crochets, % et | retirés : syntaxe des filtres du webservice)
+        bruts = [re.sub(r'[\[\]%|]', '', m) for m in texte.split()]
+        bruts = [m for m in bruts if len(cle(m)) >= 2]
+        mots = [cle(m) for m in bruts]
+        if mots:
+            plus_long = max(bruts, key=len)
+            for p in self.client.lister('products', CHAMPS_PRODUIT, {'name': f'%[{plus_long}]%'},
+                                        limite=str(limite * 2), tri='[id_DESC]'):
+                nom = cle(_texte(p.get('name')))
+                if all(m in nom for m in mots):
+                    trouves.setdefault(int(p['id']), _produit_site(p))
+        return list(trouves.values())[:limite]
+
+    def produits_par_id(self, ids: List[int]) -> Tuple[List[ProduitSite], List[int]]:
+        """(fiches lues, n° absents du site) : fiches retenues à la main, relues par leur n°.
+        Seule une fiche introuvable (404) compte comme absente ; un site injoignable lève."""
+        lus, absents = [], []
+        for ident in dict.fromkeys(int(i) for i in ids):
+            try:
+                p = self.client.lire('products', ident)
+            except ErreurPrestaShop as e:
+                if e.code != 404:
+                    raise
+                p = {}
+            if p.get('id'):
+                lus.append(_produit_site(p))
+            else:
+                absents.append(ident)
+        return lus, absents
 
     def type_piece_propose(self, id_categorie: int) -> Optional[str]:
         """Type de pièce le plus fréquent parmi les fiches de la catégorie."""
@@ -359,6 +413,13 @@ def _texte(valeur) -> str:
     if isinstance(valeur, list):
         return next((str(v.get('value', '')) for v in valeur if str(v.get('id')) == str(ID_LANGUE)), '')
     return str(valeur or '')
+
+
+def _produit_site(p: dict) -> ProduitSite:
+    """Produit lu sur le site (liste ou fiche complète) → ProduitSite."""
+    return ProduitSite(int(p['id']), p.get('reference', '') or '', str(p.get('active')) == '1',
+                       _texte(p.get('name')), _nombre(p.get('price')),
+                       int(_nombre(p.get('id_manufacturer')) or 0) or None)
 
 
 def _nombre(valeur) -> Optional[float]:

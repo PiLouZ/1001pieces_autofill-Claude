@@ -532,3 +532,18 @@ def test_regles_codes_fichier(tmp_path):
     regles = charger_regles(chemin)
     assert code_produit('140005565027', 3, regles) == 'TT140005565027'
     assert code_produit('2262143023', 3, regles) is None
+
+
+def test_fiches_site_liees(tmp_path):
+    """Fiche du site choisie à la main : retenue par environnement, pour la référence et
+    le code (clés normalisées), la plus récente d'abord ; oubliée si elle disparaît."""
+    base = BaseAgora(str(tmp_path / 'agora.db'))
+    base.lier_fiche_site('production', ['AA2294EZ', 's136-aa2294ez', ''], 18056, 'NOTS136AA2294EZ')
+    assert base.fiches_site_liees('production', ['aa2294ez']) == [18056]
+    assert base.fiches_site_liees('production', ['S136AA2294EZ', 'AUTRE']) == [18056]
+    assert base.fiches_site_liees('dev', ['AA2294EZ']) == []          # n° propres à chaque site
+    assert base.fiches_site_liees('production', []) == []
+    base.lier_fiche_site('production', ['AA2294EZ'], 20000, 'X')       # nouvelle fiche pour la réf.
+    assert base.fiches_site_liees('production', ['AA2294EZ', 'S136AA2294EZ']) == [20000, 18056]
+    base.oublier_fiche_site('production', 18056)
+    assert base.fiches_site_liees('production', ['S136AA2294EZ']) == []

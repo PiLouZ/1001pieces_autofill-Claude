@@ -771,3 +771,198 @@ def test_apercu_du_nom_dans_la_carte_seulement(dialogue):
     d.gabarit_titre.apercuDemande.emit('')
     assert not d.bandeau_apercu_nom.isVisible()
     assert nom_avant in d.apercu_nom.text()
+
+
+# --- Chercher une fiche du site (bandeau) ---------------------------------------------------
+def test_bouton_chercher_visible_une_fois_le_site_lu(dialogue):
+    assert not dialogue.bouton_chercher.isHidden()
+    dialogue._afficher_etat_site('erreur', "Site injoignable", reessayer=True)
+    assert dialogue.bouton_chercher.isHidden()
+
+
+def test_fiche_cherchee_choisie_pour_la_mise_a_jour(dialogue):
+    """Aucune fiche trouvée par l'outil : la fiche cherchée à la main rejoint la liste et
+    devient la cible de la mise à jour, code repris du site comme une fiche trouvée."""
+    from src.utils.prestashop.site import ProduitSite
+    produit = ProduitSite(18056, 'NOTS136AA2294EZ', True, 'Joint', 10.0)
+    dialogue._fiche_cherchee(produit)
+    assert dialogue.cible_maj is produit and dialogue.champ_code.text() == 'NOTS136AA2294EZ'
+    assert not dialogue.choix_cible.isHidden() and dialogue.choix_cible.currentData() == 18056
+    assert [dialogue.choix_cible.itemData(i) for i in range(dialogue.choix_cible.count())] == [18056, 0]
+    assert 'Mettre à jour la fiche n° 18056' in dialogue.bouton_creer.text()
+    assert 'n° 18056' in dialogue.etat_site.text()
+    dialogue._fiche_cherchee(produit)                   # déjà dans la liste : pas de doublon
+    assert dialogue.choix_cible.count() == 2
+
+
+def test_fiche_cherchee_parmi_des_fiches_trouvees(qapp, monkeypatch):
+    from src.utils.prestashop.site import ProduitSite
+    d = _dialogue_deux_fiches(monkeypatch)
+    d._fiche_cherchee(ProduitSite(18056, 'NOTS136AA2294EZ', True, 'Joint'))
+    assert [d.choix_cible.itemData(i) for i in range(d.choix_cible.count())] == [13022, 13013, 18056, 0]
+    assert d.cible_maj.id == 18056 and d.bouton_creer.isEnabled()
+    d.close()
+
+
+def test_fenetre_de_recherche(qapp):
+    from src.ui.chercher_fiche_site import ChercherFicheDialog
+    from src.utils.prestashop.site import ProduitSite
+    produits = [ProduitSite(18056, 'NOTS136AA2294EZ', True, 'Joint'), ProduitSite(7, 'X', False, 'Autre')]
+
+    class Site:
+        client = _Client()
+
+        def chercher_fiches(self, texte):
+            self.texte = texte
+            return produits
+    site, choisis = Site(), []
+    d = ChercherFicheDialog(None, site, choisis.append, texte='AA2294',
+                            lancer=lambda fonction, suite: suite(fonction(), ''))
+    assert not d.bouton_choisir.isEnabled()
+    d.chercher()
+    assert site.texte == 'AA2294' and d.resultats.topLevelItemCount() == 2
+    assert d.etat.text() == '2 fiches trouvées' and d.bouton_choisir.isEnabled()
+    assert d.resultats.topLevelItem(1).text(3) == 'désactivée'
+    d.resultats.setCurrentItem(d.resultats.topLevelItem(1))
+    d.choisir()
+    assert choisis == [produits[1]]
+
+
+def test_fenetre_de_recherche_sans_resultat_ni_site(qapp):
+    from src.ui.chercher_fiche_site import ChercherFicheDialog
+
+    class Site:
+        client = _Client()
+    d = ChercherFicheDialog(None, Site(), lambda p: None, lancer=lambda f, suite: suite(None, 'délai dépassé'))
+    d.chercher()
+    assert 'Tapez' in d.etat.text()                       # champ vide : rien demandé au site
+    d.champ.setText('zzz')
+    d.chercher()
+    assert 'injoignable' in d.etat.text() and d.bouton_chercher.isEnabled()
+    d._trouve([], '')
+    assert d.etat.text() == 'Aucune fiche trouvée.' and not d.bouton_choisir.isEnabled()
+    d.close()
+
+
+def test_icone_du_bandeau_alignee_sur_la_premiere_ligne(dialogue):
+    """NON-RÉGRESSION (2026-12-18) : texte sur une ligne à côté de la liste des fiches,
+    centré dans sa hauteur, et icône collée en haut : décalée de plusieurs pixels.
+    Icône et 1re ligne reçoivent le même décalage, centré sur les contrôles de droite."""
+    from PyQt5.QtCore import Qt
+    from src.utils.prestashop.site import ProduitSite
+    dialogue._fiche_cherchee(ProduitSite(18056, 'NOTS136AA2294EZ', True, 'Joint'))
+    icone, texte = dialogue.icone_etat_site, dialogue.etat_site
+    assert texte.alignment() & Qt.AlignTop
+    decalage = icone.contentsMargins().top()
+    assert decalage == texte.contentsMargins().top() > 0
+    ligne = texte.fontMetrics().lineSpacing()
+    hauteur = max(dialogue.choix_cible.sizeHint().height(), dialogue.bouton_chercher.sizeHint().height())
+    assert abs(decalage + max(16, ligne) / 2 - hauteur / 2) <= 1
+
+
+# --- Fiche liée à la main : retenue d'une fois sur l'autre ------------------------------------
+class _SiteLie:
+    """Faux site : aucune fiche trouvée par l'anti-doublon, fiches lues par leur n°."""
+    client = _Client()
+
+    def __init__(self, fiches):
+        self.fiches = {p.id: p for p in fiches}
+
+    def referentiels(self):
+        return Referentiels()
+
+    def produits_existants(self, refs, codes=()):
+        return []
+
+    def produits_par_id(self, ids):
+        return [self.fiches[i] for i in ids if i in self.fiches], [i for i in ids if i not in self.fiches]
+
+
+def _dialogue_lie(monkeypatch, tmp_path, site):
+    from PyQt5.QtWidgets import QWidget
+    from src.ui import agora_fiche
+    from src.utils.agora.stockage import BaseAgora
+    monkeypatch.setattr(agora_fiche.FicheSiteDialog, '_lancer', lambda self, f, suite: suite(f(), ''))
+    monkeypatch.setattr(agora_fiche.FicheSiteDialog, 'base_agora', BaseAgora(str(tmp_path / 'agora.db')))
+    fenetre = QWidget()
+    fenetre.export_config_service = _Config()
+    fiche = FicheSite(code='S136AA2294EZ', nom='N', libelle='L', reference='AA2294EZ', prix_ttc=10.0)
+    d = agora_fiche.FicheSiteDialog(fenetre, fiche, {}, site=site, famille=['AA2294EZ', 'AA2294'])
+    d._garde = fenetre
+    return d
+
+
+def test_fiche_choisie_a_la_main_retenue_apres_la_mise_a_jour(qapp, monkeypatch, tmp_path):
+    """La fiche cherchée à la main est retenue après une mise à jour réussie, et
+    proposée d'office à la réouverture (bandeau « liée à la main »)."""
+    from src.utils.prestashop.site import ProduitSite
+    produit = ProduitSite(18056, 'NOTS136AA2294EZ', True, 'Joint', 10.0)
+    site = _SiteLie([produit])
+    d = _dialogue_lie(monkeypatch, tmp_path, site)
+    assert d.choix_cible.isHidden()                         # rien trouvé par l'outil
+    d._fiche_cherchee(produit)
+    assert 'liée à la main' in d.etat_site.text()
+    base = d.base_agora
+    assert base.fiches_site_liees('dev', ['AA2294EZ']) == []   # rien retenu avant l'écriture
+    d._retenir_liaison(d.cible_maj)
+    assert base.fiches_site_liees('dev', ['AA2294EZ']) == [18056]
+    assert base.fiches_site_liees('dev', ['S136AA2294EZ']) == [18056]   # code d'ouverture, pas celui repris
+    d.close()
+    d2 = _dialogue_lie(monkeypatch, tmp_path, site)
+    assert d2.cible_maj is not None and d2.cible_maj.id == 18056
+    assert d2.choix_cible.currentData() == 18056 and 'liée à la main' in d2.etat_site.text()
+    assert 'Mettre à jour la fiche n° 18056' in d2.bouton_creer.text()
+    d2.close()
+
+
+def test_fiche_liee_passe_avant_la_fiche_du_meme_code(qapp, monkeypatch, tmp_path):
+    from src.utils.prestashop.site import ProduitSite
+    d = _dialogue_lie(monkeypatch, tmp_path, _SiteLie([]))
+    d._site_lu((Referentiels(), [ProduitSite(1, 'S136AA2294EZ', True), ProduitSite(2, 'X', True)], [2]), '')
+    assert d.cible_maj.id == 2
+    d.close()
+
+
+def test_fiche_liee_disparue_oubliee(qapp, monkeypatch, tmp_path):
+    from src.utils.agora.stockage import BaseAgora
+    base = BaseAgora(str(tmp_path / 'agora.db'))
+    base.lier_fiche_site('dev', ['AA2294EZ'], 999, 'X')
+    d = _dialogue_lie(monkeypatch, tmp_path, _SiteLie([]))
+    assert d.cible_maj is None and d.choix_cible.isHidden()
+    assert base.fiches_site_liees('dev', ['AA2294EZ']) == []
+    d.close()
+
+
+def test_mise_a_jour_sans_choix_a_la_main_ne_retient_rien(qapp, monkeypatch, tmp_path):
+    from src.utils.prestashop.site import ProduitSite
+    d = _dialogue_lie(monkeypatch, tmp_path, _SiteLie([]))
+    d._site_lu((Referentiels(), [ProduitSite(77, 'S136AA2294EZ', True)]), '')
+    d._retenir_liaison(d.cible_maj)
+    assert d.base_agora.fiches_site_liees('dev', ['AA2294EZ']) == []
+    d.close()
+
+
+def test_liaison_retenue_par_la_fin_de_la_mise_a_jour(qapp, monkeypatch, tmp_path):
+    """Le rappel « apres » de la fenêtre Envoyer (mise à jour réussie) retient la liaison,
+    puis enchaîne l'export et l'historique comme avant."""
+    from src.ui import prestashop_envoi
+    from src.utils.prestashop.site import ProduitSite
+    produit = ProduitSite(18056, 'NOTS136AA2294EZ', True, 'Joint', 10.0)
+    d = _dialogue_lie(monkeypatch, tmp_path, _SiteLie([produit]))
+    d._fiche_cherchee(produit)
+    rappels, ecritures = [], []
+
+    class Envoi:
+        def __init__(self, parent, site, ident, fiche, categorie, apres):
+            rappels.append(apres)
+
+        def show(self):
+            pass
+    monkeypatch.setattr(prestashop_envoi, 'MiseAJourFicheDialog', Envoi)
+    monkeypatch.setattr(d, '_verifier', lambda f, pour_maj=False: True)
+    monkeypatch.setattr(d, '_apres_ecriture', lambda f, ident, texte: ecritures.append(ident))
+    d.mettre_a_jour()
+    assert d.base_agora.fiches_site_liees('dev', ['AA2294EZ']) == []
+    rappels[0]("Nom")
+    assert d.base_agora.fiches_site_liees('dev', ['AA2294EZ']) == [18056] and ecritures == [18056]
+    d.close()
