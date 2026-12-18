@@ -4,6 +4,74 @@ Toutes les modifications notables de ce projet seront documentées dans ce fichi
 
 ---
 
+## [3.119.0] - 2026-12-18 (PR #247 à #255)
+
+Types et marques des appareils appris sur la base à partir des fichiers MySpace (import
+Agora et suggestions), sélecteur de gabarit filtrable avec aperçu en direct, fiche du site
+cherchée à la main et retenue, Échap qui recharge le tableau.
+
+### Import Agora : règles désignation → type revues (PR #247)
+- `_TYPES` de `type_depuis_designation` (`src/utils/agora/conversion.py`) réordonnées :
+  réfrigérateur avant congélateur, four combiné micro-ondes, micro-ondes et four vapeur
+  avant « four », lavante-séchante avant lave-linge.
+- Nouveaux motifs : anglais, plaques (induction, foyer, taque), Side by side, machines à
+  café, chauffe-eau, kits ; `^motif` pour les abréviations (LV60, LLPOSE…). « Accessoire »
+  ne donne aucun type.
+- Depuis le 2026-07-01 : type juste 38,0 % → 56,1 %, faux 5 234 → 2 100.
+
+### Import Agora : types et marques appris par vote sur la base (PR #248)
+- `src/utils/agora/apprentissage.py` : chaque appareil retrouvé dans `myspace_produits`
+  vote pour le type de sa désignation et la marque de sa marque MySpace ; tables
+  `myspace_vote_types` / `myspace_vote_marques` dans agora.db (comptes bruts, seuil à la
+  lecture : `Config.MYSPACE_VOTE_PART_MIN`).
+- Apprentissage dans le thread de chargement MySpace (environ 12 s) et bouton
+  **Réapprendre types et marques** ; un apprentissage manqué ne bloque rien.
+- « Cuisinière encastrable », « Built-in cooker », « Cooker » = Four (fours encastrables
+  BSH qui portent les commandes de la table). Base : 201 cuisinières posables saisies Four
+  corrigées (`data/corrections/cuisinieres_saisies_four.csv`).
+- Marque fausse 1 849 → 681 (Ikea, Arthur-Martin-Electrolux, Hotpoint-Ariston).
+
+### Suggestions Type/Marque : preuve « Référentiel MySpace » (PR #249)
+- Palier `TIER_MYSPACE` (`reference_similarity_service.py`), aux imports PDF/CSV, au clic
+  droit « Suggérer » et au menu Données ; champs vides seulement.
+- Sûre (une seule marque MySpace, vote net, pas de contradiction) = pré-cochée ; sans
+  agora.db : rien, sans erreur. Interrupteur `Config.ENABLE_MYSPACE_SUGGESTION`.
+- Depuis juillet : pré-cochées ≈ 17 300 → 30 700, justes 97,8 %.
+
+### Import Agora : types et marques appris d'abord, règles en repli (PR #250)
+- `lignes_appareils(..., correspondances=None)` : type vote > règles > description ;
+  marque vote > canonique > désignation. `SaisieAgora._correspondances_apprises` chargées
+  une fois par fenêtre, oubliées après Réapprendre.
+- « Fours compacts a micro-onde » = Four combiné micro-ondes ; base : 216 appareils
+  corrigés (`data/corrections/micro_ondes_fours_combines.csv`).
+
+### Fiche 1001pieces : gabarit choisi par un bouton à menu filtrable (PR #251)
+- `BoutonGabarit` (API de QComboBox gardée) et mode `selecteur` de `MenuGabarits` : menu
+  sous le bouton, défaut en tête (★), gabarit en cours coché, filtre par mots, 3 récents.
+- Clavier (Espace, ↑/↓, Entrée, Échap) et VoiceOver (« par défaut »).
+
+### Fiche 1001pieces : aperçu en direct du gabarit parcouru (PR #252)
+- Description ou nom rendus avec le gabarit survolé (délai 150 ms, rendus en cache),
+  bandeau « Aperçu : … » ; rien n'est appliqué, retouches intactes ; pas d'aperçu en mode
+  Modifier.
+
+### Fiche 1001pieces : colonnes stables en largeur (PR #253)
+- `setWordWrap(True)` sur `apercu_classement` et `apercu_prix` : un fabricant long
+  n'élargit plus l'aperçu au détriment du formulaire.
+
+### Fiche 1001pieces : chercher la fiche du site à la main, et la retenir (PR #254)
+- Bouton **Chercher une fiche…** (`ChercherFicheDialog`, `SitePrestaShop.chercher_fiches` :
+  n°, référence, mots du nom) ; la fiche choisie devient la cible de la mise à jour.
+- Après une mise à jour réussie, lien réf./code → n° retenu par environnement (table
+  `fiches_site_liees` d'agora.db), proposé d'office ensuite (« liée à la main ») ; oublié
+  si la fiche a disparu (404). `ErreurPrestaShop.code` : une panne n'est plus « aucune fiche ».
+- Icône du bandeau alignée sur la première ligne du texte.
+
+### Fenêtre principale : Échap recharge bien le tableau (PR #255)
+- `effacer_recherche_puis_filtres` appelait `clear_search()` avant `champ.clear()` : la
+  recherche vide était prise pour un doublon et le tableau jamais rechargé. Échap fait
+  désormais comme le bouton × du champ.
+
 ## [3.118.3] - 2026-12-17 (PR #245)
 
 L'affichage ne saute plus en complétant des lignes (suite de 3.118.2).
