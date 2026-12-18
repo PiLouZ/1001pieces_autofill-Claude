@@ -567,6 +567,10 @@ class FicheSiteDialog(QDialog):
         self.apercu_prix = QLabel()
         self.apercu_prix.setTextFormat(Qt.RichText)
         self.apercu_prix.setStyleSheet(StyleManager.TRANSPARENT)
+        # Retour à la ligne : un texte long (fabricant à rallonge) passe à la ligne au lieu
+        # d'élargir l'aperçu, qui sinon tasserait le formulaire à chaque saisie
+        self.apercu_classement.setWordWrap(True)
+        self.apercu_prix.setWordWrap(True)
         self.apercu_statut = QLabel("Sera créée désactivée, avec la cover par défaut")
         self.apercu_statut.setStyleSheet(StyleManager.TEXTE_AVERTISSEMENT + StyleManager.TRANSPARENT)
         self.apercu_statut.setWordWrap(True)
