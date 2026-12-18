@@ -29,6 +29,7 @@ from PyQt5.QtWidgets import (
 import qtawesome as qta
 
 from src.core.logger import app_logger
+from src.utils.agora.apprentissage import apprendre_depuis_base, dernier_apprentissage
 from src.utils.agora.client import (APPAREILS, INFO, ClientAgora, ErreurAgora,
                                     lire_cle)
 from src.utils.agora.conversion import (cle_marque, code_emg_propose, libelle_piece,
@@ -53,19 +54,35 @@ def _euros(valeur) -> str:
 
 
 class ChargementMySpace(QThread):
-    """Chargement des fichiers MySpace (≈ 5 millions de lignes, une vingtaine de secondes)."""
+    """Chargement des fichiers MySpace (≈ 5 millions de lignes, une vingtaine de
+    secondes), puis apprentissage des types et marques sur la base (≈ 12 s).
+    Sans fichiers : apprentissage seul (bouton « Réapprendre »)."""
     etape = pyqtSignal(str)
     termine = pyqtSignal(object, str)          # comptes, erreur
 
-    def __init__(self, base: BaseAgora, fichiers: list, parent=None):
+    def __init__(self, base: BaseAgora, fichiers: list, parent=None,
+                 chemin_appareils: Optional[str] = None):
         super().__init__(parent)
         self.base, self.fichiers = base, fichiers          # cf. fichiers_reconnus
+        self.chemin_appareils = chemin_appareils
+        self.erreur_apprentissage = ''
 
     def run(self):
         try:
-            self.termine.emit(charger_fichiers(self.base, self.fichiers, self.etape.emit), '')
+            comptes = charger_fichiers(self.base, self.fichiers, self.etape.emit) if self.fichiers else {}
         except Exception as e:
             self.termine.emit(None, str(e))
+            return
+        if self.chemin_appareils:
+            # Un apprentissage manqué ne fait pas échouer le chargement : les
+            # règles de désignation restent en repli
+            try:
+                bilan = apprendre_depuis_base(self.base, self.chemin_appareils, self.etape.emit)
+                app_logger.info(f"[Agora] Correspondances MySpace : {bilan.texte()}")
+            except Exception as e:
+                self.erreur_apprentissage = str(e) or e.__class__.__name__
+                app_logger.error(f"[Agora] Apprentissage des types et marques échoué : {e}")
+        self.termine.emit(comptes, '')
 
 
 class AppelAgora(QThread):
@@ -146,6 +163,14 @@ class SaisieAgora(QDialog):
         self.bouton_myspace.setStyleSheet(StyleManager.SECONDARY_ACTION_BUTTON)
         self.bouton_myspace.clicked.connect(self.choisir_dossier_myspace)
         ligne_ms.addWidget(self.bouton_myspace)
+        self.bouton_apprendre = QPushButton("Réapprendre types et marques")
+        self.bouton_apprendre.setStyleSheet(StyleManager.SECONDARY_ACTION_BUTTON)
+        self.bouton_apprendre.setToolTip(
+            "Recalcule, d'après les appareils de la base, le type de chaque désignation "
+            "MySpace et la marque de l'outil de chaque marque MySpace (fait aussi à "
+            "chaque chargement des fichiers).")
+        self.bouton_apprendre.clicked.connect(self.reapprendre)
+        ligne_ms.addWidget(self.bouton_apprendre)
         racine.addLayout(ligne_ms)
 
         saisie = QHBoxLayout()
@@ -230,12 +255,21 @@ class SaisieAgora(QDialog):
             date = (self.base.meta('charge_le') or '')[:10]
             contenu = contenu_charge(self.base)
             noms = [nom_constructeur(n) for n in sorted({n for g in GENRES for n in contenu[g]})]
+            date_votes, bilan = dernier_apprentissage(self.base)
+            if bilan:
+                nombre = f"{bilan.designations:,}".replace(',', '\u202f')
+                appris = (f" Types et marques appris le {date_votes} : {nombre} désignations, "
+                          f"{bilan.marques} marques.")
+            else:
+                appris = " Types et marques pas encore appris sur la base."
             self.bandeau_myspace.setText(
                 f"Fichiers MySpace chargés (dernier chargement le {date})"
-                + (f" : {', '.join(noms)}." if noms else "."))
+                + (f" : {', '.join(noms)}." if noms else ".") + appris)
             self.bandeau_myspace.setStyleSheet(StyleManager.TEXTE_SECONDAIRE)
             self.bouton_myspace.setText("Ajouter ou mettre à jour…")
+            self.bouton_apprendre.show()
         else:
+            self.bouton_apprendre.hide()
             self.bandeau_myspace.setText(
                 "Fichiers MySpace non chargés : sans eux, ni famille de références ni marque "
                 "des appareils. Téléchargez-les sur myspace2.agoraplus.com (un fichier Parts_N "
@@ -287,14 +321,28 @@ class SaisieAgora(QDialog):
         demander_oui_non(self, "Charger les fichiers MySpace", message + "\n\nCharger ?",
                          lambda: self.charger_myspace(fichiers), defaut=None)
 
+    def _chemin_appareils(self) -> Optional[str]:
+        db = getattr(self.main_window, 'db_manager', None)
+        return getattr(db, 'db_file', None)
+
+    def reapprendre(self):
+        """Recalcule les correspondances MySpace sans recharger les fichiers."""
+        if self._thread is not None or not myspace_charge(self.base) or not self._chemin_appareils():
+            return
+        self._lancer_myspace([])
+
     def charger_myspace(self, fichiers: list):
         if not fichiers or self._thread is not None:
             return
+        self._lancer_myspace(fichiers)
+
+    def _lancer_myspace(self, fichiers: list):
         self.bouton_myspace.setEnabled(False)
+        self.bouton_apprendre.setEnabled(False)
         from .agora_fiche import _TACHES
         # Sans parent, gardé dans _TACHES : fermer la fenêtre pendant le chargement ne
         # détruit pas le thread en cours (arrêt de l'application)
-        self._thread = ChargementMySpace(self.base, fichiers)
+        self._thread = ChargementMySpace(self.base, fichiers, chemin_appareils=self._chemin_appareils())
         _TACHES.add(self._thread)
         self._thread.finished.connect(lambda t=self._thread: _TACHES.discard(t))
         self._thread.etape.connect(self._etape_myspace)
@@ -305,13 +353,19 @@ class SaisieAgora(QDialog):
         self.bandeau_myspace.setText(f"Chargement : {message}")
 
     def _myspace_charge(self, comptes, erreur: str):
-        self._thread = None
+        tache, self._thread = self._thread, None
         self.bouton_myspace.setEnabled(True)
+        self.bouton_apprendre.setEnabled(True)
         if erreur:
             self.bandeau_myspace.setText(f"Chargement impossible : {erreur}")
             return
-        app_logger.info(f"[Agora] MySpace chargé : {sum(comptes.values())} lignes, {len(comptes)} fichiers")
+        if comptes:
+            app_logger.info(f"[Agora] MySpace chargé : {sum(comptes.values())} lignes, {len(comptes)} fichiers")
         self._maj_myspace()
+        echec = getattr(tache, 'erreur_apprentissage', '')
+        if echec:
+            self.bandeau_myspace.setText(self.bandeau_myspace.text()
+                                         + f" Apprentissage impossible : {echec}")
 
     # --- Recherche (local) -------------------------------------------------------------
     def chercher(self):

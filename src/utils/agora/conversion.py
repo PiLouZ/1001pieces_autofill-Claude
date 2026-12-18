@@ -22,7 +22,8 @@ ENTETES = ['Ref technique', 'Ref commerciale', 'Marque', 'Type', 'Autre référe
 # Désignation du référentiel produits MySpace → type de l'outil ; 1re règle qui s'applique,
 # donc l'ordre compte (mesuré sur la base le 2026-12-17). « ^motif » : la désignation
 # commence par le motif (abréviations « LV60… », « LLPOSE… », « FEE … » : cherchées
-# n'importe où, « lv » trouverait aussi « SILVER »). Un type vide arrête la recherche.
+# n'importe où, « lv » trouverait aussi « SILVER »). Un motif compilé (re) est cherché
+# comme expression régulière. Un type vide arrête la recherche.
 _TYPES = [
     # Accessoires d'abord : un kit ou un accessoire n'est pas l'appareil qu'il cite
     ('accessoire', ''), ('set de recyclage', 'Kit de recyclage'), ('kit de recyclage', 'Kit de recyclage'),
@@ -48,10 +49,17 @@ _TYPES = [
     ('microwave', 'Micro-ondes'), ('^fmo', 'Micro-ondes'),
     ('four vapeur', 'Four vapeur'), ('four a vapeur', 'Four vapeur'),
     ('four de cuisson a la vapeur', 'Four vapeur'), ('combivap', 'Four vapeur'), ('steamoven', 'Four vapeur'),
+    # « Cuisinière encastrable » et « Built-in cooker » : un four encastrable qui porte les
+    # commandes de la table (« Einbauherd » BSH, séries HE…, CH…, Neff E…/U…) ; la base
+    # les a toutes en Four (décision de l'utilisateur du 2026-12-18 : Four)
+    (re.compile(r'\bcuis.*\benc(astr|\b)'), 'Four'), (re.compile(r'built-in\b.*\bcooker'), 'Four'),
+    (re.compile(r'^cooker$'), 'Four'),
     ('cuisiniere', 'Cuisinière'), ('cooker', 'Cuisinière'), ('^cs ', 'Cuisinière'),
-    ('centre de cuisson', 'Cuisinière'), ('fours posables', 'Cuisinière'),
+    ('centre de cuisson', 'Cuisinière'), ('fours posables', 'Cuisinière'), ('slide-in range', 'Cuisinière'),
     ('cooktop', 'Plaque'), ('hob', 'Plaque'),
     ('four', 'Four'), ('oven', 'Four'), ('^fee ', 'Four'),
+    # Abréviations, après « four » (« Cuisin./fours el. enc./sous plan trav. » : des fours)
+    ('cuisin.', 'Cuisinière'), ('cuis.', 'Cuisinière'), ('^cuisson', 'Cuisinière'),
     ('^table top', 'Réfrigérateur'),
     ('table de cuisson', 'Plaque'), ('tables / plaques', 'Plaque'), ('plaque', 'Plaque'), ('^table', 'Plaque'),
     ('foyer', 'Plaque'), ('taque', 'Plaque'),
@@ -90,7 +98,11 @@ def type_depuis_designation(designation: str) -> str:
     """Type d'appareil d'après la désignation du référentiel ('' si inconnu)."""
     d = sans_accents((designation or '').lower()).strip()
     for motif, type_ in _TYPES:
-        if d.startswith(motif[1:]) if motif.startswith('^') else motif in d:
+        if isinstance(motif, re.Pattern):
+            trouve = motif.search(d) is not None
+        else:
+            trouve = d.startswith(motif[1:]) if motif.startswith('^') else motif in d
+        if trouve:
             return type_
     return ''
 

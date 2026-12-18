@@ -4,7 +4,10 @@ Base locale d'Agora : `data/agora.db` (à côté de `appareils.db`, non suivie p
 - `agora_cache` : réponses de l'API déjà obtenues (une référence n'est jamais
   demandée deux fois) ;
 - `agora_appels` : appels du jour par service, pour le quota (jour UTC) ;
-- `myspace_pieces`, `myspace_produits`, `myspace_meta` : fichiers MySpace chargés.
+- `myspace_pieces`, `myspace_produits`, `myspace_meta` : fichiers MySpace chargés ;
+- `myspace_vote_types`, `myspace_vote_marques` : correspondances désignation → type
+  et marque MySpace → marque de l'outil, apprises par vote sur appareils.db
+  (apprentissage.py).
 
 Une connexion par opération : la base est lue depuis le thread principal et
 depuis les threads d'appel à l'API.
@@ -72,6 +75,22 @@ CREATE TABLE IF NOT EXISTS agora_echecs (
 CREATE TABLE IF NOT EXISTS myspace_meta (
     cle      TEXT PRIMARY KEY,
     valeur   TEXT
+);
+CREATE TABLE IF NOT EXISTS myspace_vote_types (
+    designation_cle  TEXT PRIMARY KEY,
+    designation      TEXT,
+    type             TEXT,
+    part             REAL,
+    appareils        INTEGER,
+    detail           TEXT
+);
+CREATE TABLE IF NOT EXISTS myspace_vote_marques (
+    marque_cle       TEXT PRIMARY KEY,
+    marque_myspace   TEXT,
+    marque           TEXT,
+    part             REAL,
+    appareils        INTEGER,
+    detail           TEXT
 );
 """
 

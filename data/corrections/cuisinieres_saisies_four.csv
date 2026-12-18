@@ -1,0 +1,202 @@
+famille;id;marque;ref_modele;ref_commerciale;libelle_origine;type_actuel;nouveau_type
+1;639215;Smeg;HCB738356M/01;HCB738356M;Centre de cuisson électrique;Four;Cuisinière
+1;680031;Siemens;HL54024/01;HL54024;Cuisiniere électrique 60cm;Four;Cuisinière
+1;680032;Siemens;HL54024/02;HL54024;Cuisiniere électrique 60cm;Four;Cuisinière
+1;680033;Siemens;HL54025/01;HL54025;Cuisiniere électrique 60cm;Four;Cuisinière
+1;680034;Siemens;HL54223/01;HL54223;Cuisinieres électriques indépendants;Four;Cuisinière
+1;680035;Siemens;HL54724/01;HL54724;Cuisiniere électrique 60cm;Four;Cuisinière
+1;680036;Siemens;HL54724/02;HL54724;Cuisiniere électrique 60cm;Four;Cuisinière
+1;680037;Siemens;HL54725/01;HL54725;Cuisiniere électrique 60cm;Four;Cuisinière
+1;588315;Siemens;HL62053/01;HL62053;Cuisiniere électrique 60cm;Four;Cuisinière
+1;588316;Siemens;HL62053/02;HL62053;Cuisiniere électrique 60cm;Four;Cuisinière
+1;588317;Siemens;HL62054/01;HL62054;Cuisiniere électrique 60cm;Four;Cuisinière
+1;588318;Siemens;HL62054/02;HL62054;Cuisiniere électrique 60cm;Four;Cuisinière
+1;588319;Siemens;HL62055/01;HL62055;Cuisiniere électrique 60cm;Four;Cuisinière
+1;588320;Siemens;HL65023/01;HL65023;Cuisiniere électrique 60cm;Four;Cuisinière
+1;588321;Siemens;HL65023/02;HL65023;Cuisiniere électrique 60cm;Four;Cuisinière
+1;588322;Siemens;HL65023/03;HL65023;Cuisiniere électrique 60cm;Four;Cuisinière
+1;588323;Siemens;HL65023/04;HL65023;Cuisiniere électrique 60cm;Four;Cuisinière
+1;588324;Siemens;HL65023CC/01;HL65023CC;FOURS POSABLES ELECTRONIQUES;Four;Cuisinière
+1;588325;Siemens;HL65023CC/02;HL65023CC;FOURS POSABLES ELECTRONIQUES;Four;Cuisinière
+1;588326;Siemens;HL65023CC/03;HL65023CC;FOURS POSABLES ELECTRONIQUES;Four;Cuisinière
+1;588327;Siemens;HL65023DK/01;HL65023DK;FOURS POSABLES ELECTRONIQUES;Four;Cuisinière
+1;588328;Siemens;HL65023DK/02;HL65023DK;FOURS POSABLES ELECTRONIQUES;Four;Cuisinière
+1;588329;Siemens;HL65023NN/01;HL65023NN;FOURS POSABLES ELECTRONIQUES;Four;Cuisinière
+1;588330;Siemens;HL65023NN/02;HL65023NN;FOURS POSABLES ELECTRONIQUES;Four;Cuisinière
+1;588331;Siemens;HL65023NN/03;HL65023NN;FOURS POSABLES ELECTRONIQUES;Four;Cuisinière
+1;588332;Siemens;HL65023NN/04;HL65023NN;FOURS POSABLES ELECTRONIQUES;Four;Cuisinière
+1;588333;Siemens;HL65023SC/01;HL65023SC;FOURS POSABLES ELECTRONIQUES;Four;Cuisinière
+1;588334;Siemens;HL65023SC/02;HL65023SC;FOURS POSABLES ELECTRONIQUES;Four;Cuisinière
+1;588335;Siemens;HL65023SC/03;HL65023SC;FOURS POSABLES ELECTRONIQUES;Four;Cuisinière
+1;588336;Siemens;HL65024/01;HL65024;Cuisiniere électrique 60cm;Four;Cuisinière
+1;588337;Siemens;HL65024/02;HL65024;Cuisiniere électrique 60cm;Four;Cuisinière
+1;588338;Siemens;HL65024CC/01;HL65024CC;Cuisinieres électriques indépendants;Four;Cuisinière
+1;588339;Siemens;HL65024CC/02;HL65024CC;Cuisinieres électriques indépendants;Four;Cuisinière
+1;588340;Siemens;HL65024NN/01;HL65024NN;Cuisinieres électriques indépendants;Four;Cuisinière
+1;588341;Siemens;HL65024NN/02;HL65024NN;Cuisinieres électriques indépendants;Four;Cuisinière
+1;588342;Siemens;HL65024SC/01;HL65024SC;Cuisinieres électriques indépendants;Four;Cuisinière
+1;588343;Siemens;HL65024SC/02;HL65024SC;Cuisinieres électriques indépendants;Four;Cuisinière
+1;588344;Siemens;HL65025/01;HL65025;Cuisiniere électrique 60cm;Four;Cuisinière
+1;588345;Siemens;HL65025NN/01;HL65025NN;Cuisiniere électrique indépendant;Four;Cuisinière
+1;588346;Siemens;HL65025SC/01;HL65025SC;Cuisiniere électrique indépendant;Four;Cuisinière
+1;761593;Siemens;HL660216/01;HL660216;Cuisiniere Verticale;Four;Cuisinière
+1;761595;Siemens;HL660221/01;HL660221;Cuisiniere Verticale;Four;Cuisinière
+1;761597;Siemens;HL660228/01;HL660228;Cuisiniere Verticale;Four;Cuisinière
+1;589051;Siemens;HL66023/01;HL66023;CUISINIERE VITROCERAM CHARIOT;Four;Cuisinière
+1;589052;Siemens;HL66023/02;HL66023;CUISINIERE VITROCERAM CHARIOT;Four;Cuisinière
+1;589053;Siemens;HL66023/03;HL66023;CUISINIERE VITROCERAM CHARIOT;Four;Cuisinière
+1;589054;Siemens;HL66023/04;HL66023;CUISINIERE VITROCERAM CHARIOT;Four;Cuisinière
+1;588347;Siemens;HL66023/05;HL66023;CUISINIERE VITROCERAM CHARIOT;Four;Cuisinière
+1;588348;Siemens;HL66023/06;HL66023;CUISINIERE VITROCERAM CHARIOT;Four;Cuisinière
+1;761598;Siemens;HL660231(00);HL660231;Cuisiniere Verticale;Four;Cuisinière
+1;761599;Siemens;HL660231/01;HL660231;Cuisiniere Verticale;Four;Cuisinière
+1;761600;Siemens;HL660236(00);HL660236;Cuisiniere Verticale;Four;Cuisinière
+1;589055;Siemens;HL66023CC/01;HL66023CC;Cuisiniere Verticale;Four;Cuisinière
+1;589056;Siemens;HL66023CC/02;HL66023CC;Cuisiniere Verticale;Four;Cuisinière
+1;588349;Siemens;HL66023CC/03;HL66023CC;Cuisiniere Verticale;Four;Cuisinière
+1;588350;Siemens;HL66023CC/04;HL66023CC;Cuisiniere Verticale;Four;Cuisinière
+1;589057;Siemens;HL66023DK/01;HL66023DK;Cuisiniere Verticale;Four;Cuisinière
+1;589058;Siemens;HL66023DK/02;HL66023DK;Cuisiniere Verticale;Four;Cuisinière
+1;588351;Siemens;HL66023DK/03;HL66023DK;Cuisiniere Verticale;Four;Cuisinière
+1;588352;Siemens;HL66023DK/04;HL66023DK;Cuisiniere Verticale;Four;Cuisinière
+1;589059;Siemens;HL66023NN/01;HL66023NN;Cuisiniere Verticale;Four;Cuisinière
+1;589060;Siemens;HL66023NN/02;HL66023NN;Cuisiniere Verticale;Four;Cuisinière
+1;588353;Siemens;HL66023NN/03;HL66023NN;Cuisiniere Verticale;Four;Cuisinière
+1;588354;Siemens;HL66023NN/04;HL66023NN;Cuisiniere Verticale;Four;Cuisinière
+1;589061;Siemens;HL66023SC/01;HL66023SC;Cuisiniere Verticale;Four;Cuisinière
+1;589062;Siemens;HL66023SC/02;HL66023SC;Cuisiniere Verticale;Four;Cuisinière
+1;588355;Siemens;HL66023SC/03;HL66023SC;Cuisiniere Verticale;Four;Cuisinière
+1;588356;Siemens;HL66023SC/04;HL66023SC;Cuisiniere Verticale;Four;Cuisinière
+1;761603;Siemens;HL66120/01;HL66120;Cuisiniere Verticale;Four;Cuisinière
+1;761604;Siemens;HL66120/02;HL66120;Cuisiniere Verticale;Four;Cuisinière
+1;761605;Siemens;HL66120/03;HL66120;Cuisiniere Verticale;Four;Cuisinière
+1;761606;Siemens;HL66120CH/01;HL66120CH;Cuisiniere Verticale;Four;Cuisinière
+1;761607;Siemens;HL66120CH/02;HL66120CH;Cuisiniere Verticale;Four;Cuisinière
+1;761608;Siemens;HL66120CH/03;HL66120CH;Cuisiniere Verticale;Four;Cuisinière
+1;756978;Siemens;HL66120CH/04;HL66120CH;Cuisiniere Verticale;Four;Cuisinière
+1;756979;Siemens;HL66120CH/05;HL66120CH;Cuisiniere Verticale;Four;Cuisinière
+1;761609;Siemens;HL66120DK/01;HL66120DK;Cuisiniere Verticale;Four;Cuisinière
+1;761610;Siemens;HL66120DK/02;HL66120DK;Cuisiniere Verticale;Four;Cuisinière
+1;761611;Siemens;HL66120DK/03;HL66120DK;Cuisiniere Verticale;Four;Cuisinière
+1;756980;Siemens;HL66120DK/04;HL66120DK;Cuisiniere Verticale;Four;Cuisinière
+1;756981;Siemens;HL66120DK/05;HL66120DK;Cuisiniere Verticale;Four;Cuisinière
+1;761612;Siemens;HL66120NN/01;HL66120NN;Cuisiniere Verticale;Four;Cuisinière
+1;761613;Siemens;HL66120NN/02;HL66120NN;Cuisiniere Verticale;Four;Cuisinière
+1;761614;Siemens;HL66120NN/03;HL66120NN;Cuisiniere Verticale;Four;Cuisinière
+1;756982;Siemens;HL66120NN/04;HL66120NN;Cuisiniere Verticale;Four;Cuisinière
+1;756983;Siemens;HL66120NN/05;HL66120NN;Cuisiniere Verticale;Four;Cuisinière
+1;761615;Siemens;HL66120SF/01;HL66120SF;Cuisiniere Verticale;Four;Cuisinière
+1;761616;Siemens;HL66120SF/02;HL66120SF;Cuisiniere Verticale;Four;Cuisinière
+1;761617;Siemens;HL66120SS/01;HL66120SS;Cuisiniere Verticale;Four;Cuisinière
+1;761618;Siemens;HL66120SS/02;HL66120SS;Cuisiniere Verticale;Four;Cuisinière
+1;761619;Siemens;HL66120SS/03;HL66120SS;Cuisiniere Verticale;Four;Cuisinière
+1;756984;Siemens;HL66121/01;HL66121;Cuisiniere Verticale;Four;Cuisinière
+1;756985;Siemens;HL66121/02;HL66121;Cuisiniere Verticale;Four;Cuisinière
+1;756986;Siemens;HL66121/03;HL66121;Cuisiniere Verticale;Four;Cuisinière
+1;761620;Siemens;HL66121SC/01;HL66121SC;Cuisiniere Verticale;Four;Cuisinière
+1;756987;Siemens;HL66121SC/02;HL66121SC;Cuisiniere Verticale;Four;Cuisinière
+1;756988;Siemens;HL66121SC/03;HL66121SC;Cuisiniere Verticale;Four;Cuisinière
+1;761621;Siemens;HL66121SF/01;HL66121SF;Cuisiniere Verticale;Four;Cuisinière
+1;761622;Siemens;HL66121SF/02;HL66121SF;Cuisiniere Verticale;Four;Cuisinière
+1;756989;Siemens;HL66121SF/03;HL66121SF;Cuisiniere Verticale;Four;Cuisinière
+1;761623;Siemens;HL66140/01;HL66140;Cuisiniere Verticale;Four;Cuisinière
+1;761624;Siemens;HL66140/02;HL66140;Cuisiniere Verticale;Four;Cuisinière
+1;761625;Siemens;HL66140/03;HL66140;Cuisiniere Verticale;Four;Cuisinière
+1;761626;Siemens;HL66140CH/01;HL66140CH;Cuisiniere Verticale;Four;Cuisinière
+1;761627;Siemens;HL66140CH/02;HL66140CH;Cuisiniere Verticale;Four;Cuisinière
+1;761628;Siemens;HL66140CH/03;HL66140CH;Cuisiniere Verticale;Four;Cuisinière
+1;756990;Siemens;HL66140CH/04;HL66140CH;Cuisiniere Verticale;Four;Cuisinière
+1;756991;Siemens;HL66140CH/05;HL66140CH;Cuisiniere Verticale;Four;Cuisinière
+1;756992;Siemens;HL66141/01;HL66141;Cuisiniere Verticale;Four;Cuisinière
+1;756993;Siemens;HL66141/02;HL66141;Cuisiniere Verticale;Four;Cuisinière
+1;756994;Siemens;HL66141/03;HL66141;Cuisiniere Verticale;Four;Cuisinière
+1;761631;Siemens;HL66622/01;HL66622;Cuisiniere Verticale;Four;Cuisinière
+1;756996;Siemens;HL66622/02;HL66622;Cuisiniere Verticale;Four;Cuisinière
+1;756997;Siemens;HL66622/03;HL66622;Cuisiniere Verticale;Four;Cuisinière
+1;680040;Siemens;HN50223/01;HN50223;Cuisinieres électriques indépendants;Four;Cuisinière
+1;680041;Siemens;HN50223/02;HN50223;Cuisinieres électriques indépendants;Four;Cuisinière
+1;680042;Siemens;HS33024/01;HS33024;Cuisiniere électrique 60cm;Four;Cuisinière
+1;680043;Siemens;HS33025/01;HS33025;Cuisiniere électrique 60cm;Four;Cuisinière
+1;680044;Bosch;HSN232B/01;HSN232B;Cuisinieres électriques indépendants;Four;Cuisinière
+1;680045;Bosch;HSN232F/01;HSN232F;Cuisiniere électrique indépendant;Four;Cuisinière
+1;680046;Bosch;HSN2522/01;HSN2522;Cuisiniere électrique 60cm;Four;Cuisinière
+1;680047;Bosch;HSN2522/02;HSN2522;Cuisiniere électrique 60cm;Four;Cuisinière
+1;680048;Bosch;HSN2525/01;HSN2525;Cuisiniere électrique 60cm;Four;Cuisinière
+1;680049;Bosch;HSN252B/01;HSN252B;Cuisiniere électrique 60cm;Four;Cuisinière
+1;680050;Bosch;HSN252B/02;HSN252B;Cuisiniere électrique 60cm;Four;Cuisinière
+1;680051;Bosch;HSN252F/01;HSN252F;Cuisiniere électrique 60cm;Four;Cuisinière
+1;680052;Bosch;HSN252W/01;HSN252W;Cuisinieres électriques indépendants;Four;Cuisinière
+1;680053;Bosch;HSN262W/01;HSN262W;Cuisinieres électriques indépendants;Four;Cuisinière
+1;589063;Bosch;HSN382A/01;HSN382A;Cuisiniere Verticale;Four;Cuisinière
+1;589064;Bosch;HSN382A/02;HSN382A;Cuisiniere Verticale;Four;Cuisinière
+1;588357;Bosch;HSN382A/03;HSN382A;Cuisiniere Verticale;Four;Cuisinière
+1;588358;Bosch;HSN382A/04;HSN382A;Cuisiniere Verticale;Four;Cuisinière
+1;589065;Bosch;HSN382ACC/01;HSN382ACC;Cuisiniere Verticale;Four;Cuisinière
+1;589066;Bosch;HSN382ACC/02;HSN382ACC;Cuisiniere Verticale;Four;Cuisinière
+1;588359;Bosch;HSN382ACC/03;HSN382ACC;Cuisiniere Verticale;Four;Cuisinière
+1;588360;Bosch;HSN382ACC/04;HSN382ACC;Cuisiniere Verticale;Four;Cuisinière
+1;589067;Bosch;HSN382ADK/01;HSN382ADK;Cuisiniere Verticale;Four;Cuisinière
+1;589068;Bosch;HSN382ADK/02;HSN382ADK;Cuisiniere Verticale;Four;Cuisinière
+1;588361;Bosch;HSN382ADK/03;HSN382ADK;Cuisiniere Verticale;Four;Cuisinière
+1;588362;Bosch;HSN382ADK/04;HSN382ADK;Cuisiniere Verticale;Four;Cuisinière
+1;589069;Bosch;HSN382ANN/01;HSN382ANN;Cuisiniere Verticale;Four;Cuisinière
+1;589070;Bosch;HSN382ANN/02;HSN382ANN;Cuisiniere Verticale;Four;Cuisinière
+1;588363;Bosch;HSN382ANN/03;HSN382ANN;Cuisiniere Verticale;Four;Cuisinière
+1;588364;Bosch;HSN382ANN/04;HSN382ANN;Cuisiniere Verticale;Four;Cuisinière
+1;589071;Bosch;HSN382ASC/01;HSN382ASC;Cuisiniere Verticale;Four;Cuisinière
+1;589072;Bosch;HSN382ASC/02;HSN382ASC;Cuisiniere Verticale;Four;Cuisinière
+1;588365;Bosch;HSN382ASC/03;HSN382ASC;Cuisiniere Verticale;Four;Cuisinière
+1;588366;Bosch;HSN382ASC/04;HSN382ASC;Cuisiniere Verticale;Four;Cuisinière
+1;588367;Bosch;HSN382B/01;HSN382B;Cuisiniere électrique 60cm;Four;Cuisinière
+1;588368;Bosch;HSN382B/02;HSN382B;Cuisiniere électrique 60cm;Four;Cuisinière
+1;588369;Bosch;HSN382B/03;HSN382B;Cuisiniere électrique 60cm;Four;Cuisinière
+1;588370;Bosch;HSN382B/04;HSN382B;Cuisiniere électrique 60cm;Four;Cuisinière
+1;588371;Bosch;HSN382BCC/01;HSN382BCC;FOURS POSABLES ELECTRONIQUES;Four;Cuisinière
+1;588372;Bosch;HSN382BCC/02;HSN382BCC;FOURS POSABLES ELECTRONIQUES;Four;Cuisinière
+1;588373;Bosch;HSN382BCC/03;HSN382BCC;FOURS POSABLES ELECTRONIQUES;Four;Cuisinière
+1;588374;Bosch;HSN382BDK/01;HSN382BDK;FOURS POSABLES ELECTRONIQUES;Four;Cuisinière
+1;588375;Bosch;HSN382BDK/02;HSN382BDK;FOURS POSABLES ELECTRONIQUES;Four;Cuisinière
+1;588376;Bosch;HSN382BNN/01;HSN382BNN;FOURS POSABLES ELECTRONIQUES;Four;Cuisinière
+1;588377;Bosch;HSN382BNN/02;HSN382BNN;FOURS POSABLES ELECTRONIQUES;Four;Cuisinière
+1;588378;Bosch;HSN382BNN/03;HSN382BNN;FOURS POSABLES ELECTRONIQUES;Four;Cuisinière
+1;588379;Bosch;HSN382BNN/04;HSN382BNN;FOURS POSABLES ELECTRONIQUES;Four;Cuisinière
+1;588380;Bosch;HSN382BSC/01;HSN382BSC;Cuisinieres électriques indépendants;Four;Cuisinière
+1;588381;Bosch;HSN382BSC/02;HSN382BSC;Cuisinieres électriques indépendants;Four;Cuisinière
+1;588382;Bosch;HSN382BSC/03;HSN382BSC;Cuisinieres électriques indépendants;Four;Cuisinière
+1;588383;Bosch;HSN382C/01;HSN382C;Cuisiniere électrique 60cm;Four;Cuisinière
+1;588384;Bosch;HSN382C/02;HSN382C;Cuisiniere électrique 60cm;Four;Cuisinière
+1;588385;Bosch;HSN382CCC/01;HSN382CCC;Cuisinieres électriques indépendants;Four;Cuisinière
+1;588386;Bosch;HSN382CCC/02;HSN382CCC;Cuisinieres électriques indépendants;Four;Cuisinière
+1;588387;Bosch;HSN382CNN/01;HSN382CNN;Cuisinieres électriques indépendants;Four;Cuisinière
+1;588388;Bosch;HSN382CNN/02;HSN382CNN;Cuisinieres électriques indépendants;Four;Cuisinière
+1;588389;Bosch;HSN382CSC/01;HSN382CSC;Cuisinieres électriques indépendants;Four;Cuisinière
+1;588390;Bosch;HSN382CSC/02;HSN382CSC;Cuisinieres électriques indépendants;Four;Cuisinière
+1;588391;Bosch;HSN382F/01;HSN382F;Cuisiniere électrique 60cm;Four;Cuisinière
+1;588392;Bosch;HSN382FCC/01;HSN382FCC;Cuisiniere électrique indépendant;Four;Cuisinière
+1;588393;Bosch;HSN382FNN/01;HSN382FNN;Cuisiniere électrique indépendant;Four;Cuisinière
+1;588394;Bosch;HSN382FSC/01;HSN382FSC;Cuisiniere électrique indépendant;Four;Cuisinière
+1;588395;Bosch;HSN385D/01;HSN385D;Cuisiniere électrique 60cm;Four;Cuisinière
+1;588396;Bosch;HSN385D/02;HSN385D;Cuisiniere électrique 60cm;Four;Cuisinière
+1;588397;Bosch;HSN385E/01;HSN385E;Cuisiniere électrique 60cm;Four;Cuisinière
+1;588398;Bosch;HSN385E/02;HSN385E;Cuisiniere électrique 60cm;Four;Cuisinière
+1;588399;Bosch;HSN385F/01;HSN385F;Cuisiniere électrique 60cm;Four;Cuisinière
+1;680054;Bosch;HSS252ACC/01;HSS252ACC;Fours posables electroniques;Four;Cuisinière
+1;680055;Bosch;HSS252ACC/02;HSS252ACC;Fours posables electroniques;Four;Cuisinière
+1;680056;Bosch;HSS252T/01;HSS252T;Cuisinieres électriques indépendants;Four;Cuisinière
+1;680057;Bosch;HSS252T/02;HSS252T;Cuisinieres électriques indépendants;Four;Cuisinière
+1;680058;Bosch;HSS252W/01;HSS252W;Fours posables electroniques;Four;Cuisinière
+1;680059;Bosch;HSS252W/02;HSS252W;Fours posables electroniques;Four;Cuisinière
+1;680060;Bosch;HSS252WCC/01;HSS252WCC;FOURS POSABLES ELECTRONIQUES;Four;Cuisinière
+1;680061;Bosch;HSS252WCC/02;HSS252WCC;FOURS POSABLES ELECTRONIQUES;Four;Cuisinière
+1;434685;Sauter;VMP17B1;VMP17B;CS TOUT ELECTRIQUE;Four;Cuisinière
+2;660603;Brandt;ATG66N1;ATG66N;CS TOUT GAZ 4 FEUX;Four;Cuisinière
+2;756939;Siemens;HG33120RK/01;HG33120RK;Cuisiniere a Gaz;Four;Cuisinière
+2;756940;Siemens;HG33120RK/02;HG33120RK;Cuisiniere a Gaz;Four;Cuisinière
+2;756973;Siemens;HL54720IL/01;HL54720IL;Cuisiniere Verticale;Four;Cuisinière
+2;756974;Siemens;HL54720IL/02;HL54720IL;Cuisiniere Verticale;Four;Cuisinière
+2;761629;Siemens;HL66620BB/01;HL66620BB;Cuisiniere Verticale;Four;Cuisinière
+2;761630;Siemens;HL66621BB/01;HL66621BB;Cuisiniere Verticale;Four;Cuisinière
+2;756995;Siemens;HL66621BB/02;HL66621BB;Cuisiniere Verticale;Four;Cuisinière
+2;639240;Smeg;HY738356M/01;HY738356M;Centre de cuisson électrique;Four;Cuisinière
+2;639241;Smeg;HY738356M/02;HY738356M;Centre de cuisson électrique;Four;Cuisinière
+2;639242;Smeg;HY738356M/03;HY738356M;Centre de cuisson électrique;Four;Cuisinière
