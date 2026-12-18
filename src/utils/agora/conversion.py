@@ -73,6 +73,13 @@ _TYPES = [
     ('coffee machine', 'Machine à café'),
     ('chauffe eau', 'Chauffe-eau'), ('chauffe-eau', 'Chauffe-eau'), ('radiateur', 'Chauffage'),
 ]
+# Types imposés par l'utilisateur, plus forts que le vote appris sur la base
+# (apprentissage.py) : la base a toutes les cuisinières encastrables en Four,
+# Pierre-Louis les veut en Cuisinière (décision du 2026-12-17, confirmée le 2026-12-18)
+_TYPES_IMPOSES = [
+    (re.compile(r'cuisinieres?\b.*\bencastr'), 'Cuisinière'),
+    (re.compile(r'built-in\b.*\bcooker'), 'Cuisinière'),
+]
 # Marques génériques du référentiel : pas une marque d'appareil
 _MARQUES_VIDES = {'autresmarques', 'autremarque', 'divers', ''}
 
@@ -93,6 +100,12 @@ def type_depuis_designation(designation: str) -> str:
         if d.startswith(motif[1:]) if motif.startswith('^') else motif in d:
             return type_
     return ''
+
+
+def type_impose(designation: str) -> str:
+    """Type imposé par l'utilisateur pour cette désignation ('' si aucun)."""
+    d = sans_accents((designation or '').lower())
+    return next((type_ for motif, type_ in _TYPES_IMPOSES if motif.search(d)), '')
 
 
 def marque_canonique(marque: str, marques_connues: Dict[str, str]) -> str:
