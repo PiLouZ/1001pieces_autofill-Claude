@@ -175,3 +175,84 @@ def test_thread_apprentissage_manque_non_bloquant(tmp_path, base):
     t.termine.connect(lambda comptes, erreur: recu.append((comptes, erreur)))
     t.run()
     assert recu == [({}, '')] and t.erreur_apprentissage
+
+
+# --- Import Agora sur les correspondances apprises (lot 3) ----------------------------------
+
+from types import SimpleNamespace
+
+from src.utils.agora.conversion import lignes_appareils
+
+CONNUES = {'bosch': 'Bosch', 'hotpointariston': 'Hotpoint-Ariston', 'ikea': 'Ikea'}
+REFERENTIEL = {
+    ('LS0', ''): ('for Ikea from Whirlpool', 'Lave-linge séchant'),
+    ('CV0', ''): ('BALAY', 'Cuisinière verticale'),
+    ('PI0', ''): ('Bosch', 'Plaque de cuisson induction'),
+    ('INC', ''): ('', ''),
+}
+
+
+def _cas(*refs, description=''):
+    return [{'TechnicalReference': r, 'CommercialReference': '', 'Description': description}
+            for r in refs]
+
+
+def _lignes(cas, correspondances=None):
+    res = lignes_appareils(cas, lambda couples: {c: REFERENTIEL[c] for c in couples if c in REFERENTIEL},
+                           CONNUES, correspondances)
+    return {l[0]: (l[2], l[3]) for l in res.lignes}, res
+
+
+def test_import_vote_prioritaire(base):
+    apprendre(base, APPAREILS)
+    c = Correspondances(base, part_min=0.9, appareils_min=3)
+    avec, res = _lignes(_cas('LS0', 'CV0'), c)
+    sans, _ = _lignes(_cas('LS0', 'CV0'))
+    # Le vote l'emporte sur les règles (« Lave-linge séchant » → type de la base, Ikea)
+    assert avec['LS0'] == ('Ikea', 'Lavante-séchante')
+    assert avec['CV0'] == ('Balay', 'Four')         # « BALAY » appris sur 3 appareils Balay
+    assert sans['CV0'][1] == 'Cuisinière'           # règle seule
+    assert (res.sans_marque, res.sans_type) == (0, 0)
+
+
+def test_import_repli_sur_les_regles(base):
+    apprendre(base, APPAREILS)
+    c = Correspondances(base, part_min=0.9, appareils_min=3)
+    avec, _ = _lignes(_cas('PI0', 'INC', description='Cuisiniere électrique'), c)
+    # Pas de vote pour « Plaque de cuisson induction » : règle de désignation, marque canonique
+    assert avec['PI0'] == ('Bosch', 'Plaque')
+    # Désignation inconnue : type tiré de la description du cas d'usage, comme avant
+    assert avec['INC'] == ('', 'Cuisinière')
+
+
+def test_import_tables_de_vote_vides(tmp_path):
+    vide = Correspondances(BaseAgora(str(tmp_path / 'vide.db')), part_min=0.9, appareils_min=3)
+    cas = _cas('LS0', 'CV0', 'PI0', 'INC', description='Four')
+    assert _lignes(cas, vide)[0] == _lignes(cas)[0]
+
+
+def test_fenetre_charge_les_correspondances_une_fois(base, monkeypatch):
+    import src.ui.agora_import as module
+    lus = []
+
+    class Compte(Correspondances):
+        def __init__(self, b):
+            lus.append(b)
+            super().__init__(b, part_min=0.9, appareils_min=3)
+
+    monkeypatch.setattr(module, 'Correspondances', Compte)
+    fenetre = SimpleNamespace(base=base, _correspondances=None)
+    premiere = module.SaisieAgora._correspondances_apprises(fenetre)
+    assert module.SaisieAgora._correspondances_apprises(fenetre) is premiere
+    assert len(lus) == 1
+
+
+def test_fenetre_correspondances_illisibles(monkeypatch):
+    import src.ui.agora_import as module
+
+    def casse(_b):
+        raise RuntimeError("base verrouillée")
+
+    monkeypatch.setattr(module, 'Correspondances', casse)
+    fenetre = SimpleNamespace(base=None, _correspondances=None)
+    assert module.SaisieAgora._correspondances_apprises(fenetre) is None

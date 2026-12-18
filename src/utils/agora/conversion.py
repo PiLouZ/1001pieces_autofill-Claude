@@ -45,6 +45,8 @@ _TYPES = [
     ('oven with microwave', 'Four combiné micro-ondes'), ('oven + microwave', 'Four combiné micro-ondes'),
     ('combi mo', 'Four combiné micro-ondes'), ('combine mo', 'Four combiné micro-ondes'),
     ('four combi encastrable', 'Four combiné micro-ondes'), ('four combi compact', 'Four combiné micro-ondes'),
+    # « Fours compacts a micro-onde » (BSH HB8…, HBC…, HMG…, HF8…) : fours compacts combinés
+    ('fours compacts a micro', 'Four combiné micro-ondes'),
     ('micro-onde', 'Micro-ondes'), ('micro onde', 'Micro-ondes'), ('microonde', 'Micro-ondes'),
     ('microwave', 'Micro-ondes'), ('^fmo', 'Micro-ondes'),
     ('four vapeur', 'Four vapeur'), ('four a vapeur', 'Four vapeur'),
@@ -153,9 +155,13 @@ class LignesAppareils:
 
 def lignes_appareils(cas: Iterable[dict],
                      referentiel: Callable[[List[Tuple[str, str]]], Dict[Tuple[str, str], Tuple[str, str]]],
-                     marques_connues: Dict[str, str]) -> LignesAppareils:
+                     marques_connues: Dict[str, str],
+                     correspondances=None) -> LignesAppareils:
     """`cas` : réponse de getsparepartusecases ; `referentiel(appareils)` →
-    {(tech, com): (marque, désignation)} (FamillesMySpace.produits)."""
+    {(tech, com): (marque, désignation)} (FamillesMySpace.produits).
+    `correspondances` (apprentissage.Correspondances, facultatif) : le vote appris sur
+    la base passe d'abord, les règles de désignation et marque_canonique en repli ;
+    sans elles (ou tables de vote vides), les règles seules, comme avant."""
     vus, couples, descriptions = set(), [], {}
     for c in cas or ():
         tech = (c.get('TechnicalReference') or '').strip()
@@ -172,11 +178,16 @@ def lignes_appareils(cas: Iterable[dict],
     resultat = LignesAppareils()
     for tech, com in couples:
         marque_agora, designation = infos.get((tech, com), ('', ''))
-        marque = (marque_canonique(marque_agora, marques_connues)
-                  or marque_dans_designation(designation, marques_connues))
+        if correspondances is not None:
+            marque = correspondances.marque_appareil(marque_agora, designation, marques_connues)[0]
+            type_ = correspondances.type_appareil(designation)[0]
+        else:
+            marque = (marque_canonique(marque_agora, marques_connues)
+                      or marque_dans_designation(designation, marques_connues))
+            type_ = type_depuis_designation(designation)
         # Type : désignation du référentiel, sinon description du cas d'usage
         # (souvent « Cuisiniere électrique », parfois la seule réf. commerciale)
-        type_ = type_depuis_designation(designation) or type_depuis_designation(descriptions[(tech, com)])
+        type_ = type_ or type_depuis_designation(descriptions[(tech, com)])
         resultat.sans_marque += not marque
         resultat.sans_type += not type_
         resultat.lignes.append([tech or com, com, marque, type_, descriptions[(tech, com)].strip()])

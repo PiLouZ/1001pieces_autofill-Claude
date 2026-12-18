@@ -270,7 +270,7 @@ _DESIGNATIONS_TYPES = [
     ('Cave a vin', 'Cave à vin'),
     # Micro-ondes et four combiné avant « four »
     ('Four a Microondes Go', 'Micro-ondes'),
-    ('Fours compacts a micro-onde', 'Micro-ondes'),
+    ('Fours compacts a micro-onde', 'Four combiné micro-ondes'),   # fours compacts combinés (2026-12-18)
     ('Microondes', 'Micro-ondes'),
     ('Built-in microwave oven', 'Micro-ondes'),
     ('FMO ELEC. AVEC GRILL --', 'Micro-ondes'),
