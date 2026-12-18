@@ -193,13 +193,29 @@ class _Controleur:
         self.vidages += 1
 
 
+def _service_relie_au_champ(champ):
+    """Vrai service, branché au champ comme dans MainWindow ; relève les
+    recherches réellement lancées (search_completed → load_data)."""
+    from unittest.mock import MagicMock
+    from src.services.search_service import SearchService
+    service = AdvancedSearchService(SearchService(MagicMock()))
+    lancees = []
+    service.search_completed.connect(lambda _r, terme: lancees.append(terme))
+    champ.textChanged.connect(service.search_with_debounce)
+    return service, lancees
+
+
 def test_echap_vide_la_recherche_puis_les_filtres():
-    service = AdvancedSearchService.__new__(AdvancedSearchService)
-    service.clear_search = lambda: None
-    champ = QLineEdit("AS6018811")
+    champ = QLineEdit()
+    service, lancees = _service_relie_au_champ(champ)
+    champ.setText("AS6018811")
+    service._execute_search()        # fin du délai de frappe
     fen = types.SimpleNamespace(search_input=champ, table_controller=_Controleur({0: "Lave"}))
     assert service.effacer_recherche_puis_filtres(fen) == 'recherche'
     assert champ.text() == "" and fen.table_controller.filtres == {0: "Lave"}
+    # Le tableau est rechargé sans recherche (avant : pris pour un doublon, rien)
+    assert lancees == ["AS6018811", ""]   # signal str : None arrive en ""
+    assert service.get_current_search_term() is None
     assert service.effacer_recherche_puis_filtres(fen) == 'filtres'
     assert fen.table_controller.filtres == {} and fen.table_controller.vidages == 1
     assert service.effacer_recherche_puis_filtres(fen) == ''
