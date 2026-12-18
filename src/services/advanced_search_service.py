@@ -160,7 +160,10 @@ class AdvancedSearchService(QObject):
         Returns: 'recherche', 'filtres' ou '' (rien à vider)."""
         champ = getattr(main_window, 'search_input', None)
         if champ is not None and champ.text().strip():
-            self.clear_search()
+            # Comme le bouton × du champ : surtout pas clear_search() avant, qui
+            # remettrait _last_processed_term à None — la recherche vide (None)
+            # serait alors prise pour un doublon et le tableau jamais rechargé
+            self.search_timer.stop()
             champ.clear()       # textChanged → recherche vide → tout s'affiche
             return 'recherche'
         controleur = getattr(main_window, 'table_controller', None)
