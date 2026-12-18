@@ -128,6 +128,13 @@ class Config:
     # 95 % sur 5 appareils couvre un peu moins sans moins d'erreurs.
     MYSPACE_VOTE_PART_MIN = 0.90
     MYSPACE_VOTE_APPAREILS_MIN = 3
+    # Preuve « Référentiel MySpace » des suggestions Type/Marque (lignes incomplètes
+    # des imports PDF/CSV, clic droit « Suggérer », menu Données). Ne propose que les
+    # champs vides. Pré-cochée si sûre : une seule marque MySpace pour la référence,
+    # champs proposés par vote net, aucun candidat contraire.
+    # Mesuré le 2026-12-18 (appris avant le 2026-07-01, 76 548 appareils créés
+    # depuis) : 59 440 lignes proposées ; pré-cochées ≈ 17 300 → 30 700, justes 97,8 %.
+    ENABLE_MYSPACE_SUGGESTION = True
     SIMILARITY_FUZZY_THRESHOLD = 0.80        # Seuil Palier B (difflib SequenceMatcher) — abaissé à 0.80 pour capturer les variantes simples
     SIMILARITY_ALLOW_NUMERIC_FUZZY = False   # Palier B exclu par défaut sur préfixe numérique (risque rebadging)
     SIMILARITY_PREFIX_CONSENSUS = True       # Palier C : consensus de préfixe (familles mono-marque)

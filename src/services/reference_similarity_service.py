@@ -301,6 +301,105 @@ def fusionner_autre_ref(existants: List[dict], texte: str,
         lambda type_vote, part, total: candidat_autre_ref(type_vote, texte, part, total))
 
 
+# Palier « Référentiel MySpace » (lot 2 MySpace) : le référentiel produits d'Agora
+# donne la marque et la désignation de l'appareil par sa référence ; les
+# correspondances apprises sur la base (src/utils/agora/apprentissage.py) les
+# traduisent en Type et Marque de l'outil. Ne propose que les champs vides de
+# l'appareil. 'ref' porte la référence retrouvée, 'score' la part du vote la plus
+# faible des champs proposés quand la proposition est sûre, sinon moins de 0,90
+# (la fenêtre de validation ne la pré-coche pas).
+TIER_MYSPACE = 'M_myspace'
+# Score d'une proposition qui n'est pas sûre : toujours sous le seuil de pré-cochage
+MYSPACE_SCORE_PAS_SUR = 0.85
+MYSPACE_SCORE_REGLE = 0.5
+# Origines d'un champ (mêmes textes que apprentissage.IMPOSEE / VOTE / REGLE)
+_ORIGINE_VOTE = 'vote'
+
+
+def est_myspace(candidat: dict) -> bool:
+    return (candidat or {}).get('confidence_tier') == TIER_MYSPACE
+
+
+def candidat_myspace(ref: str, designation: str, marque_myspace: str, nb_marques: int,
+                     type_: str = '', origine_type: str = '', part_type: float = 0.0,
+                     marque: str = '', origine_marque: str = '', part_marque: float = 0.0,
+                     marque_contredite: bool = False) -> Optional[dict]:
+    """Candidat au même format que SimilarityCandidate.to_dict(), ou None si rien
+    n'est proposé. `type_` / `marque` : seulement les champs vides de l'appareil.
+
+    Sûre (score = part du vote la plus faible, ≥ seuil du vote) : une seule marque
+    MySpace pour la référence, chaque champ proposé appris par vote net, et la marque déjà saisie de l'appareil ne
+    contredit pas celle de MySpace (collision de références entre marques).
+    """
+    type_, marque = (type_ or '').strip(), (marque or '').strip()
+    if not (type_ or marque):
+        return None
+    champs = [(origine_type, part_type)] if type_ else []
+    champs += [(origine_marque, part_marque)] if marque else []
+    par_vote = all(origine == _ORIGINE_VOTE for origine, _ in champs)
+    sure = par_vote and nb_marques <= 1 and not marque_contredite
+    part = min(p for _, p in champs) if par_vote else 0.0
+    if sure:
+        score = part
+    elif par_vote:
+        score = min(part, MYSPACE_SCORE_PAS_SUR)
+    else:
+        score = MYSPACE_SCORE_REGLE
+    return {
+        'ref': ref,
+        'type': type_,
+        'manufacturer': marque,
+        'score': round(score, 4),
+        'source': 'myspace',
+        'confidence_tier': TIER_MYSPACE,
+        'db_id': None,
+        'designation': designation,
+        'marque_myspace': marque_myspace,
+        'nb_marques': nb_marques,
+        'origine_type': origine_type if type_ else '',
+        'origine_marque': origine_marque if marque else '',
+        'marque_contredite': bool(marque_contredite),
+        'sure': sure,
+    }
+
+
+def _meme(a, b) -> bool:
+    return (a or '').strip().lower() == (b or '').strip().lower()
+
+
+def fusionner_myspace(existants: List[dict], candidat: Optional[dict]) -> Optional[List[dict]]:
+    """Candidats d'un appareil après ajout de la preuve MySpace, ou None s'il n'y a
+    rien à changer.
+
+    - Un candidat existant contredit un champ proposé : MySpace s'ajoute en
+      concurrent (jamais d'écrasement, la ligne n'est plus pré-cochée).
+    - Proposition sûre sans contradiction : elle remplace les candidats d'accord
+      (deux preuves concordantes = une seule ligne, pré-cochée) ; leurs preuves
+      sont gardées dans 'appuis'.
+    - Sinon : ajoutée, sauf si un candidat propose déjà les mêmes valeurs.
+    """
+    if not candidat:
+        return None
+    t, m = candidat.get('type'), candidat.get('manufacturer')
+
+    def contredit(c):
+        return ((t and (c.get('type') or '').strip() and not _meme(c.get('type'), t))
+                or (m and (c.get('manufacturer') or '').strip()
+                    and not _meme(c.get('manufacturer'), m)))
+
+    if any(contredit(c) for c in existants):
+        return list(existants) + [candidat]
+    if candidat.get('sure'):
+        fusion = dict(candidat)
+        if existants:
+            fusion['appuis'] = [texte_preuve(c) for c in existants]
+        return [fusion]
+    if any((not t or _meme(c.get('type'), t)) and (not m or _meme(c.get('manufacturer'), m))
+           for c in existants):
+        return None
+    return list(existants) + [candidat]
+
+
 # ── Refus mémorisés (v3.94.0) ──────────────────────────────────────────────
 CHAMP_PAIRE = 'paire'
 
@@ -333,9 +432,11 @@ LIBELLE_PREUVE = {
     'C_prefix_consensus': "Famille de préfixe",
     TIER_TYPE_PIECE: "Type de la pièce",
     TIER_AUTRE_REF: "Autre référence",
+    TIER_MYSPACE: "Référentiel MySpace",
 }
 ORDRE_PREUVE = {'A_suffix_variant': 0, 'B_fuzzy_alpha': 1, 'B_fuzzy_numeric': 1,
-                TIER_TYPE_PIECE: 2, TIER_AUTRE_REF: 2, 'C_prefix_consensus': 3}
+                TIER_TYPE_PIECE: 2, TIER_AUTRE_REF: 2, TIER_MYSPACE: 2,
+                'C_prefix_consensus': 3}
 
 
 def pourcent(part: float) -> str:
@@ -360,6 +461,12 @@ def texte_preuve(candidat: dict) -> str:
     if tier == TIER_AUTRE_REF:
         n = int(candidat.get('nb_appareils') or 0)
         return f"autre réf. {round(score * n)}/{n}" if n else f"autre réf. {pourcent(score)}"
+    if tier == TIER_MYSPACE:
+        if int(candidat.get('nb_marques') or 0) > 1:
+            return f"MySpace {candidat['nb_marques']} marques"
+        if score <= MYSPACE_SCORE_REGLE:
+            return "MySpace règle"
+        return f"MySpace {pourcent(score)}"
     return f"réf. {pourcent(score)}"
 
 
@@ -379,10 +486,35 @@ def risques_suggestion(candidats: List[dict]) -> List[str]:
     tier = meilleur.get('confidence_tier')
     if tier == 'C_prefix_consensus':
         risques.append("marque déduite d'une famille de références, sans appareil identique")
+    elif tier == TIER_MYSPACE:
+        risques.extend(_risques_myspace(meilleur))
     elif tier not in TIERS_TYPE_SEUL and tier != 'A_suffix_variant' \
             and float(meilleur.get('score', 0) or 0) < 0.86:
         risques.append("ressemblance de référence faible")
     return risques
+
+
+def _risques_myspace(candidat: dict) -> List[str]:
+    risques = []
+    n = int(candidat.get('nb_marques') or 0)
+    if n > 1:
+        risques.append(f"référence rangée sous {n} marques dans MySpace")
+    if candidat.get('marque_contredite'):
+        risques.append(f"MySpace donne la marque « {candidat.get('marque_myspace', '')} », "
+                       f"pas celle de l'appareil")
+    for champ, nom in (('origine_type', "type"), ('origine_marque', "marque")):
+        origine = candidat.get(champ)
+        if origine and origine != _ORIGINE_VOTE:
+            risques.append(f"{nom} déduit d'une règle, pas des appareils de la base"
+                           if nom == "type" else
+                           f"{nom} déduite d'une règle, pas des appareils de la base")
+    return risques
+
+
+def _texte_myspace(candidat: dict, detail: str = '') -> str:
+    detail = f", {detail}" if detail else ""
+    return (f"référentiel MySpace « {candidat.get('designation', '')} » "
+            f"({candidat.get('marque_myspace', '')}, réf. {candidat.get('ref', '')}{detail})")
 
 
 def decrire_candidat(candidat: dict) -> str:
@@ -393,6 +525,9 @@ def decrire_candidat(candidat: dict) -> str:
     if est_autre_ref(candidat):
         return (f"{candidat.get('type', '')}  (autre réf. « {candidat.get('ref', '')} », "
                 f"{candidat.get('score', 0):.0%})")
+    if est_myspace(candidat):
+        valeurs = " / ".join(v for v in (candidat.get('type'), candidat.get('manufacturer')) if v)
+        return f"{valeurs}  ({_texte_myspace(candidat)})"
     return (f"{candidat.get('type', '')} / {candidat.get('manufacturer', '')}  "
             f"(score {candidat.get('score', 0):.0%}, réf. {candidat.get('ref', '')})")
 
@@ -406,6 +541,8 @@ def provenance_candidat(candidat: dict) -> str:
         return f"type de la pièce {candidat.get('ref', '')} ({candidat.get('score', 0):.0%})"
     if est_autre_ref(candidat):
         return f"autre réf. « {candidat.get('ref', '')} » ({candidat.get('score', 0):.0%})"
+    if est_myspace(candidat):
+        return _texte_myspace(candidat, texte_preuve(candidat).replace("MySpace ", "", 1))
     return f"suggestion réf. {candidat.get('ref', '')} (score {candidat.get('score', 0):.0%})"
 
 
@@ -420,6 +557,10 @@ def infobulle_candidat(candidat: dict) -> str:
                 f"{candidat.get('score', 0):.0%} des {candidat.get('nb_appareils', 0)} appareils "
                 f"dont l'autre réf. est « {candidat.get('ref', '')} » (indice, pas une "
                 f"certitude) — clic pour voir les candidats")
+    if est_myspace(candidat):
+        valeurs = " / ".join(v for v in (candidat.get('type'), candidat.get('manufacturer')) if v)
+        return (f"Suggestion : {valeurs} — {_texte_myspace(candidat)}, "
+                f"{texte_preuve(candidat)} — clic pour voir les candidats")
     return (f"Suggestion : {candidat.get('type', '')} / {candidat.get('manufacturer', '')} "
             f"(score {candidat.get('score', 0):.0%}) — clic pour voir les candidats")
 
