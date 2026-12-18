@@ -771,3 +771,90 @@ def test_apercu_du_nom_dans_la_carte_seulement(dialogue):
     d.gabarit_titre.apercuDemande.emit('')
     assert not d.bandeau_apercu_nom.isVisible()
     assert nom_avant in d.apercu_nom.text()
+
+
+# --- Chercher une fiche du site (bandeau) ---------------------------------------------------
+def test_bouton_chercher_visible_une_fois_le_site_lu(dialogue):
+    assert not dialogue.bouton_chercher.isHidden()
+    dialogue._afficher_etat_site('erreur', "Site injoignable", reessayer=True)
+    assert dialogue.bouton_chercher.isHidden()
+
+
+def test_fiche_cherchee_choisie_pour_la_mise_a_jour(dialogue):
+    """Aucune fiche trouvée par l'outil : la fiche cherchée à la main rejoint la liste et
+    devient la cible de la mise à jour, code repris du site comme une fiche trouvée."""
+    from src.utils.prestashop.site import ProduitSite
+    produit = ProduitSite(18056, 'NOTS136AA2294EZ', True, 'Joint', 10.0)
+    dialogue._fiche_cherchee(produit)
+    assert dialogue.cible_maj is produit and dialogue.champ_code.text() == 'NOTS136AA2294EZ'
+    assert not dialogue.choix_cible.isHidden() and dialogue.choix_cible.currentData() == 18056
+    assert [dialogue.choix_cible.itemData(i) for i in range(dialogue.choix_cible.count())] == [18056, 0]
+    assert 'Mettre à jour la fiche n° 18056' in dialogue.bouton_creer.text()
+    assert 'n° 18056' in dialogue.etat_site.text()
+    dialogue._fiche_cherchee(produit)                   # déjà dans la liste : pas de doublon
+    assert dialogue.choix_cible.count() == 2
+
+
+def test_fiche_cherchee_parmi_des_fiches_trouvees(qapp, monkeypatch):
+    from src.utils.prestashop.site import ProduitSite
+    d = _dialogue_deux_fiches(monkeypatch)
+    d._fiche_cherchee(ProduitSite(18056, 'NOTS136AA2294EZ', True, 'Joint'))
+    assert [d.choix_cible.itemData(i) for i in range(d.choix_cible.count())] == [13022, 13013, 18056, 0]
+    assert d.cible_maj.id == 18056 and d.bouton_creer.isEnabled()
+    d.close()
+
+
+def test_fenetre_de_recherche(qapp):
+    from src.ui.chercher_fiche_site import ChercherFicheDialog
+    from src.utils.prestashop.site import ProduitSite
+    produits = [ProduitSite(18056, 'NOTS136AA2294EZ', True, 'Joint'), ProduitSite(7, 'X', False, 'Autre')]
+
+    class Site:
+        client = _Client()
+
+        def chercher_fiches(self, texte):
+            self.texte = texte
+            return produits
+    site, choisis = Site(), []
+    d = ChercherFicheDialog(None, site, choisis.append, texte='AA2294',
+                            lancer=lambda fonction, suite: suite(fonction(), ''))
+    assert not d.bouton_choisir.isEnabled()
+    d.chercher()
+    assert site.texte == 'AA2294' and d.resultats.topLevelItemCount() == 2
+    assert d.etat.text() == '2 fiches trouvées' and d.bouton_choisir.isEnabled()
+    assert d.resultats.topLevelItem(1).text(3) == 'désactivée'
+    d.resultats.setCurrentItem(d.resultats.topLevelItem(1))
+    d.choisir()
+    assert choisis == [produits[1]]
+
+
+def test_fenetre_de_recherche_sans_resultat_ni_site(qapp):
+    from src.ui.chercher_fiche_site import ChercherFicheDialog
+
+    class Site:
+        client = _Client()
+    d = ChercherFicheDialog(None, Site(), lambda p: None, lancer=lambda f, suite: suite(None, 'délai dépassé'))
+    d.chercher()
+    assert 'Tapez' in d.etat.text()                       # champ vide : rien demandé au site
+    d.champ.setText('zzz')
+    d.chercher()
+    assert 'injoignable' in d.etat.text() and d.bouton_chercher.isEnabled()
+    d._trouve([], '')
+    assert d.etat.text() == 'Aucune fiche trouvée.' and not d.bouton_choisir.isEnabled()
+    d.close()
+
+
+def test_icone_du_bandeau_alignee_sur_la_premiere_ligne(dialogue):
+    """NON-RÉGRESSION (2026-12-18) : texte sur une ligne à côté de la liste des fiches,
+    centré dans sa hauteur, et icône collée en haut : décalée de plusieurs pixels.
+    Icône et 1re ligne reçoivent le même décalage, centré sur les contrôles de droite."""
+    from PyQt5.QtCore import Qt
+    from src.utils.prestashop.site import ProduitSite
+    dialogue._fiche_cherchee(ProduitSite(18056, 'NOTS136AA2294EZ', True, 'Joint'))
+    icone, texte = dialogue.icone_etat_site, dialogue.etat_site
+    assert texte.alignment() & Qt.AlignTop
+    decalage = icone.contentsMargins().top()
+    assert decalage == texte.contentsMargins().top() > 0
+    ligne = texte.fontMetrics().lineSpacing()
+    hauteur = max(dialogue.choix_cible.sizeHint().height(), dialogue.bouton_chercher.sizeHint().height())
+    assert abs(decalage + max(16, ligne) / 2 - hauteur / 2) <= 1

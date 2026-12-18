@@ -398,26 +398,45 @@ class FicheSiteDialog(QDialog):
         self.bandeau.setObjectName("bandeauEtat")
         pose = QHBoxLayout(self.bandeau)
         pose.setContentsMargins(10, 6, 10, 6)
+        # Icône, 1re ligne du texte et contrôles de droite alignés en haut, puis centrés
+        # sur une même ligne par _aligner_bandeau : un QLabel centre son texte dans sa
+        # hauteur (celle de la liste de droite) et l'icône, collée en haut, dépassait
         self.icone_etat_site = QLabel()
-        pose.addWidget(self.icone_etat_site, 0, Qt.AlignTop)     # en face de la 1re ligne
+        self.icone_etat_site.setAlignment(Qt.AlignCenter)
+        pose.addWidget(self.icone_etat_site, 0, Qt.AlignTop)
         self.etat_site = QLabel()
         self.etat_site.setWordWrap(True)
         self.etat_site.setTextFormat(Qt.RichText)
+        self.etat_site.setAlignment(Qt.AlignLeft | Qt.AlignTop)
         self.etat_site.setOpenExternalLinks(True)          # liens vers les fiches déjà en ligne
         pose.addWidget(self.etat_site, 1)
+        # Contrôles de droite centrés entre eux, leur rangée collée en haut du bandeau
+        droite = QHBoxLayout()
+        pose.addLayout(droite)
+        pose.setAlignment(droite, Qt.AlignTop)
         # Fiches déjà en ligne : celle à mettre à jour, ou une nouvelle (visible s'il y en a)
         self.choix_cible = QComboBox()
         self.choix_cible.setSizeAdjustPolicy(QComboBox.AdjustToContents)
         self.choix_cible.setToolTip("Fiche du site à mettre à jour, ou création d'une nouvelle fiche")
         self.choix_cible.setVisible(False)
         self.choix_cible.currentIndexChanged.connect(self._cible_choisie)
-        pose.addWidget(self.choix_cible, 0, Qt.AlignVCenter)
+        droite.addWidget(self.choix_cible, 0, Qt.AlignVCenter)
+        # Fiche que l'anti-doublon n'a pas trouvée : la chercher soi-même pour la mettre à jour
+        self.bouton_chercher = QPushButton("Chercher une fiche…")
+        self.bouton_chercher.setIcon(qta.icon('fa5s.search', color='#495057'))
+        self.bouton_chercher.setStyleSheet(StyleManager.SECONDARY_ACTION_BUTTON)
+        self.bouton_chercher.setToolTip("Chercher sur le site, par n°, référence ou nom, "
+                                        "une fiche à mettre à jour que l'outil n'a pas trouvée")
+        self.bouton_chercher.setAutoDefault(False)
+        self.bouton_chercher.setVisible(False)
+        self.bouton_chercher.clicked.connect(self._chercher_fiche)
+        droite.addWidget(self.bouton_chercher, 0, Qt.AlignVCenter)
         self.bouton_reessayer = QPushButton("Réessayer")
         self.bouton_reessayer.setStyleSheet(StyleManager.SECONDARY_ACTION_BUTTON)
         self.bouton_reessayer.setAutoDefault(False)
         self.bouton_reessayer.setVisible(False)
         self.bouton_reessayer.clicked.connect(self._reessayer)
-        pose.addWidget(self.bouton_reessayer)
+        droite.addWidget(self.bouton_reessayer, 0, Qt.AlignVCenter)
         self._afficher_etat_site('attente', "Site : connexion…")
         return self.bandeau
 
@@ -429,7 +448,23 @@ class FicheSiteDialog(QDialog):
         self.etat_site.setText(texte)
         self.etat_site.setToolTip('')
         self.bouton_reessayer.setVisible(reessayer)
+        self.bouton_chercher.setVisible(niveau in ('ok', 'doublon'))   # site lu
+        self._aligner_bandeau()
         self._maj_pastille_env()
+
+    def _aligner_bandeau(self):
+        """Centre l'icône et la 1re ligne du texte sur les contrôles visibles de droite
+        (liste des fiches, boutons), tous collés en haut : alignés sur une ligne comme
+        sur plusieurs (« 3 fiches » suivies de leur liste)."""
+        self.etat_site.ensurePolished()                 # police de la feuille de style appliquée
+        ligne = max(16, self.etat_site.fontMetrics().lineSpacing())
+        controles = [w for w in (self.choix_cible, self.bouton_chercher, self.bouton_reessayer)
+                     if not w.isHidden()]
+        hauteur = max((w.sizeHint().height() for w in controles), default=ligne)
+        decalage = max(0, (hauteur - ligne) // 2)
+        self.icone_etat_site.setContentsMargins(0, decalage, 0, 0)
+        self.icone_etat_site.setFixedHeight(decalage + ligne)
+        self.etat_site.setContentsMargins(0, decalage, 0, 0)
 
     def _maj_pastille_env(self):
         """DEV / PRODUCTION en permanence dans l'en-tête dès que le site est configuré."""
@@ -1029,7 +1064,25 @@ class FicheSiteDialog(QDialog):
             choix.setCurrentIndex(choix.findData(proposee.id if proposee is not None else self.CIBLE_A_CHOISIR))
         choix.blockSignals(False)
         choix.setVisible(bool(self.doublons))
+        self._aligner_bandeau()
         self._cible_choisie()
+
+    def _chercher_fiche(self):
+        """Fenêtre de recherche d'une fiche du site (n°, référence ou nom)."""
+        from .chercher_fiche_site import ChercherFicheDialog
+        dialogue = ChercherFicheDialog(self, self.site, self._fiche_cherchee,
+                                       texte=self.fiche.reference or self.fiche.code)
+        ouvrir_modal(dialogue)
+
+    def _fiche_cherchee(self, produit):
+        """Fiche choisie dans la recherche : ajoutée à la liste du bandeau et choisie pour
+        la mise à jour (code, prix et fabricant repris du site, comme une fiche trouvée)."""
+        if all(p.id != produit.id for p in self.doublons):
+            self.doublons = list(self.doublons) + [produit]
+            self.__dict__.pop('_fiches_en_ligne', None)     # liens à recalculer
+            app_logger.info(f"[Site] fiche n° {produit.id} ({produit.reference}) choisie à la main "
+                            f"pour {self.fiche.code}")
+        self._remplir_choix_cible(next(p for p in self.doublons if p.id == produit.id))
 
     def _cible_choisie(self, *_):
         """Applique le choix de la liste : cible de la mise à jour, code produit, bouton."""
@@ -1241,6 +1294,7 @@ class FicheSiteDialog(QDialog):
         site, id_fab = self.site, r.id_fabricant(f.fabricant)
         self.bouton_creer.setEnabled(False)
         self.choix_cible.setEnabled(False)        # la cible ne change plus pendant l'écriture
+        self.bouton_chercher.setEnabled(False)
         self._signaler("Création de la fiche…")
         app_logger.info(f"[Site] création de la fiche {f.code} ({self.site.client.environnement})")
         self._lancer(lambda: site.creer_fiche(f, id_cat, id_fab, caracteristiques, cover),
@@ -1252,6 +1306,7 @@ class FicheSiteDialog(QDialog):
         if erreur:
             self.bouton_creer.setEnabled(True)
             self.choix_cible.setEnabled(True)
+            self.bouton_chercher.setEnabled(True)
             self._signaler(f"Fiche non créée : {erreur}", StyleManager.TEXTE_ERREUR_SOMBRE)
             self._marquer_selon_erreur(erreur)
             if envoi is not None and hasattr(envoi, 'refusee'):
