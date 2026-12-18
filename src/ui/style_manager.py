@@ -629,6 +629,19 @@ class StyleManager:
         "QPushButton:hover { background: #f1f3f5; border-color: #adb5bd; }"
     )
 
+    # Bouton de choix d'un gabarit (BoutonGabarit) : aspect d'un champ de choix,
+    # texte à gauche, flèche du menu à droite, hauteur des champs (24 px minimum)
+    BOUTON_GABARIT = (
+        "QPushButton { background: white; color: #343a40; border: 1px solid #ced4da;"
+        " padding: 4px 26px 4px 8px; border-radius: 4px; font-size: 12px; text-align: left;"
+        " min-height: 18px; }"
+        "QPushButton:hover { background: #f1f3f5; border-color: #adb5bd; }"
+        "QPushButton:focus { border-color: #2980b9; }"
+        "QPushButton:disabled { color: #adb5bd; background: #f8f9fa; }"
+        "QPushButton::menu-indicator { subcontrol-origin: padding;"
+        " subcontrol-position: center right; right: 8px; }"
+    )
+
     # Rôle « Compact » : outils à l'intérieur d'une fenêtre (Parcourir, Ajouter une
     # colonne, Désélectionner tout, actions groupées) — contour discret, 11 px.
     SECONDARY_COMPACT_BUTTON = (

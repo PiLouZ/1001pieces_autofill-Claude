@@ -12,6 +12,10 @@ gabarits, le menu gagne :
 
 Les récents sont mémorisés par poste (QSettings), pas dans
 data/export_config.json, suivi par git.
+
+Mode sélecteur (bouton « Gabarit » de la fiche produit) : le gabarit par défaut
+n'est plus exclu mais placé en tête (« ★ nom (par défaut) »), et le gabarit
+courant est coché (cf. cocher()). Le défaut n'apparaît jamais dans les récents.
 """
 
 from ..utils.qt_imports import QMenu, QAction, QWidget, QHBoxLayout, QLineEdit, QWidgetAction, QFont, QTimer, QEvent, Qt
@@ -47,12 +51,13 @@ def _normaliser(texte):
 
 
 class MenuGabarits(QMenu):
-    """Menu des gabarits autres que celui par défaut (le clic principal du bouton)."""
+    """Menu des gabarits autres que celui par défaut (le clic principal du bouton),
+    ou de tous les gabarits, défaut en tête, en mode sélecteur."""
 
     SEUIL_RECHERCHE = 6
     NB_RECENTS = 3
 
-    def __init__(self, parent, noms, nom_defaut, settings_fn, cle_recents):
+    def __init__(self, parent, noms, nom_defaut, settings_fn, cle_recents, selecteur=False):
         """
         Args:
             noms: tous les gabarits configurés (ordre indifférent).
@@ -60,16 +65,24 @@ class MenuGabarits(QMenu):
             settings_fn: fonction rendant l'objet QSettings (lu à chaque usage :
                 les réglages de la fenêtre peuvent être créés après le menu).
             cle_recents: clé QSettings des récents de ce bouton.
+            selecteur: défaut inclus en tête et gabarit courant coché.
         """
         super().__init__(parent)
         self._settings_fn = settings_fn
         self._cle_recents = cle_recents
         self._noms = sorted((n for n in noms if n != nom_defaut), key=cle_tri_naturel)
         self._actions_recents = []
+        self._selecteur = selecteur
+        self._defaut = None          # action du gabarit par défaut (mode sélecteur)
         self.triggered.connect(self._noter_choix)
 
-        self.avec_recherche = len(self._noms) >= self.SEUIL_RECHERCHE
+        avec_defaut = selecteur and nom_defaut in noms
+        self.avec_recherche = len(self._noms) + avec_defaut >= self.SEUIL_RECHERCHE
         if not self.avec_recherche:
+            if avec_defaut:
+                self._ajouter_defaut(nom_defaut)
+                if self._noms:
+                    self.addSeparator()
             for nom in self._noms:
                 self._ajouter_gabarit(nom)
             return
@@ -88,6 +101,8 @@ class MenuGabarits(QMenu):
         action_filtre.setDefaultWidget(conteneur)
         self.addAction(action_filtre)
 
+        if avec_defaut:
+            self._ajouter_defaut(nom_defaut)
         self._entete_recents = self._ajouter_entete("Récents")
         self._entete_tous = self._ajouter_entete("Tous")
         self._actions_tous = [self._ajouter_gabarit(nom) for nom in self._noms]
@@ -101,7 +116,20 @@ class MenuGabarits(QMenu):
     def _ajouter_gabarit(self, nom, avant=None):
         action = self.addAction(nom) if avant is None else self._inserer(nom, avant)
         action.setData(nom)
+        action.setCheckable(self._selecteur)
         return action
+
+    def _ajouter_defaut(self, nom):
+        # Étoile dans le texte, pas d'icône (menus macOS) ; « par défaut » écrit
+        # en toutes lettres : VoiceOver ne lit pas l'étoile seule
+        self._defaut = self._ajouter_gabarit(nom)
+        self._defaut.setText(f"\u2605 {nom}  (par défaut)")
+
+    def cocher(self, nom):
+        """Mode sélecteur : coche le gabarit `nom` (récents compris), décoche les autres."""
+        for action in self.actions():
+            if action.isCheckable():
+                action.setChecked(action.data() == nom)
 
     def _inserer(self, nom, avant):
         action = QAction(nom, self)
@@ -142,15 +170,16 @@ class MenuGabarits(QMenu):
         for action in self._actions_recents:
             action.setVisible(not filtrage)
         self._entete_tous.setVisible(not filtrage)
-        for action in self._actions_tous:
-            nom = _normaliser(action.text())
+        for action in self._actions_tous + ([self._defaut] if self._defaut else []):
+            nom = _normaliser(action.data())
             action.setVisible(all(m in nom for m in mots))
         visibles = self._actions_choisissables()
         self._aucun.setVisible(filtrage and not visibles)
         self.setActiveAction(visibles[0] if filtrage and visibles else None)
 
     def _actions_choisissables(self):
-        return [a for a in self._actions_recents + self._actions_tous if a.isVisible()]
+        tete = [self._defaut] if self._defaut else []
+        return [a for a in tete + self._actions_recents + self._actions_tous if a.isVisible()]
 
     # ─── Clavier dans le champ de filtre ─────────────────────────────────
 

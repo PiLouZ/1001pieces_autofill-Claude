@@ -34,6 +34,7 @@ from src.utils.calcul import est_un_calcul, evaluer
 from src.utils.ouverture_modale import ouvrir_modal
 from src.utils.text_utils import cle_tri_naturel
 from .champ_modele_html import ZoneDescriptionHtml
+from .bouton_gabarit import BoutonGabarit
 from .combo_recherche import ComboFiltreColonne
 from .fiche_site_widgets import LONGUEURS_META, JaugeLongueur, TexteMeta
 from .style_manager import StyleManager
@@ -204,6 +205,9 @@ class FicheSiteDialog(QDialog):
     TAILLE_MINIMALE = (1100, 720)
     CLE_GEOMETRIE = "fiche_site/geometrie"
     CLE_SEPARATEUR = "fiche_site/separateur"
+    # Récents des choix de gabarit, propres à la fiche (pas ceux des boutons d'export)
+    CLE_RECENTS_TITRE = "fiche_site/recents/gabarit_nom"
+    CLE_RECENTS_FICHE = "fiche_site/recents/gabarit_description"
 
     @staticmethod
     def _reglages() -> QSettings:
@@ -456,11 +460,12 @@ class FicheSiteDialog(QDialog):
         config = getattr(self.main_window, 'export_config_service', None)
         self.gabarit_titre = self._choix_gabarit(
             config.get_titre_profile_names() if config else [],
-            config.get_default_titre_profile_name() if config else '', self._maj_titre)
+            config.get_default_titre_profile_name() if config else '', self._maj_titre,
+            self.CLE_RECENTS_TITRE, "Gabarit du nom")
         self.gabarit_fiche = self._choix_gabarit(
             config.get_fiche_profile_names() if config else [],
-            config.get_default_fiche_profile_name() if config else '', self._maj_description)
-        self.gabarit_fiche.setMinimumWidth(160)
+            config.get_default_fiche_profile_name() if config else '', self._maj_description,
+            self.CLE_RECENTS_FICHE, "Gabarit de la description")
         self._gabarit_fiche_retenu = self.gabarit_fiche.currentText()   # celui de la description
         self.champ_categorie = self._choix_libre(CategoriesSite().categories, f.categorie)
         self.champ_categorie.currentTextChanged.connect(lambda *_: self._proposer_type_piece())
@@ -592,6 +597,7 @@ class FicheSiteDialog(QDialog):
         pose_choix.setSpacing(6)
         libelle = QLabel("Gabarit")
         libelle.setStyleSheet(StyleManager.LIBELLE_CHAMP)
+        libelle.setBuddy(self.gabarit_fiche)          # libellé du bouton pour VoiceOver
         pose_choix.addWidget(libelle)
         pose_choix.addWidget(self.gabarit_fiche)
         # Bascule Aperçu (rendu) / Modifier (code HTML) : le HTML retouché part tel quel,
@@ -698,15 +704,10 @@ class FicheSiteDialog(QDialog):
         self._valeurs[id(choix)] = list(valeurs)
         choix.rafraichir_valeurs()          # garde le texte saisi
 
-    @staticmethod
-    def _choix_gabarit(noms, defaut, rappel) -> QComboBox:
-        """Gabarit par défaut en tête, puis les autres par ordre alphanumérique
-        (comme la fenêtre d'aperçu Fiche complète)."""
-        choix = QComboBox()
-        autres = sorted((n for n in noms if n != defaut), key=cle_tri_naturel)
-        choix.addItems(([defaut] if defaut in noms else []) + autres)
-        if defaut:
-            choix.setCurrentText(defaut)
+    def _choix_gabarit(self, noms, defaut, rappel, cle_recents, nom_accessible) -> BoutonGabarit:
+        """Gabarit par défaut en tête (étoile), puis les autres par ordre alphanumérique
+        (comme la fenêtre d'aperçu Fiche complète) ; filtre et récents (BoutonGabarit)."""
+        choix = BoutonGabarit(noms, defaut, self._reglages, cle_recents, nom_accessible)
         choix.currentTextChanged.connect(lambda *_: rappel())
         return choix
 
