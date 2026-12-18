@@ -20,7 +20,12 @@ DELAI = 90
 
 
 class ErreurPrestaShop(Exception):
-    """Réponse en erreur du webservice (le message ne contient jamais la clé)."""
+    """Réponse en erreur du webservice (le message ne contient jamais la clé) ;
+    `code` : statut HTTP de la réponse (None : site injoignable ou réponse illisible)."""
+
+    def __init__(self, message: str = '', code: Optional[int] = None):
+        super().__init__(message)
+        self.code = code
 
 
 class ConfigAbsente(ErreurPrestaShop):
@@ -121,7 +126,8 @@ class ClientPrestaShop:
         except Exception as e:
             raise ErreurPrestaShop(f"site injoignable : {type(e).__name__}") from None
         if code >= 400:
-            raise ErreurPrestaShop(f"{methode} {chemin.split('?')[0]} : {_message_erreur(code, reponse)}")
+            raise ErreurPrestaShop(f"{methode} {chemin.split('?')[0]} : {_message_erreur(code, reponse)}",
+                                   code=code)
         return code, reponse
 
     def lister(self, ressource: str, champs: str = 'full', filtres: Optional[Dict[str, str]] = None,

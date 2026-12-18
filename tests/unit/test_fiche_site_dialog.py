@@ -858,3 +858,111 @@ def test_icone_du_bandeau_alignee_sur_la_premiere_ligne(dialogue):
     ligne = texte.fontMetrics().lineSpacing()
     hauteur = max(dialogue.choix_cible.sizeHint().height(), dialogue.bouton_chercher.sizeHint().height())
     assert abs(decalage + max(16, ligne) / 2 - hauteur / 2) <= 1
+
+
+# --- Fiche liée à la main : retenue d'une fois sur l'autre ------------------------------------
+class _SiteLie:
+    """Faux site : aucune fiche trouvée par l'anti-doublon, fiches lues par leur n°."""
+    client = _Client()
+
+    def __init__(self, fiches):
+        self.fiches = {p.id: p for p in fiches}
+
+    def referentiels(self):
+        return Referentiels()
+
+    def produits_existants(self, refs, codes=()):
+        return []
+
+    def produits_par_id(self, ids):
+        return [self.fiches[i] for i in ids if i in self.fiches], [i for i in ids if i not in self.fiches]
+
+
+def _dialogue_lie(monkeypatch, tmp_path, site):
+    from PyQt5.QtWidgets import QWidget
+    from src.ui import agora_fiche
+    from src.utils.agora.stockage import BaseAgora
+    monkeypatch.setattr(agora_fiche.FicheSiteDialog, '_lancer', lambda self, f, suite: suite(f(), ''))
+    monkeypatch.setattr(agora_fiche.FicheSiteDialog, 'base_agora', BaseAgora(str(tmp_path / 'agora.db')))
+    fenetre = QWidget()
+    fenetre.export_config_service = _Config()
+    fiche = FicheSite(code='S136AA2294EZ', nom='N', libelle='L', reference='AA2294EZ', prix_ttc=10.0)
+    d = agora_fiche.FicheSiteDialog(fenetre, fiche, {}, site=site, famille=['AA2294EZ', 'AA2294'])
+    d._garde = fenetre
+    return d
+
+
+def test_fiche_choisie_a_la_main_retenue_apres_la_mise_a_jour(qapp, monkeypatch, tmp_path):
+    """La fiche cherchée à la main est retenue après une mise à jour réussie, et
+    proposée d'office à la réouverture (bandeau « liée à la main »)."""
+    from src.utils.prestashop.site import ProduitSite
+    produit = ProduitSite(18056, 'NOTS136AA2294EZ', True, 'Joint', 10.0)
+    site = _SiteLie([produit])
+    d = _dialogue_lie(monkeypatch, tmp_path, site)
+    assert d.choix_cible.isHidden()                         # rien trouvé par l'outil
+    d._fiche_cherchee(produit)
+    assert 'liée à la main' in d.etat_site.text()
+    base = d.base_agora
+    assert base.fiches_site_liees('dev', ['AA2294EZ']) == []   # rien retenu avant l'écriture
+    d._retenir_liaison(d.cible_maj)
+    assert base.fiches_site_liees('dev', ['AA2294EZ']) == [18056]
+    assert base.fiches_site_liees('dev', ['S136AA2294EZ']) == [18056]   # code d'ouverture, pas celui repris
+    d.close()
+    d2 = _dialogue_lie(monkeypatch, tmp_path, site)
+    assert d2.cible_maj is not None and d2.cible_maj.id == 18056
+    assert d2.choix_cible.currentData() == 18056 and 'liée à la main' in d2.etat_site.text()
+    assert 'Mettre à jour la fiche n° 18056' in d2.bouton_creer.text()
+    d2.close()
+
+
+def test_fiche_liee_passe_avant_la_fiche_du_meme_code(qapp, monkeypatch, tmp_path):
+    from src.utils.prestashop.site import ProduitSite
+    d = _dialogue_lie(monkeypatch, tmp_path, _SiteLie([]))
+    d._site_lu((Referentiels(), [ProduitSite(1, 'S136AA2294EZ', True), ProduitSite(2, 'X', True)], [2]), '')
+    assert d.cible_maj.id == 2
+    d.close()
+
+
+def test_fiche_liee_disparue_oubliee(qapp, monkeypatch, tmp_path):
+    from src.utils.agora.stockage import BaseAgora
+    base = BaseAgora(str(tmp_path / 'agora.db'))
+    base.lier_fiche_site('dev', ['AA2294EZ'], 999, 'X')
+    d = _dialogue_lie(monkeypatch, tmp_path, _SiteLie([]))
+    assert d.cible_maj is None and d.choix_cible.isHidden()
+    assert base.fiches_site_liees('dev', ['AA2294EZ']) == []
+    d.close()
+
+
+def test_mise_a_jour_sans_choix_a_la_main_ne_retient_rien(qapp, monkeypatch, tmp_path):
+    from src.utils.prestashop.site import ProduitSite
+    d = _dialogue_lie(monkeypatch, tmp_path, _SiteLie([]))
+    d._site_lu((Referentiels(), [ProduitSite(77, 'S136AA2294EZ', True)]), '')
+    d._retenir_liaison(d.cible_maj)
+    assert d.base_agora.fiches_site_liees('dev', ['AA2294EZ']) == []
+    d.close()
+
+
+def test_liaison_retenue_par_la_fin_de_la_mise_a_jour(qapp, monkeypatch, tmp_path):
+    """Le rappel « apres » de la fenêtre Envoyer (mise à jour réussie) retient la liaison,
+    puis enchaîne l'export et l'historique comme avant."""
+    from src.ui import prestashop_envoi
+    from src.utils.prestashop.site import ProduitSite
+    produit = ProduitSite(18056, 'NOTS136AA2294EZ', True, 'Joint', 10.0)
+    d = _dialogue_lie(monkeypatch, tmp_path, _SiteLie([produit]))
+    d._fiche_cherchee(produit)
+    rappels, ecritures = [], []
+
+    class Envoi:
+        def __init__(self, parent, site, ident, fiche, categorie, apres):
+            rappels.append(apres)
+
+        def show(self):
+            pass
+    monkeypatch.setattr(prestashop_envoi, 'MiseAJourFicheDialog', Envoi)
+    monkeypatch.setattr(d, '_verifier', lambda f, pour_maj=False: True)
+    monkeypatch.setattr(d, '_apres_ecriture', lambda f, ident, texte: ecritures.append(ident))
+    d.mettre_a_jour()
+    assert d.base_agora.fiches_site_liees('dev', ['AA2294EZ']) == []
+    rappels[0]("Nom")
+    assert d.base_agora.fiches_site_liees('dev', ['AA2294EZ']) == [18056] and ecritures == [18056]
+    d.close()

@@ -185,6 +185,11 @@ class FicheSiteDialog(QDialog):
         self.referentiels = None
         self.doublons = []
         self.cible_maj = None               # fiche déjà en ligne à mettre à jour (doublon)
+        # Fiches du site liées à la main (« Chercher une fiche… ») : retenues d'une fois sur
+        # l'autre (agora.db), retenues après une mise à jour réussie
+        self._code_ouverture = fiche.code
+        self.ids_lies = set()               # liées lors d'une mise à jour précédente
+        self.ids_choisis = set()            # choisies à la main dans cette fenêtre
         self._prix_propose = fiche.prix_ttc  # prix d'Agora (ou saisi) à l'ouverture, pour comparer
         # Description : celle du gabarit, et si elle a été retouchée à la main depuis
         self._description_gabarit = fiche.description
@@ -956,11 +961,65 @@ class FicheSiteDialog(QDialog):
         refs = list(self.famille)
         # Code de la fiche d'abord, puis ceux que donnerait chaque référence
         codes = [self.fiche.code] + [c for c in (code_produit(r, constructeur) for r in refs) if c]
-        site = self.site
+        site, env, base, cles = self.site, self.site.client.environnement, self._base_agora(), self._cles_liaison()
 
         def lire():
-            return site.referentiels(), site.produits_existants(refs, codes=codes)
+            referentiels = site.referentiels()
+            doublons = site.produits_existants(refs, codes=codes)
+            lies = self._fiches_liees(site, env, base, cles, doublons)
+            return referentiels, doublons + [p for p in lies if all(p.id != d.id for d in doublons)], \
+                [p.id for p in lies]
         self._lancer(lire, self._site_lu)
+
+    # --- Fiches liées à la main ------------------------------------------------------------
+    base_agora = None                       # BaseAgora (tests : base temporaire)
+
+    def _base_agora(self):
+        if self.base_agora is None:
+            try:
+                self.base_agora = BaseAgora()
+            except Exception as e:
+                app_logger.warning(f"[Site] agora.db illisible, fiches liées ignorées : {e}")
+        return self.base_agora
+
+    def _cles_liaison(self, toutes: bool = True) -> List[str]:
+        """Référence de la pièce et code d'ouverture (où la liaison est écrite), plus la
+        famille à la lecture : ouverte depuis une autre référence, la fiche est retrouvée."""
+        cles = [self.fiche.reference, self._code_ouverture] + (list(self.famille) if toutes else [])
+        return [c for c in dict.fromkeys(cles) if c]
+
+    @staticmethod
+    def _fiches_liees(site, env: str, base, cles: List[str], doublons) -> list:
+        """Fiches liées à ces clés, relues sur le site (hors du thread Qt) ; une fiche
+        disparue du site est oubliée. agora.db en échec : rien, la lecture du site continue."""
+        if base is None:
+            return []
+        try:
+            ids = base.fiches_site_liees(env, cles)
+        except Exception as e:
+            app_logger.warning(f"[Site] fiches liées illisibles : {e}")
+            return []
+        deja = {p.id: p for p in doublons}
+        lus, absents = site.produits_par_id([i for i in ids if i not in deja])
+        for ident in absents:
+            app_logger.info(f"[Site] fiche liée n° {ident} absente du site ({env}) : liaison oubliée")
+            base.oublier_fiche_site(env, ident)
+        return [deja[i] for i in ids if i in deja] + lus
+
+    def _retenir_liaison(self, produit):
+        """Après une mise à jour réussie : la fiche choisie à la main (ou qui remplace une
+        fiche liée) est retenue pour la référence et le code de la pièce."""
+        if not (self.ids_choisis or self.ids_lies):
+            return
+        base = self._base_agora()
+        if base is None:
+            return
+        env = self.site.client.environnement
+        try:
+            base.lier_fiche_site(env, self._cles_liaison(toutes=False), produit.id, produit.reference)
+            app_logger.info(f"[Site] fiche n° {produit.id} liée à {', '.join(self._cles_liaison(False))} ({env})")
+        except Exception as e:
+            app_logger.warning(f"[Site] liaison de la fiche n° {produit.id} non retenue : {e}")
 
     def _site_lu(self, resultat, erreur: str):
         env = self.site.client.environnement if self.site else ''
@@ -968,7 +1027,8 @@ class FicheSiteDialog(QDialog):
             self._afficher_etat_site('erreur', f"Site ({env}) injoignable : {erreur}. "
                                                "Seuls les fichiers d'import sont possibles.", reessayer=True)
             return
-        self.referentiels, self.doublons = resultat
+        self.referentiels, self.doublons = resultat[:2]
+        self.ids_lies = set(resultat[2]) if len(resultat) > 2 else set()
         self.__dict__.pop('_fiches_en_ligne', None)     # nouvelle lecture : liens à recalculer
         r = self.referentiels
         for champ, valeurs in ((self.champ_categorie, sorted(r.categories, key=cle_tri_naturel)),
@@ -985,8 +1045,10 @@ class FicheSiteDialog(QDialog):
             # Une fiche du même code, sinon le seul doublon : proposée d'office ; plusieurs
             # fiches sans code identique : rien d'office, la fiche est à choisir
             from src.utils.prestashop.site import cle
-            proposee = next((p for p in self.doublons if cle(p.reference) == cle(self.fiche.code)),
-                            self.doublons[0] if len(self.doublons) == 1 else None)
+            # Une fiche liée à la main passe avant tout : c'est celle choisie la dernière fois
+            proposee = next((p for p in self.doublons if p.id in self.ids_lies),
+                            next((p for p in self.doublons if cle(p.reference) == cle(self.fiche.code)),
+                                 self.doublons[0] if len(self.doublons) == 1 else None))
             # Bandeau affiché par _cible_choisie : sa consigne suit le choix de la liste
         else:
             proposee = None
@@ -1031,8 +1093,9 @@ class FicheSiteDialog(QDialog):
             except Exception as e:
                 app_logger.warning(f"[Site] dossier du back-office illisible : {e}")
                 self._dossier_admin = ''
+        liee = ", liée à la main" if produit.id in self.ids_lies | self.ids_choisis else ""
         texte = (f"{html.escape(produit.reference)} "
-                 f"(n° {produit.id}, {'active' if produit.actif else 'désactivée'})")
+                 f"(n° {produit.id}, {'active' if produit.actif else 'désactivée'}{liee})")
         url_site = getattr(self.site.client, 'url', '') if self.site else ''
         if not url_site:
             return texte
@@ -1077,9 +1140,10 @@ class FicheSiteDialog(QDialog):
     def _fiche_cherchee(self, produit):
         """Fiche choisie dans la recherche : ajoutée à la liste du bandeau et choisie pour
         la mise à jour (code, prix et fabricant repris du site, comme une fiche trouvée)."""
+        self.ids_choisis.add(produit.id)
+        self.__dict__.pop('_fiches_en_ligne', None)         # liens et mention à recalculer
         if all(p.id != produit.id for p in self.doublons):
             self.doublons = list(self.doublons) + [produit]
-            self.__dict__.pop('_fiches_en_ligne', None)     # liens à recalculer
             app_logger.info(f"[Site] fiche n° {produit.id} ({produit.reference}) choisie à la main "
                             f"pour {self.fiche.code}")
         self._remplir_choix_cible(next(p for p in self.doublons if p.id == produit.id))
@@ -1235,10 +1299,11 @@ class FicheSiteDialog(QDialog):
         if not self._verifier(f, pour_maj=True):
             return
         from .prestashop_envoi import MiseAJourFicheDialog
-        ident = self.cible_maj.id
+        cible = self.cible_maj
+        ident = cible.id
         self.dialogue_envoi = MiseAJourFicheDialog(
             self, self.site, ident, f, r.id_categorie(f.categorie),
-            apres=lambda resume: self._apres_ecriture(
+            apres=lambda resume: self._retenir_liaison(cible) or self._apres_ecriture(
                 f, ident, f"{f.code} mise à jour{self._suffixe_env()} · produit n° {ident}\n"
                           f"{self._nom_historique(f)}\n{ligne_etiquetee(ETIQUETTE_MIS_A_JOUR, resume)}"))
         self.dialogue_envoi.show()

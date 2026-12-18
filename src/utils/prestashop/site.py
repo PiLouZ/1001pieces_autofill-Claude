@@ -195,7 +195,9 @@ class SitePrestaShop:
         if numero.isdigit() and len(numero) <= 7:       # un n° de fiche (au-delà : une référence)
             try:
                 p = self.client.lire('products', int(numero))
-            except ErreurPrestaShop:                    # aucune fiche de ce n° (404)
+            except ErreurPrestaShop as e:
+                if e.code != 404:                       # aucune fiche de ce n° : rien ; sinon l'erreur
+                    raise
                 p = {}
             if p.get('id'):
                 trouves[int(p['id'])] = _produit_site(p)
@@ -218,6 +220,23 @@ class SitePrestaShop:
                 if all(m in nom for m in mots):
                     trouves.setdefault(int(p['id']), _produit_site(p))
         return list(trouves.values())[:limite]
+
+    def produits_par_id(self, ids: List[int]) -> Tuple[List[ProduitSite], List[int]]:
+        """(fiches lues, n° absents du site) : fiches retenues à la main, relues par leur n°.
+        Seule une fiche introuvable (404) compte comme absente ; un site injoignable lève."""
+        lus, absents = [], []
+        for ident in dict.fromkeys(int(i) for i in ids):
+            try:
+                p = self.client.lire('products', ident)
+            except ErreurPrestaShop as e:
+                if e.code != 404:
+                    raise
+                p = {}
+            if p.get('id'):
+                lus.append(_produit_site(p))
+            else:
+                absents.append(ident)
+        return lus, absents
 
     def type_piece_propose(self, id_categorie: int) -> Optional[str]:
         """Type de pièce le plus fréquent parmi les fiches de la catégorie."""

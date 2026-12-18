@@ -314,3 +314,28 @@ def test_chercher_fiche_vide():
     t = _Transport({})
     site = SitePrestaShop(ClientPrestaShop('https://dev.1001pieces.com', 'x', t))
     assert site.chercher_fiches('  ') == [] and t.appels == []
+
+
+def test_erreur_porte_le_code_http():
+    t = _Transport({'products/5': (404, {'errors': [{'code': 0, 'message': 'introuvable'}]}),
+                    'products/6': (500, {'errors': [{'code': 0, 'message': 'panne'}]})})
+    c = ClientPrestaShop('https://dev.1001pieces.com', 'x', t)
+    with pytest.raises(ErreurPrestaShop) as e:
+        c.lire('products', 5)
+    assert e.value.code == 404
+
+
+def test_produits_par_id():
+    """Fiches liées relues par leur n° : 404 = absente (à oublier), autre erreur = levée."""
+    t = _Transport({'products/5': (404, {'errors': [{'code': 0, 'message': 'introuvable'}]}),
+                    'products/6': (500, {'errors': [{'code': 0, 'message': 'panne'}]}),
+                    'products/7': (200, {'product': {'id': 7, 'reference': 'GAU1', 'active': '0',
+                                                     'name': [{'id': '1', 'value': 'Joint'}]}})})
+    site = SitePrestaShop(ClientPrestaShop('https://dev.1001pieces.com', 'x', t))
+    lus, absents = site.produits_par_id([7, 5, 7])
+    assert [(p.id, p.reference, p.actif, p.nom) for p in lus] == [(7, 'GAU1', False, 'Joint')]
+    assert absents == [5] and len(t.appels) == 2
+    with pytest.raises(ErreurPrestaShop):
+        site.produits_par_id([6])
+    with pytest.raises(ErreurPrestaShop):                 # recherche : une panne n'est pas « aucune fiche »
+        site.chercher_fiches('6')
