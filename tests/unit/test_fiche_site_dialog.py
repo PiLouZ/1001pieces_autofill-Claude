@@ -126,6 +126,25 @@ def test_gabarits_boutons_accessibles(dialogue):
     assert dialogue.gabarit_titre.text() == '\u2605 défaut titre'      # défaut repéré par l'étoile
 
 
+def test_colonnes_stables_avec_un_long_fabricant(dialogue):
+    """Un fabricant à rallonge passe à la ligne dans l'aperçu au lieu d'élargir la
+    colonne de droite (qui tassait le formulaire à chaque saisie)."""
+    from PyQt5.QtWidgets import QApplication
+    dialogue.resize(1320, 840)
+    QApplication.processEvents()
+    droite = dialogue.separateur.widget(1)
+    avant, minimum_avant = dialogue.separateur.sizes(), droite.minimumSizeHint().width()
+    dialogue.champ_categorie.setEditText('Carte électronique - Lave-vaisselle')
+    dialogue.champ_fabricant.setEditText('Electrolux Zanussi Arthur Martin Faure AEG Rosières Candy')
+    QApplication.processEvents()
+    assert 'Electrolux Zanussi' in dialogue.apercu_classement.text()
+    assert droite.minimumSizeHint().width() == minimum_avant
+    dialogue.resize(1321, 840)                  # le séparateur réapplique les minimums
+    dialogue.resize(1320, 840)
+    QApplication.processEvents()
+    assert dialogue.separateur.sizes() == avant
+
+
 def test_prix_calcule(dialogue):
     dialogue.champ_prix.setText("10*1,2")
     assert "= 12,00 € TTC" in dialogue.prix_ht.text() and "10,00 € HT" in dialogue.prix_ht.text()
