@@ -1944,7 +1944,33 @@ class ImportManager:
         jamais d'échec d'import (chaque étape attrape ses erreurs)."""
         suggestions = self._suggestions_par_similarite(progress_cb=progress_cb)
         suggestions = self._ajouter_suggestions_type_piece(suggestions)
-        return self._ajouter_suggestions_autre_ref(suggestions)
+        suggestions = self._ajouter_suggestions_autre_ref(suggestions)
+        return self._ajouter_suggestions_myspace(suggestions)
+
+    def _ajouter_suggestions_myspace(self, suggestions: Dict[int, list]) -> Dict[int, list]:
+        """Ajoute la preuve « Référentiel MySpace » : Type et/ou Marque des lignes
+        incomplètes retrouvées dans le référentiel produits d'Agora, champs vides
+        seulement. Sûre et sans contradiction : remplace les candidats d'accord ;
+        contredite : en concurrent (cf. fusionner_myspace). Sans base Agora : rien.
+        """
+        from .config import Config
+        if not Config.ENABLE_MYSPACE_SUGGESTION:
+            return suggestions
+        try:
+            from ..utils.agora.suggestions import ajouter_suggestions_myspace
+            appareils = [(d['id'], d.get('ref_modele') or '', d.get('commercial_ref') or '',
+                          d.get('type') or '', d.get('manufacturer') or '')
+                         for d in getattr(self, '_pending_similarity_candidates', [])
+                         if d.get('id')]
+            if not appareils:
+                return suggestions
+            ajoutees = ajouter_suggestions_myspace(suggestions, appareils, self.db_manager)
+            app_logger.info(f"Suggestions « Référentiel MySpace » : {ajoutees} appareil(s) "
+                            f"sur {len(appareils)} ligne(s) incomplète(s)")
+            return suggestions
+        except Exception as e:
+            app_logger.error(f"Suggestions « Référentiel MySpace » échouées (non bloquant) : {e}")
+            return suggestions
 
     def _ajouter_suggestions_autre_ref(self, suggestions: Dict[int, list]) -> Dict[int, list]:
         """Ajoute, pour chaque ligne SANS type, le type que portent déjà au moins

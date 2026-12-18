@@ -3738,6 +3738,7 @@ class MainWindow(QMainWindow):
         db_ids = [i for i, _, _ in incomplete]
         found = self._ajouter_suggestions_type_piece(found, db_ids)
         found = self._ajouter_suggestions_autre_ref(found, db_ids)
+        found = self._ajouter_suggestions_myspace(found, db_ids)
         return self._filtrer_suggestions_refusees(found)
 
     def _filtrer_suggestions_refusees(self, found):
@@ -3820,6 +3821,23 @@ class MainWindow(QMainWindow):
         except Exception as e:
             from ..core.logger import app_logger
             app_logger.error(f"Suggestions « Autre référence » hors import échouées (non bloquant) : {e}")
+        return found
+
+    def _ajouter_suggestions_myspace(self, found, db_ids):
+        """Palier « Référentiel MySpace » hors import (lot 2 MySpace) : mêmes
+        règles que l'import (champs vides seulement, cf. ajouter_suggestions_myspace).
+        Ne fait jamais échouer le calcul des suggestions."""
+        if not Config.ENABLE_MYSPACE_SUGGESTION or not db_ids:
+            return found
+        try:
+            from ..utils.agora.suggestions import ajouter_suggestions_myspace
+            lus = self.db_manager.lire_appareils_par_id(db_ids) or {}
+            appareils = [(i, lus[i][2] or '', lus[i][3] or '', lus[i][0] or '', lus[i][1] or '')
+                         for i in db_ids if i in lus]
+            ajouter_suggestions_myspace(found, appareils, self.db_manager)
+        except Exception as e:
+            from ..core.logger import app_logger
+            app_logger.error(f"Suggestions « Référentiel MySpace » hors import échouées (non bloquant) : {e}")
         return found
 
     def _chercher_suggestions_affichage(self):

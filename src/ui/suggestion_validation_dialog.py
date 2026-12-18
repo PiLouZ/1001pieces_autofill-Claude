@@ -22,8 +22,8 @@ import qtawesome as qta
 
 from src.core.config import pluralize
 from src.services.reference_similarity_service import (
-    LIBELLE_PREUVE, ORDRE_PREUVE, est_autre_ref, est_type_piece, est_type_seul, pourcent,
-    risques_suggestion, texte_preuve,
+    LIBELLE_PREUVE, ORDRE_PREUVE, TIER_MYSPACE, est_autre_ref, est_myspace, est_type_piece,
+    est_type_seul, pourcent, risques_suggestion, texte_preuve,
 )
 from .fenetre_revue import (
     FenetreRevue, VALIDE, ATTENTE, COL_ETAT, ROLE_FEUILLE, entree as entree_de, html,
@@ -50,6 +50,7 @@ _TIER_LABEL = {
     'C_prefix_consensus': "À vérifier",
     'P_type_piece': "Type de la pièce",
     'P_autre_ref': "Autre référence",
+    TIER_MYSPACE: "Référentiel MySpace",
 }
 
 
@@ -190,6 +191,8 @@ class SuggestionValidationDialog(FenetreRevue):
                 return (1, f"Pièce {meilleur.get('ref', '')}")
             if est_autre_ref(meilleur):
                 return (1, f"Autre réf. « {meilleur.get('ref', '')} »")
+            if est_myspace(meilleur):
+                return (1, f"MySpace « {meilleur.get('designation', '')} »")
             return (0, meilleur.get('ref') or "—")
         return None
 
@@ -197,6 +200,7 @@ class SuggestionValidationDialog(FenetreRevue):
         puces = []
         for tier, libelle in (('A_suffix_variant', "Même réf."), ('B', "Réf. voisine"),
                               ('P_type_piece', "Pièce"), ('P_autre_ref', "Autre réf."),
+                              (TIER_MYSPACE, "MySpace"),
                               ('C_prefix_consensus', "Préfixe")):
             if tier == 'B':
                 pred = lambda e: (_tier(e) or '').startswith('B_')
@@ -287,7 +291,27 @@ class SuggestionValidationDialog(FenetreRevue):
             return (f"{round(score * n)} des {n} appareils typés dont l'autre référence est "
                     f"« <b>{ref}</b> » sont de type « {html(cand.get('type'))} ». "
                     f"Indice du fichier fournisseur, pas une certitude. Marque à saisir.")
+        if est_myspace(cand):
+            return SuggestionValidationDialog._phrase_myspace(cand)
         return f"Référence voisine <b>{ref}</b> — ressemblance {pourcent(score)}."
+
+    @staticmethod
+    def _phrase_myspace(cand):
+        origine = {'vote': "appris sur les appareils de la base", 'règle': "règle de désignation"}
+        champs = []
+        for champ, cle, nom in (('type', 'origine_type', "type"),
+                                ('manufacturer', 'origine_marque', "marque")):
+            if (cand.get(champ) or '').strip():
+                champs.append(f"{nom} « {html(cand.get(champ))} » "
+                              f"({origine.get(cand.get(cle), cand.get(cle) or '')})")
+        phrase = (f"Référentiel produits MySpace : <b>{html(cand.get('ref', ''))}</b> = "
+                  f"« {html(cand.get('designation', ''))} », marque "
+                  f"« {html(cand.get('marque_myspace', ''))} ». Proposé : {', '.join(champs)}.")
+        if cand.get('sure'):
+            phrase += f" Sûre ({pourcent(cand.get('score', 0))} des voix)."
+        if cand.get('appuis'):
+            phrase += f" Confirmée par : {html(', '.join(cand['appuis']))}."
+        return phrase
 
     @staticmethod
     def _phrase_pieces(cand, preuves):
@@ -427,6 +451,10 @@ class SuggestionValidationDialog(FenetreRevue):
             if est_type_seul(retenu):
                 cand.update(confidence_tier=retenu['confidence_tier'],
                             nb_appareils=retenu.get('nb_appareils'))
+            elif est_myspace(retenu):
+                # Provenance de l'historique : « référentiel MySpace « … » »
+                cand.update({k: retenu.get(k) for k in (
+                    'confidence_tier', 'designation', 'marque_myspace', 'nb_marques')})
             if item.data(COL_ETAT, _ROLE_EDITED):
                 cand['ref'] = (cand['ref'] + " · ajusté").strip(' ·')
             decisions.append((db_id, cand))
