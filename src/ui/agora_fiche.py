@@ -20,7 +20,7 @@ from PyQt5.QtCore import QSettings, Qt, QThread, QUrl, pyqtSignal
 from PyQt5.QtGui import QDesktopServices, QKeySequence
 from PyQt5.QtWidgets import (
     QApplication, QComboBox, QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
-    QMessageBox, QPushButton, QScrollArea, QShortcut, QSplitter, QTextBrowser,
+    QMessageBox, QPushButton, QScrollArea, QShortcut, QSplitter,
     QVBoxLayout, QWidget,
 )
 import qtawesome as qta
@@ -30,10 +30,10 @@ from src.utils.agora.conversion import code_emg_propose, prix_emg
 from src.utils.agora.fiche import (FABRICANTS_SITE, CategoriesSite, FicheSite,
                                    ajouter_aux_fichiers_du_jour, erreur_ean, fabricant_site)
 from src.utils.agora.stockage import BaseAgora
-from src.utils.apercu_site import afficher_comme_site
 from src.utils.calcul import est_un_calcul, evaluer
 from src.utils.ouverture_modale import ouvrir_modal
 from src.utils.text_utils import cle_tri_naturel
+from .apercu_modifiable import ApercuModifiable
 from .champ_modele_html import ZoneDescriptionHtml
 from .bouton_gabarit import BoutonGabarit
 from .combo_recherche import ComboFiltreColonne
@@ -650,8 +650,8 @@ class FicheSiteDialog(QDialog):
         libelle.setBuddy(self.gabarit_fiche)          # libellé du bouton pour VoiceOver
         pose_choix.addWidget(libelle)
         pose_choix.addWidget(self.gabarit_fiche)
-        # Bascule Aperçu (rendu) / Modifier (code HTML) : le HTML retouché part tel quel,
-        # sans passer par le rendu de Qt (son toHtml() réécrirait toutes les balises)
+        # Bascule Aperçu (rendu, texte modifiable sur place) / Code HTML : le HTML retouché part
+        # tel quel, sans passer par celui de Qt (son toHtml() réécrirait toutes les balises)
         self.bouton_modifier_description = QPushButton()
         self.bouton_modifier_description.setCheckable(True)
         self.bouton_modifier_description.setAutoDefault(False)
@@ -659,8 +659,8 @@ class FicheSiteDialog(QDialog):
         self.bouton_modifier_description.toggled.connect(self._basculer_edition_description)
         pose_choix.addWidget(self.bouton_modifier_description)
         carte, pose = self._carte("Description", 'fa5s.align-left', choix)
-        self.apercu_description = QTextBrowser()
-        self.apercu_description.setOpenLinks(False)
+        self.apercu_description = ApercuModifiable()
+        self.apercu_description.sourceModifiee.connect(self._prendre_retouche)
         self.apercu_description.setFrameShape(QFrame.NoFrame)
         self.apercu_description.setStyleSheet(StyleManager.DESCRIPTION_SANS_CADRE)
         self.editeur_description = ZoneDescriptionHtml()      # coloré et indenté, comme les gabarits
@@ -783,11 +783,12 @@ class FicheSiteDialog(QDialog):
             cache[nom] = service.rendre(ctx, nom)['html']
         return cache[nom]
 
-    def _afficher_description(self, texte: str):
-        """Description telle que sur le site (CSS des aperçus) ; fiche.description ne change pas."""
+    def _afficher_description(self, texte: str, modifiable: bool = True):
+        """Description telle que sur le site (CSS des aperçus), à corriger sur place sauf pour
+        un gabarit survolé ; fiche.description ne change pas."""
         config = getattr(self.main_window, 'export_config_service', None)
-        afficher_comme_site(self.apercu_description, texte,
-                            config.get_css_apercu() if config else '')
+        afficher = self.apercu_description.charger if modifiable else self.apercu_description.montrer
+        afficher(texte, config.get_css_apercu() if config else '')
 
     def _apercu_gabarit_fiche(self, nom: str):
         """Description rendue avec le gabarit survolé, à l'écran seulement : ni la fiche,
@@ -800,7 +801,7 @@ class FicheSiteDialog(QDialog):
                 self._afficher_description(self.fiche.description)
             return
         self._afficher_description(self._rendu_en_cache(
-            self._rendus_fiche, self.main_window.fiche_produit_service, self.ctx_fiche, nom))
+            self._rendus_fiche, self.main_window.fiche_produit_service, self.ctx_fiche, nom), modifiable=False)
         bandeau.setText(self._texte_bandeau(nom))
         bandeau.setVisible(True)
 
@@ -877,7 +878,10 @@ class FicheSiteDialog(QDialog):
     def _description_saisie(self):
         """Frappe dans le code HTML : la fiche prend le texte tel quel (l'aperçu est
         recalculé au retour en mode Aperçu)."""
-        texte = self.editeur_description.text()      # sans les retraits ajoutés à l'écran
+        self._prendre_retouche(self.editeur_description.text())   # sans les retraits ajoutés
+
+    def _prendre_retouche(self, texte: str):
+        """Description corrigée à la main, dans l'aperçu ou dans le code HTML."""
         self.fiche.description = texte
         self._description_retouchee = texte != self._description_gabarit
         self._maj_resume(apercu=False)
@@ -897,20 +901,25 @@ class FicheSiteDialog(QDialog):
 
     def _maj_bouton_modifier(self):
         edition = self.bouton_modifier_description.isChecked()
-        self.bouton_modifier_description.setText(" Aperçu" if edition else " Modifier")
+        self.bouton_modifier_description.setText(" Aperçu" if edition else " Code HTML")
         self.bouton_modifier_description.setIcon(
             qta.icon('fa5s.eye' if edition else 'fa5s.code', color="#343a40"))
         self.bouton_modifier_description.setToolTip(
-            "Revenir à la description rendue" if edition
+            "Revenir à la description rendue, modifiable sur place" if edition
             else "Modifier le code HTML de la description (pour cette fiche seulement)")
 
     def _maj_resume(self, apercu: bool = True):
         regle = f" · prix : {html.escape(self.agora['regle_prix'])}" if self.agora.get('regle_prix') else ''
         retouche = (" · <b>modifiée à la main</b> · <a href='gabarit'>Revenir au gabarit</a>"
                     if self._description_retouchee else '')
-        self.resume_description.setText(f"{len(self.fiche.description)} caractères{regle}{retouche}")
         if apercu:
             self._afficher_description(self.fiche.description)
+        aide = ''
+        if not self._description_retouchee and not self.bouton_modifier_description.isChecked():
+            aide = (" · cliquez dans le texte pour le corriger" if self.apercu_description.modifiable()
+                    else " · texte à corriger dans le code HTML")
+        self.resume_description.setText(
+            f"{len(self.fiche.description)} caractères{regle}{retouche}{aide}")
 
     def _maj_ht(self):
         texte = self.champ_prix.text()
