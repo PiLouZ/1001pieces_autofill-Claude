@@ -333,3 +333,48 @@ def test_type_de_piece_inconnu_signale_aussi_en_mise_a_jour(ouvrir):
     _executer(taches)
     d.champ_type_piece.setEditText('Inconnu')
     assert not d._verifier(d._relever(), pour_maj=True)
+
+
+def test_repliee_a_l_ouverture_avec_un_resume(ouvrir):
+    d, _t, taches = ouvrir([(39, 1000), (48, 481), (48, 482)], doublons=[_EN_LIGNE])
+    p = d.panneau_carac
+    assert p.replie and not p.corps.isVisible() and p.message.isVisible() and not p.resume.isVisible()
+    _executer(taches)
+    assert p.resume.isVisible() and p.resume.text() == 'Marque : Bosch ; Neff · Puissance : 1000 W'
+    assert d._relever().caracteristiques[39] == ['1000 W']             # repliée, elle compte quand même
+    p.bouton_replier.click()
+    assert p.corps.isVisible() and p.champs[39].isVisible() and not p.resume.isVisible()
+    assert p.bouton_replier.text() == 'Masquer'
+
+
+def test_depliee_quand_un_champ_est_a_corriger(ouvrir):
+    d, _t, _taches = ouvrir()
+    assert d.panneau_carac.resume.text() == 'Aucune caractéristique renseignée'
+    d.panneau_carac.champs[39].combo.setEditText('1234 W')
+    assert not d._verifier(d._relever())
+    assert not d.panneau_carac.replie and d.panneau_carac.champs[39].isVisible()
+
+
+def test_aucune_fenetre_parasite_quand_le_site_repond(ouvrir, qapp):
+    """NON-RÉGRESSION (2026-12-23) : les champs de la carte, affichés avant d'être rattachés
+    à la fenêtre, s'ouvraient un instant comme de vraies fenêtres ; sur Mac, la fiche passait
+    alors derrière la fenêtre principale et semblait se fermer."""
+    from PyQt5.QtCore import QEvent, QObject
+    from PyQt5.QtWidgets import QWidget
+    parasites = []
+
+    class _Espion(QObject):
+        def eventFilter(self, objet, evenement):
+            if evenement.type() == QEvent.Show and isinstance(objet, QWidget) and objet.isWindow():
+                parasites.append(type(objet).__name__)
+            return False
+    espion = _Espion()
+    qapp.installEventFilter(espion)
+    try:
+        d, _t, taches = ouvrir([(39, 1000)], doublons=[_EN_LIGNE])
+        _executer(taches)
+        d.panneau_carac.replier(False)
+        d.panneau_carac.demander(46)
+    finally:
+        qapp.removeEventFilter(espion)
+    assert 'QWidget' not in parasites and parasites.count('FicheSiteDialog') == 1

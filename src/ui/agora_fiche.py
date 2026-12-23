@@ -201,6 +201,7 @@ class FicheSiteDialog(QDialog):
         self.dossier = ''
         self.setWindowTitle(f"Fiche PrestaShop et Cogilog — {fiche.reference}")
         self.setAttribute(Qt.WA_DeleteOnClose)
+        self.finished.connect(lambda *_: app_logger.info(f"[Fiche site] fenêtre fermée pour {fiche.reference}"))
         self._construire()
         self._charger_site()
 
@@ -578,8 +579,9 @@ class FicheSiteDialog(QDialog):
         colonne.addWidget(carte)
 
         # Remplie et affichée une fois le site lu (_site_lu)
-        self.carte_caracteristiques, pose = self._carte("Caractéristiques", 'fa5s.list-ul')
         self.panneau_carac = PanneauCaracteristiques(self._choix_libre, self._remplacer_valeurs)
+        self.carte_caracteristiques, pose = self._carte("Caractéristiques", 'fa5s.list-ul',
+                                                        self.panneau_carac.bouton_replier)
         pose.addWidget(self.panneau_carac)
         self.carte_caracteristiques.setVisible(False)
         colonne.addWidget(self.carte_caracteristiques)
@@ -1771,6 +1773,8 @@ class FicheSiteDialog(QDialog):
             if ligne is not None:
                 ligne.setText(message[:1].upper() + message[1:])
                 ligne.setVisible(True)
+        if any(champ is c.combo for champ, _m in fautes for c in self.panneau_carac.champs.values()):
+            self.panneau_carac.replier(False)        # une erreur ne reste pas cachée
         if fautes:
             fautes[0][0].setFocus()
 

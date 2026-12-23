@@ -5,6 +5,7 @@ Caractéristiques de la fiche PrestaShop et Cogilog (src/ui/agora_fiche.py) :
   - PanneauCaracteristiques : les caractéristiques du site hors types de pièce et
     d'appareil (qui sont dans la carte Classement), sur deux colonnes. Les sous-types
     (carte, filtre, pompe) suivent le type de pièce, le reste vient par « Ajouter… ».
+    Repliées à l'ouverture : une ligne résume les valeurs, « Afficher » montre les champs.
 """
 
 import html
@@ -111,21 +112,50 @@ class PanneauCaracteristiques(QWidget):
         self.message.setWordWrap(True)
         self.message.setStyleSheet(StyleManager.AIDE_CHAMP)
         pose.addWidget(self.message)
-        self.grille = QGridLayout()
+        self.resume = QLabel()
+        self.resume.setWordWrap(True)
+        self.resume.setTextFormat(Qt.PlainText)
+        self.resume.setStyleSheet(StyleManager.AIDE_CHAMP)
+        pose.addWidget(self.resume)
+        self.corps = QWidget()
+        pose.addWidget(self.corps)
+        self.grille = QGridLayout(self.corps)
+        self.grille.setContentsMargins(0, 0, 0, 0)
         self.grille.setHorizontalSpacing(14)
         self.grille.setVerticalSpacing(6)
         for c in range(self.COLONNES):
             self.grille.setColumnStretch(c, 1)
-        pose.addLayout(self.grille)
-        self.bouton_ajouter = QPushButton("Ajouter…")
+        # À placer dans l'en-tête de la carte par la fenêtre
+        self.bouton_replier = QPushButton()
+        self.bouton_replier.setAutoDefault(False)
+        self.bouton_replier.setStyleSheet(StyleManager.LIEN_ACTION)
+        self.bouton_replier.clicked.connect(lambda: self.replier(not self.replie))
+        self.bouton_ajouter = QPushButton("Ajouter…", self.corps)
         self.bouton_ajouter.setAutoDefault(False)
         self.bouton_ajouter.setStyleSheet(StyleManager.LIEN_ACTION)
         self.bouton_ajouter.clicked.connect(self._menu_ajouter)
         self.signaler('')
+        self.replier(True)
+
+    def replier(self, replie: bool) -> None:
+        self.replie = replie
+        self.corps.setVisible(not replie)
+        self.bouton_replier.setText("Afficher" if replie else "Masquer")
+        self.bouton_replier.setAccessibleName(f"{self.bouton_replier.text()} les caractéristiques")
+        self._resumer()
+
+    def _resumer(self) -> None:
+        """Repliée : « Marque : Bosch · Puissance : 1000 W »."""
+        remplies = [f"{self.titres[i].text()} : {carac.SEPARATEUR.join(c.valeurs())}"
+                    for i, c in self.champs.items() if c.valeurs()]
+        self.resume.setText(' · '.join(remplies) or "Aucune caractéristique renseignée")
+        self.resume.setVisible(self.replie and not self.message.text())
 
     def signaler(self, texte: str):
         self.message.setText(texte)
         self.message.setVisible(bool(texte))
+        if hasattr(self, 'replie'):
+            self._resumer()
 
     # --- Site lu ----------------------------------------------------------------------------
     def regler_referentiels(self, referentiels) -> None:
@@ -145,12 +175,15 @@ class PanneauCaracteristiques(QWidget):
             combo.setToolTip("Cette caractéristique n'a que des valeurs propres à une fiche, et la clé du "
                              "webservice ne peut pas en ajouter de communes" if vide else '')
         self.disposer()
+        self._resumer()
 
     def _construire_champ(self, ident: int, nom: str) -> None:
         combo = self._creer_combo([], '')
         combo.setMinimumContentsLength(10)
         champ = ChampValeurs(combo, nom)
-        bloc = QWidget()
+        # Rattaché dès sa création : affiché sans parent (setVisible dans `disposer`), un
+        # bloc devient une vraie fenêtre, le temps d'être posé dans la grille
+        bloc = QWidget(self.corps)
         pose = QVBoxLayout(bloc)
         pose.setContentsMargins(0, 0, 0, 0)
         pose.setSpacing(2)
@@ -170,6 +203,7 @@ class PanneauCaracteristiques(QWidget):
 
     def _annoter(self, ident: int) -> None:
         """« Nouvelle valeur » sous le champ quand elle serait ajoutée à la liste du site."""
+        self._resumer()
         r = self.referentiels
         nouvelles = r is not None and r.peut_creer_valeurs and self.a_creer(ident)
         self._notes[ident].setText("Nouvelle valeur : sera ajoutée à la liste du site" if nouvelles else '')
