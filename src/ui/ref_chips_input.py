@@ -232,6 +232,7 @@ class RefChipsInput(QFrame):
         self._annoter = None        # réf. -> précision affichée sur sa pastille
         self._conflits = frozenset()
         self._aide_permanente = False
+        self._lecture_seule = False
         self._zones_soeurs = []     # glisser vers l'une d'elles DÉPLACE la réf.
         self._max = max_refs
         self._placeholder = placeholder
@@ -307,6 +308,25 @@ class RefChipsInput(QFrame):
             self._fixes = fixes
             self._reconstruire()
 
+    def refs_validees(self):
+        """Pastilles seules, sans le texte en cours de frappe (cf. `refs`)."""
+        return list(self._refs)
+
+    def definir_lecture_seule(self, texte_vide="Aucune"):
+        """Champ d'affichage : pastilles de `definir_fixes`, ou `texte_vide`."""
+        self._lecture_seule = True
+        self.setAcceptDrops(False)
+        self.setCursor(Qt.ArrowCursor)
+        self.line_edit.setReadOnly(True)
+        self.line_edit.setFocusPolicy(Qt.NoFocus)
+        self.line_edit.setCursor(Qt.ArrowCursor)
+        self.definir_aide(texte_vide)
+        self._reconstruire()
+
+    @property
+    def lecture_seule(self):
+        return self._lecture_seule
+
     def fixes(self):
         return [f[0] for f in self._fixes]
 
@@ -376,6 +396,8 @@ class RefChipsInput(QFrame):
     # ── Interne ─────────────────────────────────────────────────────────────
 
     def _saisie_affichee(self):
+        if self._lecture_seule:
+            return not self._refs and not self._fixes
         if self._max == 1 and self._fixes:
             return False
         return self._max is None or len(self._refs) < self._max
@@ -444,7 +466,7 @@ class RefChipsInput(QFrame):
             self.add_refs(refs)
 
     def mousePressEvent(self, event):
-        if self._saisie_affichee():
+        if self._saisie_affichee() and not self._lecture_seule:
             self.line_edit.setFocus()
         super().mousePressEvent(event)
 

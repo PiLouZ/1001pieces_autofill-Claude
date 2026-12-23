@@ -356,8 +356,12 @@ class TestDialogue(_AideDialogue):
         self._champ(dlg, "2808540500").add_refs(["2808530300"])
         self._champ(dlg, "2808530300").add_refs(["2808540500"])
         z = dlg._relations_groups_zone
-        assert z.warnings_label.isVisibleTo(z)
-        assert "Boucle" in z.warnings_label.text()
+        dlg._maj_liaisons_lot()
+        # Signalée dans l'alerte commune aux deux vues, pas une 2ᵉ fois sous le récap
+        assert not dlg.alertes_liaisons.isHidden()
+        assert "Boucle" in dlg._conflits_liaisons[0].texte
+        assert "Boucle" in z.warnings()[0] and "Boucle" not in z.warnings_label.text()
+        assert not dlg.ok_btn.isEnabled()
         dlg._validate_and_accept()
         assert dlg.result_config is None
 

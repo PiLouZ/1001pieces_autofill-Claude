@@ -1,5 +1,5 @@
 """
-Liaisons des pièces d'un import à une seule source (collage, PDF, CSV) : lecture de
+Liaisons des pièces d'un import (une seule source, ou plusieurs fichiers) : lecture de
 ce qui est déjà en base et contrôle de ce qui est déclaré, avant toute écriture.
 
 Une réf. n'a qu'UNE remplaçante (`piece_supersessions.ref_old` est clé primaire, écrite
@@ -10,7 +10,8 @@ L'import ne la modifie donc pas, elle se change dans le gestionnaire de pièces.
 from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional, Tuple
 
-from .import_relations import conflits_des_liens
+from .import_relations import (KIND_EQUIVALENCE, conflits_des_liens, cross_anchors,
+                               liens_lignee, remplacantes_des_cartes)
 from ..core.logger import app_logger
 
 
@@ -98,22 +99,11 @@ def liens_declares(pieces) -> List[Tuple[str, str]]:
     return list(dict.fromkeys(liens))
 
 
-def controler(pieces, chaine: Callable[[str], List[str]],
-              liaisons: Callable[[str], LiaisonsBase]) -> Tuple[List[Conflit], List[str]]:
-    """(conflits qui bloquent l'import, avertissements) des liaisons déclarées.
-
-    `pieces` : objets PieceImport. `chaine` / `liaisons` : lectures en base."""
+def conflits_avec_base(declares: List[Tuple[str, str]],
+                       chaine: Callable[[str], List[str]]) -> List[Conflit]:
+    """Contradictions des liens (ancienne, nouvelle) déclarés, entre eux et avec la
+    base : deux remplaçantes, remplaçante enregistrée différente, boucle."""
     conflits: List[Conflit] = []
-    refs = [p.reference for p in pieces if p.reference]
-    for ref in dict.fromkeys(r for r in refs if refs.count(r) > 1):
-        conflits.append(Conflit(f"{ref} est ajoutée deux fois : retirez l'une des deux.", [ref]))
-    if len(pieces) > 1:
-        for p in pieces:
-            if not p.reference and (p.remplace or p.remplacee_par or p.equivalentes):
-                conflits.append(Conflit("Une pièce sans référence porte des liaisons : "
-                                        "saisissez sa référence ou retirez-la."))
-
-    declares = liens_declares(pieces)
     par_ancienne: Dict[str, List[str]] = {}
     for ancienne, nouvelle in declares:
         par_ancienne.setdefault(ancienne, []).append(nouvelle)
@@ -153,9 +143,64 @@ def controler(pieces, chaine: Callable[[str], List[str]],
     uniques = [(a, n[0]) for a, n in par_ancienne.items() if len(n) == 1]
     tous = uniques + [(a, b) for a, b in de_base.items() if a not in par_ancienne]
     for texte in conflits_des_liens(tous):
-        conflits.append(Conflit(texte, [r for lien in uniques for r in lien if r in texte.split()
-                                        or f"{r}." in texte.split()]))
+        mots = {m.rstrip('.') for m in texte.split()}
+        conflits.append(Conflit(
+            texte, [r for lien in uniques for r in lien if r in mots],
+            # Boucle fermée par un lien de la base : c'est là qu'elle se défait
+            en_base=next((a for a, b in de_base.items()
+                          if a not in par_ancienne and a in mots and b in mots), '')))
+    return conflits
 
+
+def liaisons_du_lot(ref: str, groupes, cartes) -> Dict[str, List[Tuple[str, str]]]:
+    """Liaisons de `ref` déclarées dans un import de plusieurs fichiers, avec leur
+    provenance : {'remplace' | 'remplacee_par' | 'equivalentes': [(réf., source)]}.
+    `groupes` : [(nom affiché, Group)]. La remplaçante saisie sur la carte de `ref`
+    n'y est pas : elle a son champ."""
+    liens: Dict[str, List[Tuple[str, str]]] = {'remplace': [], 'remplacee_par': [],
+                                               'equivalentes': []}
+    if not ref:
+        return liens
+
+    def ajouter(famille, autre, source):
+        if autre and autre != ref and all(r != autre for r, _ in liens[famille]):
+            liens[famille].append((autre, source))
+    for carte in cartes:
+        if carte.replaced_by == ref:
+            ajouter('remplace', carte.ref, "sa carte")
+    remplacantes = remplacantes_des_cartes(cartes)
+    for nom, groupe in groupes:
+        for ancienne, nouvelle in liens_lignee(groupe, remplacantes):
+            if nouvelle == ref:
+                ajouter('remplace', ancienne, nom)
+            elif ancienne == ref:
+                ajouter('remplacee_par', nouvelle, nom)
+        if groupe.kind == KIND_EQUIVALENCE and ref in (groupe.courante, *groupe.members):
+            for autre in (groupe.courante, *groupe.members):
+                ajouter('equivalentes', autre, nom)
+    ancres = cross_anchors([g for _, g in groupes])
+    if ref in ancres:
+        for autre in ancres:
+            ajouter('equivalentes', autre, "entre groupes")
+    return liens
+
+
+def controler(pieces, chaine: Callable[[str], List[str]],
+              liaisons: Callable[[str], LiaisonsBase]) -> Tuple[List[Conflit], List[str]]:
+    """(conflits qui bloquent l'import, avertissements) des liaisons déclarées.
+
+    `pieces` : objets PieceImport. `chaine` / `liaisons` : lectures en base."""
+    conflits: List[Conflit] = []
+    refs = [p.reference for p in pieces if p.reference]
+    for ref in dict.fromkeys(r for r in refs if refs.count(r) > 1):
+        conflits.append(Conflit(f"{ref} est ajoutée deux fois : retirez l'une des deux.", [ref]))
+    if len(pieces) > 1:
+        for p in pieces:
+            if not p.reference and (p.remplace or p.remplacee_par or p.equivalentes):
+                conflits.append(Conflit("Une pièce sans référence porte des liaisons : "
+                                        "saisissez sa référence ou retirez-la."))
+
+    conflits += conflits_avec_base(liens_declares(pieces), chaine)
     return conflits, _avertissements(pieces, liaisons)
 
 

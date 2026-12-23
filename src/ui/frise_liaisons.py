@@ -42,7 +42,9 @@ class _Trait(QWidget):
         if vertical:
             self.setFixedHeight(16)
         else:
-            self.setFixedWidth(44)
+            self.setMinimumWidth(30)
+            self.setMaximumWidth(44)
+            self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
 
     def activer(self, actif: bool):
         if actif != self._actif:
@@ -154,10 +156,12 @@ class FriseLiaisons(QWidget):
         etiquette.setStyleSheet(StyleManager.titre_liaison(famille))
         tete.addWidget(etiquette)
         if not en_ligne:
-            tete.addStretch(1)
             sous = QLabel(precision)
             sous.setStyleSheet(StyleManager.LEGENDE_FRISE)
-            tete.addWidget(sous)
+            sous.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+            # À l'étroit, la précision cède la place au titre de la zone
+            sous.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+            tete.addWidget(sous, 1)
         contenu.addLayout(tete)
         champ = RefChipsInput(aide, max_refs=1 if famille == REMPLACEE_PAR else None,
                               accepte_depot=True)
@@ -190,7 +194,7 @@ class FriseLiaisons(QWidget):
         centre = QFrame()
         centre.setObjectName('centreFrise')
         centre.setStyleSheet(StyleManager.CENTRE_FRISE)
-        centre.setMinimumHeight(92)
+        centre.setMinimumSize(132, 92)      # une réf. de 12 caractères reste lisible
         contenu = QVBoxLayout(centre)
         contenu.setContentsMargins(8, 6, 8, 6)
         contenu.setSpacing(3)
@@ -244,9 +248,19 @@ class FriseLiaisons(QWidget):
             if len(liste) > _MAX_FIXES + 1:
                 reste = liste[_MAX_FIXES:]
                 liste = liste[:_MAX_FIXES] + [
-                    (f"+{len(reste)}", "en base", "Aussi en base :\n" + " ".join(r[0] for r in reste))]
+                    (f"+{len(reste)}", "autres",
+                     "Aussi :\n" + "\n".join(f"{r[0]} ({r[1]})" for r in reste))]
             champ.definir_fixes(liste)
         self._remplacante_en_base = en_base
+        self._maj()
+
+    def consulter(self, *familles):
+        """Frise toujours ouverte où ces familles s'affichent sans se saisir (import de
+        plusieurs fichiers : elles se déclarent dans les groupes)."""
+        for famille in familles:
+            self.champs[famille].definir_lecture_seule()
+        self.titre.setVisible(False)        # l'onglet et le centre disent déjà la réf.
+        self._ouverte = True
         self._maj()
 
     def ouvrir(self, famille: str = ''):
@@ -289,7 +303,8 @@ class FriseLiaisons(QWidget):
                                           and getattr(self, '_remplacante_en_base', False))
         remplacee = self.remplacee_par.fixes()
         if remplacee:
-            etat = "Déjà remplacée"
+            etat = ("Déjà remplacée" if getattr(self, '_remplacante_en_base', False)
+                    else "Sera remplacée")
         elif self.remplacee_par.refs():
             etat = "Sera remplacée"
         elif getattr(self, '_obsolete', False):
@@ -317,6 +332,8 @@ class FriseLiaisons(QWidget):
                 continue
             if autre == REMPLACEE_PAR and (self.remplacee_par.refs() or self.remplacee_par.fixes()):
                 continue                        # une seule remplaçante
+            if self.champs[autre].lecture_seule:
+                continue
             actions.append((f"Passer en « {_ZONES[autre][0]} »",
                             lambda a=autre: self.deplacer(famille, a, ref)))
         actions.append((f"Retirer {ref}", lambda: champ.remove_ref(ref)))
