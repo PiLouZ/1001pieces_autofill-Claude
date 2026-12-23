@@ -28,6 +28,7 @@ from ._db_mixins.historiques import DatabaseHistoriquesMixin
 from ._db_mixins.doublons import DatabaseDoublonsMixin
 from ._db_mixins.fiches_site import DatabaseFichesSiteMixin
 from ._db_mixins.nomenclature import DatabaseNomenclatureMixin
+from ._db_mixins.second_libelle import DatabaseSecondLibelleMixin
 
 import sys
 import os
@@ -76,7 +77,8 @@ class SearchCache:
 class DatabaseManager(DatabaseFts5Mixin, DatabaseSupersessionMixin, DatabaseSetupMixin,
                       DatabaseAutocompletionMixin, DatabasePiecesMixin, DatabaseAppareilsMixin,
                       DatabaseHistoriquesMixin, DatabaseDoublonsMixin,
-                      DatabaseFichesSiteMixin, DatabaseNomenclatureMixin):
+                      DatabaseFichesSiteMixin, DatabaseNomenclatureMixin,
+                      DatabaseSecondLibelleMixin):
     """Gestionnaire centralisé pour toutes les opérations de base de données"""
 
     def __init__(self, db_file: str = None):

@@ -371,7 +371,7 @@ class ExportConfigDialog(QDialog):
         self._nav_group.button(0).setChecked(True)
 
     # Onglets ouvrables depuis l'aperçu d'export : genre → (index, liste des gabarits)
-    _ONGLETS = {'html_details': 1, 'titre': 2, 'fiche': 3, 'pieces': 5}
+    _ONGLETS = {'html_details': 1, 'titre': 2, 'fiche': 3}
 
     def ouvrir_sur(self, genre: str, profil: str = None) -> None:
         """Afficher l'onglet du genre ('titre', 'fiche', 'html_details'), gabarit sélectionné."""
@@ -835,8 +835,7 @@ class ExportConfigDialog(QDialog):
         # aperçu les reprend pour les gabarits qui varient le nom de l'appareil)
         self.appareils_tab.load(config['synonymes_appareils'])
 
-        # Autres noms des pièces (après Appareils, qui donne les types connus ;
-        # avant Fiche, dont l'aperçu les cite)
+        # Autres noms des pièces (après Appareils, qui donne les types connus)
         self.pieces_tab.load(config['noms_pieces'])
 
         # Gabarits du bouton Titre

@@ -118,6 +118,8 @@ class DatabaseSetupMixin:
         self._setup_fiches_site_tables()
         # Règles de nomenclature et propositions de type (lot 3)
         self._setup_nomenclature_tables()
+        # 2ᵉ libellé des pièces (fiche et méta description)
+        self._setup_second_libelle()
 
         self.conn.commit()
 

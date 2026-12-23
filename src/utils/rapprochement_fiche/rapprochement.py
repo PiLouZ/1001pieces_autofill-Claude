@@ -223,6 +223,9 @@ class _Rapprochement:
                 i.statut_libelle = 'a_remplir'
             elif i.libelle_outil.strip() == i.libelle:
                 i.statut_libelle = 'identique'
+            elif i.libelle.casefold() == self.acces.second_libelle(i.ref_piece).casefold():
+                # Fiche publiée avec le 2ᵉ libellé dans sa description : rien à revoir
+                i.statut_libelle = 'identique'
             elif i.libelle_outil.strip() == libelle_titre_complet(self.l.titre):
                 # Écrit par une reprise antérieure, avant la coupe au type :
                 # remplacé sans question (c'est le même titre)

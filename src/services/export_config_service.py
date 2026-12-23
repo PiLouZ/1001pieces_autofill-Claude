@@ -109,7 +109,6 @@ DEFAULT_CONFIG: Dict[str, Any] = {
                 "titre_profile":         "",
                 "details_profile":       "",
                 "inclure_informations":  False,
-                "autres_noms_template":  "<div class=\"class_perso3\">Autre{s} appellation{s} : {autres_noms}</div>",
                 "code_produit_template": "<div class=\"class_perso3\">Code produit : {reference}</div>",
                 "remplace_template":     "<div class=\"class_perso3 class_perso6\">Remplace les références : {references}</div>",
                 "equivalentes_template": "<div class=\"class_perso3 class_perso6\">Références équivalentes : {references}</div>",
@@ -122,7 +121,6 @@ DEFAULT_CONFIG: Dict[str, Any] = {
                 "titre_profile":         "",
                 "details_profile":       "",
                 "inclure_informations":  True,
-                "autres_noms_template":  "<div class=\"class_perso3\">Autre{s} appellation{s} : {autres_noms}</div>",
                 "code_produit_template": "<div class=\"class_perso3\">Code produit : {reference}</div>",
                 "remplace_template":     "<div class=\"class_perso3 class_perso6\">Remplace les références : {references}</div>",
                 "equivalentes_template": "<div class=\"class_perso3 class_perso6\">Références équivalentes : {references}</div>",
@@ -136,8 +134,8 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     # Appellations des appareils dans les textes générés (« lave-linge » /
     # « machine à laver ») : cf. src/utils/appellations_appareils.py
     "synonymes_appareils": SYNONYMES_PAR_DEFAUT,
-    # Autres noms des pièces (« joint de hublot » / « manchette »), dans la fiche et
-    # le méta title : cf. src/utils/noms_pieces.py
+    # Autres noms des pièces (« joint de hublot » / « manchette ») : 2ᵉ libellé
+    # proposé et méta title court, cf. src/utils/noms_pieces.py
     "noms_pieces": NOMS_PIECES_PAR_DEFAUT,
     # CSS des aperçus de fiche, à l'écran seulement ; vide = feuille du site
     # (src/utils/apercu_site.py)
@@ -147,7 +145,6 @@ DEFAULT_CONFIG: Dict[str, Any] = {
 # Clés éditables d'un profil Fiche (hors 'name')
 FICHE_PROFILE_KEYS = (
     "titre_profile", "details_profile", "inclure_informations",
-    "autres_noms_template",
     "code_produit_template", "remplace_template", "equivalentes_template",
     "informations_template", "separateur_references", "max_caracteres"
 )
@@ -468,7 +465,7 @@ class ExportConfigService(BaseService):
         return Appellations(self._config.get('synonymes_appareils'))
 
     def get_noms_pieces(self) -> NomsPieces:
-        """Autres noms des pièces pour la fiche et le méta title (onglet « Pièces »)."""
+        """Autres noms des pièces : 2ᵉ libellé proposé, méta title (onglet « Pièces »)."""
         return NomsPieces(self._config.get('noms_pieces'))
 
     def get_titre_profile_names(self) -> List[str]:

@@ -1,9 +1,9 @@
 """
 Onglet « Pièces » de la configuration des exports
 
-Autres noms des pièces dans les textes générés : « joint de hublot » peut être
-cité « manchette » dans la fiche (ligne « Autres appellations ») et, entre
-parenthèses, dans un méta title court. Une ligne par expression ; en dessous, un
+Autres noms des pièces : pour « joint de hublot », l'outil propose « manchette »
+comme 2ᵉ libellé (fiche 1001pieces, « Modifier la pièce ») et le cite entre
+parenthèses dans un méta title court. Une ligne par expression ; en dessous, un
 essai sur un libellé au choix.
 Le tableau n'est enregistré qu'avec « Enregistrer » (cf.
 ExportConfigDialog._collect_config). Règles : src/utils/noms_pieces.py
@@ -22,7 +22,7 @@ from src.utils.noms_pieces import CONFIG_PAR_DEFAUT, NomsPieces, decouper_liste
 import qtawesome as qta
 
 
-COL_EXPRESSION, COL_NOMS, COL_TYPES, COL_FICHE, COL_TITLE = range(5)
+COL_EXPRESSION, COL_NOMS, COL_TYPES, COL_PROPOSER, COL_TITLE = range(5)
 _ORANGE = "#b06a00"
 
 
@@ -43,23 +43,22 @@ class PiecesConfigTab(QWidget):
 
         card, _ = self._dialog._build_card(
             "Autres noms des pièces",
-            "Une pièce dont le libellé contient l'expression peut être citée sous ses autres "
-            "noms (« manchette » pour « joint de hublot »). Fiche : ligne « Autres "
-            "appellations », seulement si l'expression est en tête du libellé. Méta title : "
+            "Sert à proposer le 2ᵉ libellé d'une pièce : l'expression y est remplacée par son "
+            "premier autre nom (« Manchette » pour « Joint de hublot »). Rien n'est appliqué "
+            "sans votre accord, dans la fiche 1001pieces ou « Modifier la pièce ». Méta title : "
             "le premier autre nom, entre parenthèses, quand le titre est court. Accents et "
-            "majuscules ignorés ; l'expression la plus longue l'emporte. Les libellés "
-            "enregistrés ne changent pas.",
+            "majuscules ignorés ; l'expression la plus longue l'emporte.",
         )
         layout.addWidget(card)
 
         self.table = QTableWidget(0, 5)
         self.table.setHorizontalHeaderLabels(
             ["Expression du libellé", "Autres noms (séparés par des virgules)",
-             "Appareils (vide = tous)", "Fiche", "Méta title"])
+             "Appareils (vide = tous)", "2ᵉ libellé", "Méta title"])
         entete = self.table.horizontalHeader()
         for col in (COL_EXPRESSION, COL_NOMS, COL_TYPES):
             entete.setSectionResizeMode(col, QHeaderView.Stretch)
-        for col in (COL_FICHE, COL_TITLE):
+        for col in (COL_PROPOSER, COL_TITLE):
             entete.setSectionResizeMode(col, QHeaderView.ResizeToContents)
         self.table.verticalHeader().setVisible(False)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
@@ -117,13 +116,13 @@ class PiecesConfigTab(QWidget):
                 'expression': self._texte(i, COL_EXPRESSION),
                 'noms': decouper_liste(self._texte(i, COL_NOMS)),
                 'types': [cle_type(t) for t in decouper_liste(self._texte(i, COL_TYPES))],
-                'fiche': self._cochee(i, COL_FICHE),
+                'proposer': self._cochee(i, COL_PROPOSER),
                 'meta_title': self._cochee(i, COL_TITLE),
             })
         return {'noms': noms}
 
     def noms_pieces(self) -> NomsPieces:
-        """Autres noms avec les réglages affichés (aperçu de l'onglet Fiche compris)."""
+        """Autres noms avec les réglages affichés."""
         return NomsPieces(self.collect())
 
     def _texte(self, ligne: int, col: int) -> str:
@@ -145,7 +144,7 @@ class PiecesConfigTab(QWidget):
             item = QTableWidgetItem(texte)
             item.setToolTip(texte)
             self.table.setItem(ligne, col, item)
-        for col, cle in ((COL_FICHE, 'fiche'), (COL_TITLE, 'meta_title')):
+        for col, cle in ((COL_PROPOSER, 'proposer'), (COL_TITLE, 'meta_title')):
             item = QTableWidgetItem()
             item.setFlags(Qt.ItemIsUserCheckable | Qt.ItemIsEnabled | Qt.ItemIsSelectable)
             item.setCheckState(Qt.Checked if donnees.get(cle) else Qt.Unchecked)
@@ -181,7 +180,7 @@ class PiecesConfigTab(QWidget):
 
     def _ajouter(self):
         self._chargement = True
-        self._ajouter_ligne({'fiche': True})
+        self._ajouter_ligne({'proposer': True})
         self._chargement = False
         ligne = self.table.rowCount() - 1
         self.table.selectRow(ligne)
@@ -201,9 +200,9 @@ class PiecesConfigTab(QWidget):
         libelle = " ".join(self.essai_libelle.text().split())
         type_norm = cle_type(self.essai_type.text())
         noms = self.noms_pieces()
-        fiche = noms.autres_noms(libelle, type_norm)
+        propose = noms.proposer(libelle, type_norm)
         title = noms.enrichir_title(libelle, type_norm)
         rien = "<span style='color:#6c757d;'>aucun autre nom</span>"
         self.essai_resultat.setText(
-            f"Fiche : {'<b>' + html.escape(', '.join(fiche)) + '</b>' if fiche else rien}<br>"
+            f"2ᵉ libellé proposé : {'<b>' + html.escape(propose) + '</b>' if propose else rien}<br>"
             f"Méta title court : {'<b>' + html.escape(title[0]) + '</b>' if title else rien}")

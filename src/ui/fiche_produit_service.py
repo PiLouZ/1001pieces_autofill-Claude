@@ -6,9 +6,8 @@ référence recherchée selon un profil de l'onglet « Fiche » de la configurat
 des exports, et le copie dans le presse-papiers.
 
 - Titre : celui du bouton Titre (TitreProduitService.calculer_titre), avec le
-  gabarit choisi dans le profil.
-- Autres noms de la pièce (« Autres appellations : manchette, soufflet ») : onglet
-  « Pièces » de la configuration, d'après le libellé et le type d'appareil.
+  gabarit choisi dans le profil, mais avec le 2ᵉ libellé de la pièce s'il
+  existe : il ne répète pas le nom de la fiche.
 - Code produit : la référence tapée ; si elle est remplacée, la plus récente
   de sa lignée (comme le Titre). Pièce reprise du site : suivie de la 2ᵉ réf.
   du code produit de la fiche (paire Whirlpool / Indesit, CDC fiches site § 8.1).
@@ -30,6 +29,7 @@ from ..utils.qt_imports import QApplication
 from src.core.logger import app_logger
 from src.services.html_export_service import HtmlExportService
 from src.utils.fiche_produit_generator import FicheProduitGenerator
+from src.utils.noms_pieces import avec_second_libelle
 
 
 class FicheProduitService:
@@ -80,7 +80,7 @@ class FicheProduitService:
         """Fiche selon la variante : {'html', 'resume', 'resultat', 'profil', 'strategie'}."""
         profil = self.main_window.export_config_service.get_fiche_profile(profile_name)
         resultat_titre, _ = self.main_window.titre_produit_service.calculer_titre(
-            contexte['donnees'], profil.get('titre_profile') or None)
+            avec_second_libelle(contexte['donnees']), profil.get('titre_profile') or None)
         details_profile = profil.get('details_profile') or None
         appareils = contexte['appareils']
         resultat = self.generateur.generer(
@@ -90,7 +90,6 @@ class FicheProduitService:
                 appareils, profile_name=details_profile, char_limit=reste),
             code_produit=contexte.get('code_produit'),
             lignes_equivalentes=contexte.get('lignes_equivalentes'),
-            autres_noms=self.main_window.seo_service.autres_noms_fiche(contexte['donnees']),
         )
         strategie = HtmlExportService.last_strategy_used
         resume = f"{resultat['longueur']} car."

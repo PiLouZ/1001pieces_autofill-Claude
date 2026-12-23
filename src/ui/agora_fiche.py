@@ -38,6 +38,7 @@ from .champ_modele_html import ZoneDescriptionHtml
 from .bouton_gabarit import BoutonGabarit
 from .combo_recherche import ComboFiltreColonne
 from .fiche_site_widgets import LONGUEURS_META, JaugeLongueur, TexteMeta
+from .ligne_proposition import LigneProposition, TOOLTIP_SECOND_LIBELLE
 from .style_manager import StyleManager
 from src.utils.pluriel import accorder
 from .user_interaction_service import (ETIQUETTE_EVERYPARTS, ETIQUETTE_MIS_A_JOUR,
@@ -498,6 +499,7 @@ class FicheSiteDialog(QDialog):
         self.champ_code.setPlaceholderText("ex. SCS866459")
         self.champ_code.setToolTip("Référence PrestaShop = code Cogilog (Données → Règles des codes produit)")
         self.champ_nom = QLineEdit(f.nom)
+        self._construire_second_libelle()
         config = getattr(self.main_window, 'export_config_service', None)
         self.gabarit_titre = self._choix_gabarit(
             config.get_titre_profile_names() if config else [],
@@ -546,6 +548,8 @@ class FicheSiteDialog(QDialog):
         g.addWidget(self._champ("Code produit  (PrestaShop = Cogilog)", self.champ_code), 0, 0, Qt.AlignTop)
         g.addWidget(self._champ("Gabarit du nom", self.gabarit_titre), 0, 1, Qt.AlignTop)
         g.addWidget(self._champ("Nom de la fiche", self.champ_nom), 1, 0, 1, 2)
+        g.addWidget(self._champ("2ᵉ libellé  (titre de la description, méta description)",
+                                self.champ_second_libelle, self.proposition_second), 2, 0, 1, 2)
         g.setColumnStretch(0, 3)
         g.setColumnStretch(1, 2)
         pose.addLayout(g)
@@ -819,6 +823,68 @@ class FicheSiteDialog(QDialog):
         self.apercu_nom.setText(f"<b>{html.escape(titre)}</b>")
         bandeau.setText(self._texte_bandeau(nom))
         bandeau.setVisible(True)
+
+    # ─── 2ᵉ libellé : titre de la description et méta description ────────────
+
+    def _donnees_fiche(self) -> dict:
+        """Données de la pièce ({} si la fenêtre est ouverte sans contexte)."""
+        return (self.ctx_fiche or {}).get('donnees') or {}
+
+    def _construire_second_libelle(self):
+        donnees = self._donnees_fiche()
+        self._second_libelle = donnees.get('second_libelle') or ''      # celui des textes affichés
+        self._meta_description_generee = self.fiche.meta_description
+        self.champ_second_libelle = QLineEdit(self._second_libelle)
+        self.champ_second_libelle.setPlaceholderText("facultatif : autre façon de nommer la pièce")
+        self.champ_second_libelle.setToolTip(TOOLTIP_SECOND_LIBELLE)
+        self.champ_second_libelle.setEnabled(bool(donnees))
+        self.champ_second_libelle.editingFinished.connect(self._appliquer_second_libelle)
+        self.proposition_second = LigneProposition(self.champ_second_libelle)
+        self.proposition_second.utilisee.connect(lambda *_: self._appliquer_second_libelle())
+        if donnees:
+            try:
+                self.proposition_second.proposer(self.main_window.seo_service.proposer_second_libelle(
+                    donnees['reference'], donnees['description'], donnees.get('type_appareil')))
+            except Exception as e:
+                app_logger.warning(f"[Fiche site] 2ᵉ libellé non proposé : {e}")
+
+    def _appliquer_second_libelle(self):
+        """2ᵉ libellé validé : retenu pour la pièce, description et méta description
+        refaites. Un texte retouché à la main n'est jamais remplacé."""
+        texte = " ".join(self.champ_second_libelle.text().split())
+        donnees = self._donnees_fiche()
+        if not donnees or texte == self._second_libelle:
+            return
+        avant, self._second_libelle = self._second_libelle, texte
+        for ctx in (self.ctx_titre, self.ctx_fiche):
+            if ctx and ctx.get('donnees'):
+                ctx['donnees']['second_libelle'] = texte
+        self._rendus_fiche.clear()
+        self._description_gabarit = self.main_window.fiche_produit_service.rendre(
+            self.ctx_fiche, self.gabarit_fiche.currentText() or None)['html']
+        gardes = []
+        if self._description_retouchee:
+            gardes.append("la description")
+            self._maj_resume(apercu=False)
+        else:
+            self._remplacer_description(self._description_gabarit)
+        generee = self.main_window.seo_service.calculer_meta_description(donnees)['description']
+        if self.champ_meta_description.text().strip() == (self._meta_description_generee or '').strip():
+            self.champ_meta_description.setText(generee)
+            self.champ_meta_description.setCursorPosition(0)
+        else:
+            gardes.append("la méta description")
+        self._meta_description_generee = generee
+
+        reference = donnees['reference']
+        if not self.main_window.db_manager.set_second_libelle([reference], texte):
+            self._signaler("2ᵉ libellé non enregistré pour la pièce (il vaut pour cette fiche).",
+                           StyleManager.TEXTE_ERREUR_SOMBRE)
+            return
+        self._historique(f"Pièce modifiée:\n==> référence: {reference}\n"
+                         f"==> 2ᵉ libellé: '{avant or '(vide)'}' → '{texte or '(vide)'}'")
+        self._signaler("2ᵉ libellé enregistré pour la pièce." + (
+            f" Retouché à la main, non refait : {' et '.join(gardes)}." if gardes else ''))
 
     def _maj_titre(self):
         if self.ctx_titre is not None:
@@ -1278,6 +1344,8 @@ class FicheSiteDialog(QDialog):
 
     # --- Fiche saisie ---------------------------------------------------------------------
     def _relever(self) -> FicheSite:
+        # Sur Mac, un clic sur un bouton ne fait pas quitter le champ : pris en compte ici
+        self._appliquer_second_libelle()
         f = self.fiche
         f.code = self.champ_code.text().strip()
         f.nom = self.champ_nom.text().strip()

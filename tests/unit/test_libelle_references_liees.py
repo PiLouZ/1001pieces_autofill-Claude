@@ -130,7 +130,7 @@ class TestDialogue:
         dlg = PieceEditDialog(None, "00650715", "Amortisseur",
                               {'nouvelles': ["00751249"]}, {"00751249": "A"})
         assert not dlg.propagate_checkbox.isHidden()
-        assert dlg.propagate_checkbox.text() == "Appliquer aussi ce libellé à la référence liée"
+        assert dlg.propagate_checkbox.text() == "Appliquer aussi ce libellé (et le 2ᵉ) à la référence liée"
         assert dlg.detail_label.text() == "nouvelle référence : 00751249"
         assert not dlg.propagate_checkbox.isChecked()          # décochée par défaut
 
@@ -159,13 +159,16 @@ class _DialogueDouble:
     dernier = None
 
     def __init__(self, parent, current_ref, current_desc, liees=None, libelles=None,
-                 focus_field='ref'):
+                 focus_field='ref', **_second_libelle):
         self.liees, self.libelles = liees, libelles
         self.accepted = _Signal()
         _DialogueDouble.dernier = self
 
     def show(self):
         pass
+
+    def second_libelle(self):
+        return ''
 
     def get_values(self):
         return _DialogueDouble.valeurs

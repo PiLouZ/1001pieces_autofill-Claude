@@ -1,10 +1,9 @@
 """
 Assemblage d'une fiche produit complète (bouton « Fiche complète »)
 
-Ordre des blocs : titre, autres noms de la pièce, marques, code produit, « Remplace les références »,
+Ordre des blocs : titre, marques, code produit, « Remplace les références »,
 « Références équivalentes », bloc Informations (facultatif), liste des
-appareils. Les lignes de références sans référence ne sont pas écrites, ni celle
-des autres noms sans autre nom (cf. src/utils/noms_pieces.py).
+appareils. Les lignes de références sans référence ne sont pas écrites.
 
 Code produit : {reference} vaut la référence, suivie de la 2ᵉ réf. du code
 produit quand la fiche du site en avait une (paire Whirlpool / Indesit…).
@@ -34,21 +33,10 @@ class FicheProduitGenerator:
         return template.replace('{references}',
                                 separateur.join(html.escape(r, quote=True) for r in refs))
 
-    @staticmethod
-    def ligne_autres_noms(template: str, noms: Optional[List[str]]) -> str:
-        """Ligne `template` avec {autres_noms} séparés par des virgules ; '' sans autre
-        nom. {s} = « s » s'il y en a plusieurs (« Autres appellations »)."""
-        noms = [n for n in (noms or []) if n]
-        if not noms or not template:
-            return ""
-        return (template.replace('{s}', "s" if len(noms) > 1 else "")
-                .replace('{autres_noms}', ", ".join(html.escape(n, quote=False) for n in noms)))
-
     def entete(self, profil: Dict[str, Any], titre: str, marques_html: str, reference: str,
                remplace: List[str], equivalentes: List[List[str]],
                code_produit: Optional[List[str]] = None,
-               lignes_equivalentes: Optional[List[List[str]]] = None,
-               autres_noms: Optional[List[str]] = None) -> str:
+               lignes_equivalentes: Optional[List[List[str]]] = None) -> str:
         """Tout ce qui précède la liste des appareils."""
         separateur = profil.get('separateur_references', " ")
         code = [r for r in (code_produit or [reference]) if r]
@@ -58,7 +46,6 @@ class FicheProduitGenerator:
         modele_equivalentes = profil.get('equivalentes_template', "")
         blocs = [
             titre or "",
-            self.ligne_autres_noms(profil.get('autres_noms_template', ""), autres_noms),
             marques_html or "",
             (profil.get('code_produit_template', "")
              .replace('{reference}',
@@ -75,8 +62,7 @@ class FicheProduitGenerator:
                 remplace: List[str], equivalentes: List[List[str]],
                 appareils_fn: Callable[[int], str],
                 code_produit: Optional[List[str]] = None,
-                lignes_equivalentes: Optional[List[List[str]]] = None,
-                autres_noms: Optional[List[str]] = None) -> Dict[str, Any]:
+                lignes_equivalentes: Optional[List[List[str]]] = None) -> Dict[str, Any]:
         """
         Fiche complète. `appareils_fn(limite)` rend la liste des appareils en
         tenant dans `limite` caractères visibles (None = limite de son profil) :
@@ -84,7 +70,7 @@ class FicheProduitGenerator:
         porte sur la fiche ENTIÈRE, donc la liste reçoit ce que l'en-tête laisse.
         """
         debut = self.entete(profil, titre, marques_html, reference, remplace, equivalentes,
-                            code_produit, lignes_equivalentes, autres_noms)
+                            code_produit, lignes_equivalentes)
         limite = int(profil.get('max_caracteres', 0) or 0)
         reste = None
         if limite:

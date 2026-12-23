@@ -126,6 +126,7 @@ from .piece_picker_dialog import PiecePickerDialog, RefTagList
 from PyQt5.QtGui import QKeySequence
 from PyQt5.QtWidgets import QShortcut
 from .saisie_relation import SaisieRelation
+from .ligne_proposition import LigneProposition, TOOLTIP_SECOND_LIBELLE
 from .ligne_reference_associee import (AUCUNE, INCONNUE, JUMELLE, PROPOSEE, VIDE,
                                        LigneReferenceAssociee)
 from ..utils.rapprochement_fiche.associee import (ORIGINES_ASSOCIEES, autres_origines,
@@ -2840,11 +2841,16 @@ class PiecesManagerWindow(QDialog):
         liees = self.db_manager.get_references_liees(current_ref)
         refs_liees = refs_liees_a_plat(liees)
         libelles = self.db_manager.get_descriptions(refs_liees)
-        dialog = PieceEditDialog(self, current_ref, current_desc, liees, libelles,
-                                 focus_field=focus_field)
+        second_avant = self.db_manager.get_second_libelle(current_ref)
+        seo = getattr(self.parent(), 'seo_service', None)
+        dialog = PieceEditDialog(
+            self, current_ref, current_desc, liees, libelles, focus_field=focus_field,
+            second_libelle=second_avant,
+            proposer_second=(lambda lib: seo.proposer_second_libelle(current_ref, lib)) if seo else None)
 
         def _on_accepted():
             new_ref, new_desc, propagate = dialog.get_values()
+            new_second = dialog.second_libelle()
 
             if not new_ref:
                 QMessageBox.warning(self, "Erreur", "La référence ne peut pas être vide.")
@@ -2864,10 +2870,19 @@ class PiecesManagerWindow(QDialog):
                     )
                     return
 
+                # Le 2ᵉ libellé suit le libellé sur les références liées, s'il est rempli :
+                # vide, il n'efface jamais le leur
+                cibles_second = [new_ref] if new_second != second_avant else []
+                if propagate and refs_liees and new_second:
+                    cibles_second = [new_ref, *refs_liees]
+                if cibles_second and not self.db_manager.set_second_libelle(cibles_second, new_second):
+                    QMessageBox.warning(self, "2ᵉ libellé", "Le 2ᵉ libellé n'a pas pu être enregistré.")
+
                 self._load_pieces_data()
 
                 if hasattr(self.parent(), 'user_interaction_service'):
-                    msg = _format_piece_edit_history(current_ref, new_ref, current_desc, new_desc)
+                    msg = _format_piece_edit_history(current_ref, new_ref, current_desc, new_desc,
+                                                     second_avant, new_second)
                     if msg:
                         self.parent().user_interaction_service.add_to_history(msg)
 
@@ -3047,7 +3062,8 @@ class PieceEditDialog(QDialog):
     LARGEUR = 560
     
     def __init__(self, parent, current_ref, current_desc, liees=None, libelles=None,
-                 focus_field='ref'):
+                 focus_field='ref', second_libelle='', proposer_second=None):
+        """proposer_second(libellé) : 2ᵉ libellé à proposer pour ce libellé ('' si rien)."""
         super().__init__(parent)
         self.setWindowTitle("Modifier la pièce")
         self.setModal(True)
@@ -3066,6 +3082,13 @@ class PieceEditDialog(QDialog):
         # par défaut à leur taille naturelle (libellé long illisible)
         from PyQt5.QtWidgets import QFormLayout
         champs.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow)
+        self.second_input = QLineEdit(second_libelle or '')
+        self.second_input.setPlaceholderText("Optionnel, autre façon de nommer la pièce")
+        self.second_input.setToolTip(TOOLTIP_SECOND_LIBELLE)
+        champs.addRow("2ᵉ libellé :", self.second_input)
+        self._proposer_second = proposer_second
+        self.proposition_second = LigneProposition(self.second_input)
+        champs.addRow("", self.proposition_second)
         layout.addLayout(champs)
 
         # Propagation du libellé à toutes les références liées : lignée de
@@ -3081,8 +3104,8 @@ class PieceEditDialog(QDialog):
         if self.refs_liees:
             n = len(self.refs_liees)
             self.propagate_checkbox.setText(
-                "Appliquer aussi ce libellé à la référence liée" if n == 1
-                else f"Appliquer aussi ce libellé aux {n} références liées"
+                "Appliquer aussi ce libellé (et le 2ᵉ) à la référence liée" if n == 1
+                else f"Appliquer aussi ce libellé (et le 2ᵉ) aux {n} références liées"
             )
             self.detail_label.setText("\n".join(resume_references_liees(self.liees)))
             self.detail_label.setStyleSheet(StyleManager.TEXTE_SECONDAIRE)
@@ -3125,7 +3148,22 @@ class PieceEditDialog(QDialog):
         target = self.desc_input if focus_field == 'desc' else self.ref_input
         target.selectAll()
         target.setFocus()
+        # Proposition recalculée quand le libellé change (relit la base : pas à chaque frappe)
+        self._attente_proposition = QTimer(self)
+        self._attente_proposition.setSingleShot(True)
+        self._attente_proposition.setInterval(300)
+        self._attente_proposition.timeout.connect(self._maj_proposition)
+        self.desc_input.textChanged.connect(lambda *_: self._attente_proposition.start())
+        self._maj_proposition()
         self._ajuster_hauteur()
+
+    def _maj_proposition(self):
+        libelle = self.desc_input.text().strip()
+        self.proposition_second.proposer(
+            self._proposer_second(libelle) if self._proposer_second and libelle else '')
+
+    def second_libelle(self) -> str:
+        return " ".join(self.second_input.text().split())
 
     def _ajuster_hauteur(self):
         """Hauteur à la mesure du texte pour la largeur actuelle : une fenêtre

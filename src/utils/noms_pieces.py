@@ -1,22 +1,25 @@
 """
-Autres noms des pièces dans les textes générés
+Autres noms des pièces, pour ne pas répéter partout le même libellé
 
-« Joint de hublot » se dit aussi « manchette » : la fiche produit peut citer les
-autres noms de la pièce sur une ligne à part, et le méta title court en citer un
-entre parenthèses. Une expression vaut pour toutes les pièces dont le libellé la
-contient : rien n'est saisi pièce par pièce, et la base ne change pas.
+« Joint de hublot » se dit aussi « manchette ». Une pièce peut porter un 2ᵉ
+libellé (`pieces.second_libelle`), validé par l'utilisateur ; ses textes générés
+se partagent alors les deux (décision client 2026-12-23) :
+- nom de la fiche (titre de la page) et méta title : le libellé ;
+- titre dans la description et méta description : le 2ᵉ (`avec_second_libelle`).
+Sans 2ᵉ libellé, le libellé partout, comme avant.
 
-Règles (décision client 2026-12-23) :
-- chaque ligne porte deux cases indépendantes, « Fiche » et « Méta title » ;
+La table ci-dessous (onglet « Pièces » de la configuration des exports) sert à
+le PROPOSER : l'expression reconnue dans le libellé est remplacée par son premier
+autre nom. Jamais appliqué d'office : les accords ne suivent pas toujours
+(« Portillon freezer complet » → « Porte de freezer complet »).
+Elle sert aussi au méta title court, qui cite l'autre nom entre parenthèses.
+
+Règles de la table :
+- deux cases indépendantes par ligne, « 2ᵉ libellé » et « Méta title » ;
 - une ligne peut être limitée à des types d'appareils (« manchette » d'un
   lave-vaisselle est une durite, pas un joint de hublot) ; aucun type = tous ;
 - accents, majuscules et apostrophes sont ignorés (« Boite à produits ») ;
-- l'expression la plus longue l'emporte ;
-- dans la FICHE, l'autre nom est cité seul : l'expression doit donc être en tête
-  du libellé (après « Jeu de 2 », « Lot de »…). « Roulette de panier inférieur »
-  n'est pas un « panier du bas » ;
-- dans le MÉTA TITLE, l'autre nom s'insère juste après l'expression, où qu'elle
-  soit : « Roulette de panier inférieur (panier du bas) » reste juste.
+- l'expression la plus longue l'emporte.
 
 Sans Qt ni base : testable seul.
 """
@@ -27,10 +30,10 @@ import unicodedata
 from typing import Any, Dict, List, Optional, Tuple
 
 
-def _n(expression: str, noms: str, types: Tuple[str, ...] = (), fiche: bool = True,
+def _n(expression: str, noms: str, types: Tuple[str, ...] = (), proposer: bool = True,
        meta_title: bool = False) -> Dict[str, Any]:
     return {"expression": expression, "noms": decouper_liste(noms), "types": list(types),
-            "fiche": fiche, "meta_title": meta_title}
+            "proposer": proposer, "meta_title": meta_title}
 
 
 def decouper_liste(texte: str) -> List[str]:
@@ -65,7 +68,7 @@ _CUISSON = ("four", "four vapeur", "four combiné micro-ondes", "cuisinière", "
 _HOTTE = ("hotte",)
 
 # « meta_title=True » : les synonymes du lot 3 de l'audit SEO + SEA (2026-12-11),
-# inchangés. « fiche=False » : justes pour une partie des pièces seulement ou
+# inchangés. « proposer=False » : justes pour une partie des pièces seulement ou
 # d'usage incertain, à activer en connaissance de cause.
 NOMS_PAR_DEFAUT: List[Dict[str, Any]] = [
     # Lavage
@@ -116,23 +119,28 @@ NOMS_PAR_DEFAUT: List[Dict[str, Any]] = [
     _n("module de puissance", "carte de puissance"),
     _n("platine de puissance", "carte de puissance"),
     _n("microrupteur", "micro-interrupteur"),
-    # À confirmer : absents de la fiche tant que la case n'est pas cochée
-    _n("durite", "tuyau", fiche=False, meta_title=True),
-    _n("module de commande", "carte de commande", fiche=False),
-    _n("carte de commande", "module de commande", fiche=False),
-    _n("électrovanne", "vanne d'arrivée d'eau", _LAVAGE, fiche=False),
-    _n("pressostat", "capteur de niveau d'eau", _LAVAGE, fiche=False),
-    _n("bandeau de commande", "façade de commande", fiche=False),
-    _n("bac à légumes", "tiroir à légumes", _FROID, fiche=False),
-    _n("bougie d'allumage", "électrode d'allumage", ("cuisinière", "plaque", "four"), fiche=False),
-    _n("condensateur antiparasites", "filtre antiparasite", fiche=False),
+    # À confirmer : jamais proposés tant que la case n'est pas cochée
+    _n("durite", "tuyau", proposer=False, meta_title=True),
+    _n("module de commande", "carte de commande", proposer=False),
+    _n("carte de commande", "module de commande", proposer=False),
+    _n("électrovanne", "vanne d'arrivée d'eau", _LAVAGE, proposer=False),
+    _n("pressostat", "capteur de niveau d'eau", _LAVAGE, proposer=False),
+    _n("bandeau de commande", "façade de commande", proposer=False),
+    _n("bac à légumes", "tiroir à légumes", _FROID, proposer=False),
+    _n("bougie d'allumage", "électrode d'allumage", ("cuisinière", "plaque", "four"), proposer=False),
+    _n("condensateur antiparasites", "filtre antiparasite", proposer=False),
 ]
 
 CONFIG_PAR_DEFAUT: Dict[str, Any] = {"noms": NOMS_PAR_DEFAUT}
 
-# Mots de quantité devant le nom de la pièce : « Jeu de 2 charbons moteur »
-_QUANTITE = re.compile(
-    r"(?:(?:jeu|jeux|lot|lots|kit|paire|ensemble)\s+(?:de\s+|d')?(?:\d+\s+)?|deux\s+|\d+\s+)?")
+_VOYELLES = "aeiouy"
+
+
+def avec_second_libelle(donnees: Dict[str, Any]) -> Dict[str, Any]:
+    """Données de fiche (SEOService.preparer_donnees_fiche) où le 2ᵉ libellé, s'il
+    existe, tient lieu de libellé ; les données elles-mêmes sinon."""
+    second = (donnees.get('second_libelle') or '').strip()
+    return {**donnees, 'description': second} if second else donnees
 
 
 def _cle_type(type_appareil: str) -> str:
@@ -170,7 +178,7 @@ def nettoyer_config(brute: Any) -> Dict[str, Any]:
             continue
         vus.add(cle)
         noms.append({"expression": expression, "noms": autres, "types": types,
-                     "fiche": ligne.get("fiche") is True,
+                     "proposer": ligne.get("proposer") is True,
                      "meta_title": ligne.get("meta_title") is True})
     return {"noms": noms}
 
@@ -190,16 +198,25 @@ class NomsPieces:
         return ((motif, ligne) for motif, types, ligne in self._lignes
                 if ligne[usage] and (not types or type_norm in types))
 
-    def autres_noms(self, libelle: str, type_norm: str) -> List[str]:
-        """Autres noms à citer dans la fiche ; [] si aucun ne s'applique."""
-        plie = plier(" ".join((libelle or "").split()))
-        debut = _QUANTITE.match(plie).end()
-        for motif, ligne in self._candidates(type_norm, "fiche"):
-            if motif.match(plie, debut) or motif.match(plie):
-                noms = [n for n in ligne["noms"] if plier(n) not in plie]
-                if noms:
-                    return noms
-        return []
+    def proposer(self, libelle: str, type_norm: str) -> str:
+        """2ᵉ libellé proposé : l'expression remplacée par son premier autre nom, le
+        reste du libellé gardé ; '' si aucune ne s'applique."""
+        libelle = unicodedata.normalize("NFC", " ".join((libelle or "").split()))
+        plie = plier(libelle)
+        for motif, ligne in self._candidates(type_norm, "proposer"):
+            m = motif.search(plie)
+            nom = ligne["noms"][0]
+            if m is None or plier(nom) in plie:
+                continue
+            avant, apres = libelle[:m.start()], libelle[m.end():]
+            voyelle = plier(nom)[0] in _VOYELLES
+            if plier(avant).endswith("d'") and not voyelle:
+                avant = avant[:-2] + "de "              # « Douille d'ampoule » → « de lampe »
+            elif re.search(r"(?:^|\s)de $", plier(avant)) and voyelle:
+                avant = avant[:-2] + "'"                # « Support de clayette » → « d'étagère »
+            propose = avant + nom + apres
+            return propose[0].upper() + propose[1:]
+        return ""
 
     def enrichir_title(self, libelle: str, type_norm: str) -> Optional[Tuple[str, str]]:
         """Libellé avec le 1ᵉʳ autre nom entre parenthèses, juste après l'expression
