@@ -46,7 +46,7 @@ class ChampReferenceAssociee(QWidget):
     bloque rien ; laissée vide, rien n'est retenu."""
 
     def __init__(self, memoire: Optional[Memoire] = None, proposee: str = '',
-                 largeur: int = 260, petit: bool = False, parent=None,
+                 largeur: int = 165, petit: bool = False, parent=None,
                  inversion: Optional[Inversion] = None, garde_la_piece: bool = False):
         super().__init__(parent)
         # True : « ⇄ » n'échange pas la pièce (réf. du fichier, qui garde ses appareils) ;

@@ -462,6 +462,10 @@ class StyleManager:
     LIEN_ACTION = ("QPushButton { border: none; background: transparent; color: #0a58ca; font-size: 12px;"
                    " padding: 2px 4px; } QPushButton:hover { text-decoration: underline; }"
                    " QPushButton:disabled { color: #adb5bd; }")
+    # Réglage secondaire replié en une ligne : gris au repos, bleu au survol
+    LIEN_DISCRET = ("QPushButton { border: none; background: transparent; color: #6c757d; font-size: 11px;"
+                    " padding: 0; text-align: left; }"
+                    " QPushButton:hover, QPushButton:focus { color: #0a58ca; text-decoration: underline; }")
     # Écrire en production : même bouton que PRIMARY_ACTION_BUTTON, en rouge plein
     PRODUCTION_ACTION_BUTTON = (
         "QPushButton { background-color: #b02a37; color: white; border: 1px solid #b02a37;"

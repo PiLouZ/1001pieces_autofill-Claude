@@ -5,6 +5,8 @@ du libellé, et sa zone de saisie, repliée au départ.
 La réponse est facultative (`valeur` : None = rien à écrire). Si la pièce en a déjà un en
 base, le bouton le montre et le champ le reprend : le vider l'efface, ne pas y toucher
 le garde.
+
+`LigneSecondLibelle` : le même réglage dans la Fiche 1001pieces, replié en une ligne.
 """
 
 from typing import Callable, Optional
@@ -94,3 +96,72 @@ class ChampSecondLibelle(QWidget):
         court = texte if len(texte) <= 16 else texte[:15].rstrip() + '…'
         self.bouton.setToolTip(f"« {texte} »\n{TOOLTIP_SECOND_LIBELLE}" if texte else TOOLTIP_SECOND_LIBELLE)
         self.bouton.setText(f" 2ᵉ libellé : {court}" if texte and not ouvert else " 2ᵉ libellé")
+
+
+class LigneSecondLibelle(QWidget):
+    """2ᵉ libellé de la Fiche 1001pieces : une ligne grise, que le clic change en champ.
+    Entrée ou la sortie du champ la replie. Hauteur fixe : le formulaire ne bouge pas
+    sous la souris quand un clic ailleurs replie le champ."""
+    _HAUTEUR = 24
+    _LONGUEUR_MAX = 60
+
+    def __init__(self, texte: str = '', auto: str = '', parent=None):
+        """auto : variante automatique, prise tant que le champ est vide ('' sinon)."""
+        super().__init__(parent)
+        self._auto = auto
+        self.setFixedHeight(self._HAUTEUR)
+        ligne = QHBoxLayout(self)
+        ligne.setContentsMargins(0, 0, 0, 0)
+        ligne.setSpacing(6)
+        self.bouton = QPushButton()
+        self.bouton.setStyleSheet(StyleManager.LIEN_DISCRET)
+        self.bouton.setIconSize(QSize(9, 9))
+        self.bouton.setAutoDefault(False)
+        self.bouton.setCursor(Qt.PointingHandCursor)
+        self.bouton.setMinimumWidth(1)          # un long texte n'élargit pas la colonne
+        self.bouton.clicked.connect(self.ouvrir)
+        ligne.addWidget(self.bouton)
+        self._etiquette = QLabel("2ᵉ libellé :")
+        self._etiquette.setStyleSheet(StyleManager.AIDE_CHAMP)
+        ligne.addWidget(self._etiquette)
+        self.champ = QLineEdit(texte)
+        self.champ.setStyleSheet(StyleManager.CHAMP_CARTE_IMPORT)
+        self.champ.setPlaceholderText(
+            f"{auto}  (automatique)" if auto else "facultatif : autre façon de nommer la pièce")
+        self.champ.setToolTip(TOOLTIP_SECOND_LIBELLE)
+        self.champ.textChanged.connect(self._maj_bouton)
+        self.champ.returnPressed.connect(self._replier)
+        self.champ.editingFinished.connect(self._sur_sortie)
+        ligne.addWidget(self.champ, 1)
+        ligne.addStretch(0)
+        self._maj_bouton()
+        self._montrer_champ(False)
+
+    def ouvrir(self):
+        self._montrer_champ(True)
+        self.champ.setFocus()
+        self.champ.selectAll()
+
+    def _replier(self):
+        self._montrer_champ(False)
+
+    def _sur_sortie(self):
+        # Simple changement d'application (copier un texte ailleurs) : le champ reste ouvert
+        if self.window().focusWidget() is not self.champ:
+            self._replier()
+
+    def _montrer_champ(self, ouvert: bool):
+        self.bouton.setVisible(not ouvert)
+        self._etiquette.setVisible(ouvert)
+        self.champ.setVisible(ouvert)
+
+    def _maj_bouton(self, *_):
+        texte = " ".join(self.champ.text().split())
+        montre = texte or self._auto
+        self.bouton.setToolTip(f"« {montre} »\n{TOOLTIP_SECOND_LIBELLE}" if montre
+                               else TOOLTIP_SECOND_LIBELLE)
+        self.bouton.setIcon(qta.icon('fa5s.pen' if montre else 'fa5s.plus', color='#6c757d'))
+        if len(montre) > self._LONGUEUR_MAX:
+            montre = montre[:self._LONGUEUR_MAX - 1].rstrip() + '…'
+        self.bouton.setText(" 2ᵉ libellé" + (f" : {montre}" if montre else '')
+                            + ("  (automatique)" if montre and not texte else ''))

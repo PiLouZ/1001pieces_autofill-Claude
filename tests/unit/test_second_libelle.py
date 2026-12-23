@@ -218,6 +218,34 @@ def test_fiche_suit_la_frappe(fiche, fenetre, db):
     assert db.get_second_libelle(REF) == ""
 
 
+def test_fiche_second_libelle_replie(fiche, db):
+    from PyQt5.QtCore import Qt
+    from PyQt5.QtTest import QTest
+    ligne = fiche.ligne_second_libelle
+    fiche.show()
+    fiche.activateWindow()
+    QTest.qWaitForWindowActive(fiche)
+    hauteur = ligne.height()
+    assert not ligne.champ.isVisible()
+    assert ligne.bouton.text().strip() == "2ᵉ libellé : Manchette  (automatique)"
+    # Entrée enregistre et replie
+    ligne.bouton.click()
+    assert ligne.champ.isVisible() and ligne.champ.hasFocus() and ligne.height() == hauteur
+    QTest.keyClicks(ligne.champ, "Soufflet")
+    QTest.keyClick(ligne.champ, Qt.Key_Return)
+    assert not ligne.champ.isVisible() and ligne.bouton.text().strip() == "2ᵉ libellé : Soufflet"
+    assert db.get_second_libelle(REF) == "Soufflet" and fiche.isVisible()
+    # Quitter le champ aussi
+    ligne.bouton.click()
+    QTest.keyClicks(ligne.champ, "Joint")
+    fiche.champ_nom.setFocus()
+    assert not ligne.champ.isVisible() and db.get_second_libelle(REF) == "Joint"
+    # Un changement d'application enregistre, mais laisse le champ ouvert
+    ligne.bouton.click()
+    ligne.champ.editingFinished.emit()
+    assert ligne.champ.isVisible()
+
+
 def test_fiche_textes_retouches_gardes(fiche, db):
     fiche._prendre_retouche("<p>À la main</p>")
     fiche.champ_meta_description.setText("Ma méta")
