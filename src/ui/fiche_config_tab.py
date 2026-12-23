@@ -21,13 +21,14 @@ import re
 import qtawesome as qta
 from ..utils.qt_imports import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QComboBox,
-    QSpinBox, QCheckBox, QTextBrowser, QSizePolicy, Qt
+    QSpinBox, QCheckBox, QTextBrowser, QPlainTextEdit, QFontDatabase, QSizePolicy, Qt
 )
 from .style_manager import StyleManager
 from .champ_modele_html import ChampModeleHtml
 from .colonne_variantes import ColonneVariantes, COULEUR_ETOILE
 from .titre_config_tab import _APERCU_TITRE
 from src.services.html_export_service import HtmlExportService
+from src.utils.apercu_site import CSS_SITE_PAR_DEFAUT, afficher_comme_site, css_personnalise
 from src.utils.fiche_produit_generator import FicheProduitGenerator
 from src.utils.titre_produit_generator import TitreProduitGenerator
 
@@ -210,6 +211,7 @@ class FicheConfigTab(QWidget):
             "0 = limite du profil de la liste des appareils")
         add_row(grid, "Limite de la fiche :", self._seul(self.max_car_spin))
         reglages_layout.addWidget(card)
+        reglages_layout.addWidget(self._carte_css())
         reglages_layout.addStretch()
 
         # Aperçu
@@ -238,6 +240,46 @@ class FicheConfigTab(QWidget):
         card, grid = self._dialog._build_card(titre)
         grid.setColumnMinimumWidth(0, self.LARGEUR_ETIQUETTES)
         return card, grid
+
+    def _carte_css(self):
+        """CSS des aperçus : commun à toutes les variantes, jamais exporté."""
+        card, grid = self._dialog._build_card(
+            "CSS de l'aperçu",
+            "Commun à toutes les variantes : met en forme les aperçus de fiche (ici, Aperçu "
+            "d'export et fiche 1001pieces) comme sur le site. À l'écran seulement : "
+            "le HTML copié ou envoyé ne change pas.")
+        self.css_input = QPlainTextEdit()
+        self.css_input.setLineWrapMode(QPlainTextEdit.NoWrap)
+        self.css_input.setFixedHeight(220)
+        police = QFontDatabase.systemFont(QFontDatabase.FixedFont).family()
+        self.css_input.setStyleSheet(
+            f"QPlainTextEdit {{ font-family: '{police}', Menlo, monospace; font-size: 12px;"
+            " background: white; border: 1px solid #ced4da; border-radius: 4px; }")
+        self.css_input.setToolTip(
+            "Sélecteurs de classe et de balise, couleurs, polices, tailles en px.\n"
+            "Non affichés : coins arrondis, ombres, colonnes.\n"
+            "Vide = CSS par défaut")
+        grid.addWidget(self.css_input, 0, 0, 1, 2)
+        self.css_defaut_btn = QPushButton("Revenir au CSS par défaut")
+        self.css_defaut_btn.setIcon(qta.icon('fa5s.undo', color='#495057'))
+        self.css_defaut_btn.setAutoDefault(False)
+        self.css_defaut_btn.setStyleSheet(StyleManager.SECONDARY_COMPACT_BUTTON)
+        self.css_defaut_btn.clicked.connect(lambda: self.charger_css(''))
+        grid.addLayout(self._seul(self.css_defaut_btn), 1, 0, 1, 2)
+        self.css_input.textChanged.connect(self._on_css_modifie)
+        return card
+
+    def css_apercu(self) -> str:
+        """CSS à enregistrer ('' = feuille par défaut)."""
+        return css_personnalise(self.css_input.toPlainText())
+
+    def charger_css(self, css: str):
+        self.css_input.setPlainText(css or CSS_SITE_PAR_DEFAUT)
+
+    def _on_css_modifie(self):
+        self.css_defaut_btn.setEnabled(
+            self.css_input.toPlainText().strip() != CSS_SITE_PAR_DEFAUT.strip())
+        self._update_preview()
 
     @staticmethod
     def _seul(champ):
@@ -398,5 +440,4 @@ class FicheConfigTab(QWidget):
             contenu = self.apercu()
         except Exception as e:
             contenu = f"<p style='color:#c0392b;'>Aperçu impossible : {html.escape(str(e))}</p>"
-        self.preview.setHtml(
-            f"<html><body style='font-size: 13px; padding: 8px;'>{contenu}</body></html>")
+        afficher_comme_site(self.preview, contenu, self.css_apercu())

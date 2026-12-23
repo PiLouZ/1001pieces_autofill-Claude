@@ -74,6 +74,9 @@ class _Config:
     def get_fiche_profile_names(self):
         return ['b', 'A']
 
+    def get_css_apercu(self):
+        return ''
+
     def get_default_fiche_profile_name(self):
         return 'b'
 
@@ -143,6 +146,18 @@ def test_colonnes_stables_avec_un_long_fabricant(dialogue):
     dialogue.resize(1320, 840)
     QApplication.processEvents()
     assert dialogue.separateur.sizes() == avant
+
+
+def test_description_aux_couleurs_du_site_sans_changer_le_html(dialogue):
+    """Le CSS du site ne sert qu'à l'écran : description et longueur affichée intactes."""
+    html = '<h2 class="class_perso1">Relais</h2><div class="alert alert-info">Info</div>'
+    dialogue._remplacer_description(html)
+    curseur = dialogue.apercu_description.document().find('Info')
+    assert curseur.charFormat().foreground().color().name() == '#26416b'
+    assert dialogue.fiche.description == html
+    assert dialogue.resume_description.text().startswith(f"{len(html)} caractères")
+    dialogue.bouton_modifier_description.click()
+    assert dialogue.editeur_description.text() == html
 
 
 def test_prix_calcule(dialogue):

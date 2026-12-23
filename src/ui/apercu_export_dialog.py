@@ -25,6 +25,7 @@ from ..utils.qt_imports import (
 from src.core.constants import ExportFormat
 from src.core.logger import app_logger
 from src.services.html_export_service import HtmlExportService
+from src.utils.apercu_site import afficher_comme_site
 from src.utils.text_utils import cle_tri_naturel, strip_accents
 from .champ_modele_html import ColorationHtml, formater_html
 from .style_manager import StyleManager
@@ -325,7 +326,7 @@ class ApercuExportDialog(QDialog):
             self.code.setPlainText("")
             self.resume_label.setText(raison)
             return
-        self.rendu.setHtml(f"<html><body style='font-size:13px; padding:8px;'>{rendu['html']}</body></html>")
+        afficher_comme_site(self.rendu, rendu['html'], self.mw.export_config_service.get_css_apercu())
         self.code.setPlainText(formater_html(rendu['html'], couper_apres_br=True))   # une ligne par appareil
         self.resume_label.setText(rendu['resume'])
 

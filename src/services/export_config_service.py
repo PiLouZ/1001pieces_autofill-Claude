@@ -17,6 +17,7 @@ from typing import Dict, Any, List, Optional, Tuple
 
 from .base_service import BaseService
 from src.core.logger import app_logger
+from src.utils.apercu_site import css_personnalise
 from src.utils.appellations_appareils import (
     Appellations, CONFIG_PAR_DEFAUT as SYNONYMES_PAR_DEFAUT, nettoyer_config as nettoyer_synonymes)
 
@@ -130,6 +131,9 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     # Appellations des appareils dans les textes générés (« lave-linge » /
     # « machine à laver ») : cf. src/utils/appellations_appareils.py
     "synonymes_appareils": SYNONYMES_PAR_DEFAUT,
+    # CSS des aperçus de fiche, à l'écran seulement ; vide = feuille du site
+    # (src/utils/apercu_site.py)
+    "css_apercu": "",
 }
 
 # Clés éditables d'un profil Fiche (hors 'name')
@@ -265,6 +269,7 @@ class ExportConfigService(BaseService):
             merged['fiche'] = self._merge_fiche(loaded['fiche'])
         if 'synonymes_appareils' in loaded:
             merged['synonymes_appareils'] = nettoyer_synonymes(loaded['synonymes_appareils'])
+        merged['css_apercu'] = css_personnalise(loaded.get('css_apercu'))
         return merged
 
     @staticmethod
@@ -440,6 +445,10 @@ class ExportConfigService(BaseService):
 
     def get_default_details_profile_name(self) -> str:
         return self._config['html'].get('details_default_profile', 'Format standard')
+
+    def get_css_apercu(self) -> str:
+        """CSS personnalisé des aperçus de fiche ('' = feuille du site par défaut)."""
+        return self._config.get('css_apercu', '')
 
     # ─── Accesseurs Titre ────────────────────────────────────────────────────
 
