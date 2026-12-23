@@ -38,7 +38,7 @@ from .champ_modele_html import ZoneDescriptionHtml
 from .bouton_gabarit import BoutonGabarit
 from .combo_recherche import ComboFiltreColonne
 from .fiche_site_widgets import LONGUEURS_META, JaugeLongueur, TexteMeta
-from .ligne_proposition import TOOLTIP_SECOND_LIBELLE
+from .champ_second_libelle import LigneSecondLibelle
 from .style_manager import StyleManager
 from src.utils.pluriel import accorder
 from .user_interaction_service import (ETIQUETTE_EVERYPARTS, ETIQUETTE_MIS_A_JOUR,
@@ -548,8 +548,7 @@ class FicheSiteDialog(QDialog):
         g.addWidget(self._champ("Code produit  (PrestaShop = Cogilog)", self.champ_code), 0, 0, Qt.AlignTop)
         g.addWidget(self._champ("Gabarit du nom", self.gabarit_titre), 0, 1, Qt.AlignTop)
         g.addWidget(self._champ("Nom de la fiche", self.champ_nom), 1, 0, 1, 2)
-        g.addWidget(self._champ("2ᵉ libellé  (titre de la description, méta description)",
-                                self.champ_second_libelle), 2, 0, 1, 2)
+        g.addWidget(self.ligne_second_libelle, 2, 0, 1, 2)
         g.setColumnStretch(0, 3)
         g.setColumnStretch(1, 2)
         pose.addLayout(g)
@@ -832,18 +831,16 @@ class FicheSiteDialog(QDialog):
 
     def _construire_second_libelle(self):
         """La fiche s'ouvre déjà variée : sans 2ᵉ libellé, la variante automatique est
-        en place et s'affiche en gris dans le champ. Écrire dans le champ la remplace."""
+        en place et s'affiche sur la ligne repliée. Écrire dans le champ la remplace."""
         donnees = self._donnees_fiche()
         self._second_libelle = donnees.get('second_libelle') or ''      # celui des textes affichés
         self._second_enregistre = self._second_libelle                  # celui de la base
         self._meta_description_generee = self.fiche.meta_description
         self._textes_gardes = []
-        self.champ_second_libelle = QLineEdit(self._second_libelle)
-        auto = donnees.get('libelle_auto')
-        self.champ_second_libelle.setPlaceholderText(
-            f"{auto}  (automatique)" if auto else "facultatif : autre façon de nommer la pièce")
-        self.champ_second_libelle.setToolTip(TOOLTIP_SECOND_LIBELLE)
-        self.champ_second_libelle.setEnabled(bool(donnees))
+        self.ligne_second_libelle = LigneSecondLibelle(
+            self._second_libelle, donnees.get('libelle_auto') or '')
+        self.ligne_second_libelle.setVisible(bool(donnees))
+        self.champ_second_libelle = self.ligne_second_libelle.champ
         # Textes refaits pendant la frappe, base écrite à la sortie du champ
         self._attente_second = QTimer(self)
         self._attente_second.setSingleShot(True)
