@@ -400,7 +400,8 @@ def _fenetre_apercu(app, monkeypatch):
     source = _SourceFactice()
     monkeypatch.setitem(module.SOURCES, 'fiche', lambda mw: source)
     mw = SimpleNamespace(search_input=QLineEdit("201050694"),
-                         seo_service=SimpleNamespace(raison_refus=None))
+                         seo_service=SimpleNamespace(raison_refus=None),
+                         export_config_service=SimpleNamespace(get_css_apercu=lambda: ''))
     return module.ApercuExportDialog(mw, 'fiche', parent=None), source, mw
 
 

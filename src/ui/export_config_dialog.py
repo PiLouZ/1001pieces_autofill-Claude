@@ -836,6 +836,7 @@ class ExportConfigDialog(QDialog):
 
         # Variantes du bouton Fiche complète (après Titre et HTML Détails :
         # elles listent leurs gabarits)
+        self.fiche_tab.charger_css(config['css_apercu'])
         self.fiche_tab.load(config['fiche'])
 
     # ─── Profils HTML Détails (copie de travail : self.details_colonne) ──────
@@ -1003,7 +1004,8 @@ class ExportConfigDialog(QDialog):
             },
             "titre": self.titre_tab.collect(),
             "fiche": self.fiche_tab.collect(),
-            "synonymes_appareils": self.appareils_tab.collect()
+            "synonymes_appareils": self.appareils_tab.collect(),
+            "css_apercu": self.fiche_tab.css_apercu()
         }
 
     def _collect_profiles(self) -> list:

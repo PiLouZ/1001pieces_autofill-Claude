@@ -30,6 +30,7 @@ from src.utils.agora.conversion import code_emg_propose, prix_emg
 from src.utils.agora.fiche import (FABRICANTS_SITE, CategoriesSite, FicheSite,
                                    ajouter_aux_fichiers_du_jour, erreur_ean, fabricant_site)
 from src.utils.agora.stockage import BaseAgora
+from src.utils.apercu_site import afficher_comme_site
 from src.utils.calcul import est_un_calcul, evaluer
 from src.utils.ouverture_modale import ouvrir_modal
 from src.utils.text_utils import cle_tri_naturel
@@ -782,6 +783,12 @@ class FicheSiteDialog(QDialog):
             cache[nom] = service.rendre(ctx, nom)['html']
         return cache[nom]
 
+    def _afficher_description(self, texte: str):
+        """Description telle que sur le site (CSS des aperçus) ; fiche.description ne change pas."""
+        config = getattr(self.main_window, 'export_config_service', None)
+        afficher_comme_site(self.apercu_description, texte,
+                            config.get_css_apercu() if config else '')
+
     def _apercu_gabarit_fiche(self, nom: str):
         """Description rendue avec le gabarit survolé, à l'écran seulement : ni la fiche,
         ni la description du gabarit retenu, ni les retouches ne changent. Désactivé en
@@ -790,9 +797,9 @@ class FicheSiteDialog(QDialog):
         if not nom or self.ctx_fiche is None or self.bouton_modifier_description.isChecked():
             if bandeau.isVisible():
                 bandeau.setVisible(False)
-                self.apercu_description.setHtml(self.fiche.description)
+                self._afficher_description(self.fiche.description)
             return
-        self.apercu_description.setHtml(self._rendu_en_cache(
+        self._afficher_description(self._rendu_en_cache(
             self._rendus_fiche, self.main_window.fiche_produit_service, self.ctx_fiche, nom))
         bandeau.setText(self._texte_bandeau(nom))
         bandeau.setVisible(True)
@@ -903,7 +910,7 @@ class FicheSiteDialog(QDialog):
                     if self._description_retouchee else '')
         self.resume_description.setText(f"{len(self.fiche.description)} caractères{regle}{retouche}")
         if apercu:
-            self.apercu_description.setHtml(self.fiche.description)
+            self._afficher_description(self.fiche.description)
 
     def _maj_ht(self):
         texte = self.champ_prix.text()
