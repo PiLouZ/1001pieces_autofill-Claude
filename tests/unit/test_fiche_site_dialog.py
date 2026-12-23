@@ -653,7 +653,7 @@ def _avec_gabarits(dialogue):
 def test_description_modifiable_en_html(dialogue):
     d = dialogue
     assert not d.editeur_description.isVisible() and d.apercu_description.isVisible()
-    assert d.bouton_modifier_description.text().strip() == "Modifier"
+    assert d.bouton_modifier_description.text().strip() == "Code HTML"
     d.bouton_modifier_description.click()
     assert d.editeur_description.isVisible() and not d.apercu_description.isVisible()
     assert d.editeur_description.toPlainText() == '<p>x</p>'          # le HTML brut, pas celui de Qt
@@ -667,6 +667,25 @@ def test_description_modifiable_en_html(dialogue):
     assert d.apercu_description.isVisible()
     assert 'retouchée' in d.apercu_description.toPlainText()
     assert d.fiche.description == '<p>retouchée <b>ici</b></p>'     # l'aperçu ne réécrit rien
+
+
+def test_description_corrigee_dans_l_apercu(qapp, dialogue):
+    from src.ui.style_manager import StyleManager
+    d = dialogue
+    qapp.setStyleSheet(StyleManager.get_modern_style())
+    try:
+        assert "cliquez dans le texte" in d.resume_description.text()
+        d.apercu_description.selectAll()
+        d.apercu_description.inserer('corrigé')
+        assert d.fiche.description == d._relever().description == '<p>corrigé</p>'
+        assert d._description_retouchee and "modifiée à la main" in d.resume_description.text()
+        d.bouton_modifier_description.click()                      # le code suit l'aperçu
+        assert d.editeur_description.text() == '<p>corrigé</p>'
+        d.bouton_modifier_description.click()
+        d.apercu_description.undo()
+        assert d.fiche.description == '<p>x</p>' and not d._description_retouchee
+    finally:
+        qapp.setStyleSheet('')
 
 
 def test_retouche_annulee_redevient_gabarit(dialogue):
@@ -722,6 +741,11 @@ def test_cmd_entree_depuis_l_editeur(qapp, dialogue):
     QTest.keyClick(d.editeur_description, Qt.Key_Return, Qt.ControlModifier)
     assert appels == [1]
     assert '\n' not in d.editeur_description.toPlainText()
+    d.bouton_modifier_description.click()                          # même raccourci depuis l'aperçu
+    d.apercu_description.setFocus()
+    QTest.keyClick(d.apercu_description, Qt.Key_Return, Qt.ControlModifier)
+    assert appels == [1, 1]
+    assert d.fiche.description == '<p>x</p>'
 
 
 # --- Aperçu en direct des gabarits -------------------------------------------------------
