@@ -16,7 +16,7 @@ import html
 import os
 from typing import Callable, List, Optional
 
-from PyQt5.QtCore import QSettings, Qt, QThread, QUrl, pyqtSignal
+from PyQt5.QtCore import QSettings, QThread, QTimer, QUrl, Qt, pyqtSignal
 from PyQt5.QtGui import QDesktopServices, QKeySequence
 from PyQt5.QtWidgets import (
     QApplication, QComboBox, QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
@@ -38,7 +38,7 @@ from .champ_modele_html import ZoneDescriptionHtml
 from .bouton_gabarit import BoutonGabarit
 from .combo_recherche import ComboFiltreColonne
 from .fiche_site_widgets import LONGUEURS_META, JaugeLongueur, TexteMeta
-from .ligne_proposition import LigneProposition, TOOLTIP_SECOND_LIBELLE
+from .ligne_proposition import TOOLTIP_SECOND_LIBELLE
 from .style_manager import StyleManager
 from src.utils.pluriel import accorder
 from .user_interaction_service import (ETIQUETTE_EVERYPARTS, ETIQUETTE_MIS_A_JOUR,
@@ -549,7 +549,7 @@ class FicheSiteDialog(QDialog):
         g.addWidget(self._champ("Gabarit du nom", self.gabarit_titre), 0, 1, Qt.AlignTop)
         g.addWidget(self._champ("Nom de la fiche", self.champ_nom), 1, 0, 1, 2)
         g.addWidget(self._champ("2ᵉ libellé  (titre de la description, méta description)",
-                                self.champ_second_libelle, self.proposition_second), 2, 0, 1, 2)
+                                self.champ_second_libelle), 2, 0, 1, 2)
         g.setColumnStretch(0, 3)
         g.setColumnStretch(1, 2)
         pose.addLayout(g)
@@ -831,40 +831,45 @@ class FicheSiteDialog(QDialog):
         return (self.ctx_fiche or {}).get('donnees') or {}
 
     def _construire_second_libelle(self):
+        """La fiche s'ouvre déjà variée : sans 2ᵉ libellé, la variante automatique est
+        en place et s'affiche en gris dans le champ. Écrire dans le champ la remplace."""
         donnees = self._donnees_fiche()
         self._second_libelle = donnees.get('second_libelle') or ''      # celui des textes affichés
+        self._second_enregistre = self._second_libelle                  # celui de la base
         self._meta_description_generee = self.fiche.meta_description
+        self._textes_gardes = []
         self.champ_second_libelle = QLineEdit(self._second_libelle)
-        self.champ_second_libelle.setPlaceholderText("facultatif : autre façon de nommer la pièce")
+        auto = donnees.get('libelle_auto')
+        self.champ_second_libelle.setPlaceholderText(
+            f"{auto}  (automatique)" if auto else "facultatif : autre façon de nommer la pièce")
         self.champ_second_libelle.setToolTip(TOOLTIP_SECOND_LIBELLE)
         self.champ_second_libelle.setEnabled(bool(donnees))
+        # Textes refaits pendant la frappe, base écrite à la sortie du champ
+        self._attente_second = QTimer(self)
+        self._attente_second.setSingleShot(True)
+        self._attente_second.setInterval(350)
+        self._attente_second.timeout.connect(self._varier_textes)
+        self.champ_second_libelle.textChanged.connect(lambda *_: self._attente_second.start())
         self.champ_second_libelle.editingFinished.connect(self._appliquer_second_libelle)
-        self.proposition_second = LigneProposition(self.champ_second_libelle)
-        self.proposition_second.utilisee.connect(lambda *_: self._appliquer_second_libelle())
-        if donnees:
-            try:
-                self.proposition_second.proposer(self.main_window.seo_service.proposer_second_libelle(
-                    donnees['reference'], donnees['description'], donnees.get('type_appareil')))
-            except Exception as e:
-                app_logger.warning(f"[Fiche site] 2ᵉ libellé non proposé : {e}")
 
-    def _appliquer_second_libelle(self):
-        """2ᵉ libellé validé : retenu pour la pièce, description et méta description
-        refaites. Un texte retouché à la main n'est jamais remplacé."""
+    def _varier_textes(self):
+        """Description et méta description refaites avec le 2ᵉ libellé saisi (vide : la
+        variante automatique). Un texte retouché à la main n'est jamais remplacé."""
+        self._attente_second.stop()
         texte = " ".join(self.champ_second_libelle.text().split())
         donnees = self._donnees_fiche()
         if not donnees or texte == self._second_libelle:
             return
-        avant, self._second_libelle = self._second_libelle, texte
+        self._second_libelle = texte
         for ctx in (self.ctx_titre, self.ctx_fiche):
             if ctx and ctx.get('donnees'):
                 ctx['donnees']['second_libelle'] = texte
         self._rendus_fiche.clear()
         self._description_gabarit = self.main_window.fiche_produit_service.rendre(
             self.ctx_fiche, self.gabarit_fiche.currentText() or None)['html']
-        gardes = []
+        self._textes_gardes = []
         if self._description_retouchee:
-            gardes.append("la description")
+            self._textes_gardes.append("la description")
             self._maj_resume(apercu=False)
         else:
             self._remplacer_description(self._description_gabarit)
@@ -873,16 +878,24 @@ class FicheSiteDialog(QDialog):
             self.champ_meta_description.setText(generee)
             self.champ_meta_description.setCursorPosition(0)
         else:
-            gardes.append("la méta description")
+            self._textes_gardes.append("la méta description")
         self._meta_description_generee = generee
 
-        reference = donnees['reference']
+    def _appliquer_second_libelle(self):
+        """2ᵉ libellé validé : textes à jour, et retenu pour la pièce."""
+        self._varier_textes()
+        texte, avant = self._second_libelle, self._second_enregistre
+        if texte == avant:
+            return
+        reference = self._donnees_fiche()['reference']
         if not self.main_window.db_manager.set_second_libelle([reference], texte):
             self._signaler("2ᵉ libellé non enregistré pour la pièce (il vaut pour cette fiche).",
                            StyleManager.TEXTE_ERREUR_SOMBRE)
             return
+        self._second_enregistre = texte
         self._historique(f"Pièce modifiée:\n==> référence: {reference}\n"
                          f"==> 2ᵉ libellé: '{avant or '(vide)'}' → '{texte or '(vide)'}'")
+        gardes = self._textes_gardes
         self._signaler("2ᵉ libellé enregistré pour la pièce." + (
             f" Retouché à la main, non refait : {' et '.join(gardes)}." if gardes else ''))
 

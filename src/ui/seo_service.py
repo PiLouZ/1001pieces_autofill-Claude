@@ -59,18 +59,17 @@ class SEOService:
 
     def proposer_second_libelle(self, reference: str, libelle: str,
                                 type_appareil: Optional[str] = None) -> str:
-        """2ᵉ libellé à proposer pour la pièce ('' si rien) : celui déjà validé pour
-        d'autres pièces du même libellé, sinon d'après la table des autres noms."""
+        """Variante automatique du libellé ('' si rien) : 2ᵉ libellé déjà donné à une
+        autre pièce de même libellé et de même appareil, sinon synonyme de la table."""
         libelle = (libelle or "").strip()
         if not libelle:
             return ""
-        connu = self.main_window.db_manager.second_libelle_connu(libelle, reference)
-        if connu:
-            return connu
         if type_appareil is None:
             poids_types, _ = self._collecter_appareils(self._avec_predecesseurs([reference]))
             type_appareil = self._type_majoritaire(poids_types)
-        return (self.noms_pieces() or NomsPieces()).proposer(
+        lire = getattr(self.main_window.db_manager, 'second_libelle_connu', None)
+        connu = lire(libelle, type_appareil, reference) if lire is not None else ""
+        return connu or (self.noms_pieces() or NomsPieces()).proposer(
             libelle, self.seo_generator._type_des_metas(type_appareil))
 
     def generate_meta_title(self) -> None:
@@ -186,7 +185,7 @@ class SEOService:
 
     def calculer_meta_description(self, search_data: Dict[str, Any], variante: int = 0) -> Dict[str, Any]:
         """Méta description des données préparées, sans copie ni historique. Rédigée
-        avec le 2ᵉ libellé de la pièce s'il existe : le méta title a le premier."""
+        avec l'autre libellé de la pièce s'il y en a un : le méta title a le premier."""
         search_data = avec_second_libelle(search_data)
         # Compter les modèles compatibles (ref courante + prédécesseurs + groupe
         # d'équivalence : une équivalente équipe les mêmes besoins, décision client
@@ -293,6 +292,9 @@ class SEOService:
         self._completer_avec_equivalentes(search_data)
         # De la référence publiée (la plus récente), comme le libellé
         search_data['second_libelle'] = self._second_libelle(search_data['reference'])
+        # Sans 2ᵉ libellé, la fiche varie quand même (cf. avec_second_libelle)
+        search_data['libelle_auto'] = self.proposer_second_libelle(
+            search_data['reference'], search_data['description'], search_data['type_appareil'] or '')
         return search_data, ref_obsolete
 
     def _second_libelle(self, reference: str) -> str:

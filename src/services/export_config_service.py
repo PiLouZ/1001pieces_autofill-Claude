@@ -134,8 +134,8 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     # Appellations des appareils dans les textes générés (« lave-linge » /
     # « machine à laver ») : cf. src/utils/appellations_appareils.py
     "synonymes_appareils": SYNONYMES_PAR_DEFAUT,
-    # Autres noms des pièces (« joint de hublot » / « manchette ») : 2ᵉ libellé
-    # proposé et méta title court, cf. src/utils/noms_pieces.py
+    # Autres noms des pièces (« joint de hublot » / « manchette ») : fiche
+    # variée toute seule et méta title court, cf. src/utils/noms_pieces.py
     "noms_pieces": NOMS_PIECES_PAR_DEFAUT,
     # CSS des aperçus de fiche, à l'écran seulement ; vide = feuille du site
     # (src/utils/apercu_site.py)
@@ -465,7 +465,7 @@ class ExportConfigService(BaseService):
         return Appellations(self._config.get('synonymes_appareils'))
 
     def get_noms_pieces(self) -> NomsPieces:
-        """Autres noms des pièces : 2ᵉ libellé proposé, méta title (onglet « Pièces »)."""
+        """Autres noms des pièces : fiche variée, méta title (onglet « Pièces »)."""
         return NomsPieces(self._config.get('noms_pieces'))
 
     def get_titre_profile_names(self) -> List[str]:

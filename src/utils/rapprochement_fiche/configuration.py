@@ -133,6 +133,8 @@ class ConfigurationRapprochement:
         # où couper le titre d'une fiche pour en faire un libellé ; None = défauts.
         # Renseigné par le service d'enregistrement depuis la config des exports.
         self.appellations_appareils: Any = None
+        # Autres noms des pièces (onglet Pièces) ; None : liste par défaut
+        self.noms_pieces: Any = None
         # marque (clé) → nom du groupe
         self.groupe_de: Dict[str, str] = {}
         for groupe, marques in (d.get('groupes_marques') or {}).items():

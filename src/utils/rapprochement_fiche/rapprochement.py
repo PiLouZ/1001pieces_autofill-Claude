@@ -33,6 +33,7 @@ from typing import Dict, FrozenSet, Iterable, List, Mapping, Optional, Sequence,
 
 from src.utils.lecteur_fiche.lecteur import LectureFiche, cle_marque
 from src.utils.lecteur_fiche.page_publique import LigneTableSite, PagePublique, ean13_valide
+from src.utils.noms_pieces import NomsPieces
 from src.utils.rapprochement_fiche.acces_base import (
     AccesBaseLecture, AppareilBase, forme_normalisee,
 )
@@ -223,8 +224,10 @@ class _Rapprochement:
                 i.statut_libelle = 'a_remplir'
             elif i.libelle_outil.strip() == i.libelle:
                 i.statut_libelle = 'identique'
-            elif i.libelle.casefold() == self.acces.second_libelle(i.ref_piece).casefold():
-                # Fiche publiée avec le 2ᵉ libellé dans sa description : rien à revoir
+            elif (i.libelle.casefold() == self.acces.second_libelle(i.ref_piece).casefold()
+                  or (getattr(self.config, 'noms_pieces', None) or NomsPieces()).est_variante(
+                      i.libelle_outil, i.libelle)):
+                # Fiche publiée avec l'autre libellé dans sa description : rien à revoir
                 i.statut_libelle = 'identique'
             elif i.libelle_outil.strip() == libelle_titre_complet(self.l.titre):
                 # Écrit par une reprise antérieure, avant la coupe au type :

@@ -76,6 +76,7 @@ def ouvrir_import_fiche(main_window, r, url: str = '',
         reelle, resultat = service.preparer_import(fiche, validee)
         reelle.references_associees = validee.references_associees
         reelle.origines_declarees = validee.origines_declarees
+        reelle.seconds_libelles = validee.seconds_libelles
         return reelle, lambda _results: service.apres_import(resultat)
 
     def fin(results):
@@ -123,6 +124,7 @@ def ouvrir_import_lot(main_window, service, lot, plan, fin=None, parent=None):
         reelle, fin_import = service.preparer_import_lot(lot, plan, cartes, saisies, fin=fin)
         reelle.references_associees = validee.references_associees
         reelle.origines_declarees = validee.origines_declarees
+        reelle.seconds_libelles = validee.seconds_libelles
         return reelle, fin_import
 
     def apres_import(results):

@@ -94,7 +94,11 @@ def test_proposition(fenetre, db):
     seo = fenetre.seo_service
     assert seo.proposer_second_libelle(REF, "Joint de hublot") == "Manchette"          # la table
     db.set_second_libelle(["AUTRE"], "Soufflet de porte")
-    assert seo.proposer_second_libelle(REF, "Joint de hublot") == "Soufflet de porte"  # déjà validé
+    assert seo.proposer_second_libelle(REF, "Joint de hublot") == "Manchette"  # autre appareil
+    db.conn.execute("INSERT INTO piece_associations (piece_id, appareil_id) "
+                    "SELECT id, 1 FROM pieces WHERE ref_piece = 'AUTRE'")
+    db.conn.commit()
+    assert seo.proposer_second_libelle(REF, "Joint de hublot") == "Soufflet de porte"  # même appareil
     assert seo.proposer_second_libelle(REF, "") == ""
     assert db.get_second_libelle(REF) == ""                                # jamais écrit d'office
 
@@ -111,7 +115,24 @@ def _textes(f):
             'meta_description': f.seo_service.calculer_meta_description(donnees)['description']}
 
 
+def test_variation_automatique(fenetre, db):
+    """Rien de saisi : la fiche varie toute seule, sans rien écrire en base."""
+    textes = _textes(fenetre)
+    assert "joint de hublot" in textes['nom'].lower()
+    assert "joint de hublot" in textes['meta_title'].lower()
+    for cle in ('description', 'meta_description'):
+        assert "manchette" in textes[cle].lower() and "joint de hublot" not in textes[cle].lower()
+    assert db.get_second_libelle(REF) == ""
+
+
+def _sans_synonyme(fenetre):
+    config = fenetre.export_config_service.get_config()
+    config['noms_pieces'] = {"noms": []}
+    fenetre.export_config_service.save_config(config)
+
+
 def test_repartition(fenetre, db):
+    _sans_synonyme(fenetre)
     avant = _textes(fenetre)
     for cle, texte in avant.items():
         assert "joint de hublot" in texte.lower(), cle
@@ -125,6 +146,11 @@ def test_repartition(fenetre, db):
     assert apres['description'].replace("Manchette de porte", "Joint de hublot") == avant['description']
     db.set_second_libelle([REF], "")
     assert _textes(fenetre) == avant
+
+
+def test_meme_libelle_saisi_pour_ne_rien_varier(fenetre, db):
+    db.set_second_libelle([REF], "Joint de hublot")
+    assert "manchette" not in _textes(fenetre)['description'].lower()
 
 
 def test_ancienne_reference_prend_celui_de_la_courante(fenetre, db):
@@ -163,34 +189,45 @@ def _h_description(d):
     return re.sub(r"<[^>]+>", " ", d.fiche.description).lower()
 
 
-def test_fiche_utiliser_la_proposition(fiche, fenetre, db):
-    nom, title = fiche.champ_nom.text(), fiche.champ_meta_title.text()
-    assert fiche.champ_second_libelle.text() == ""                  # proposé, pas appliqué
-    assert "« Manchette »" in fiche.proposition_second.text()
-    assert "joint de hublot" in _h_description(fiche)
-    fiche.proposition_second.linkActivated.emit('utiliser')
-    assert db.get_second_libelle(REF) == "Manchette"
+def test_fiche_deja_variee_a_l_ouverture(fiche, fenetre, db):
+    assert "joint de hublot" in fiche.champ_nom.text().lower()
+    assert "joint de hublot" in fiche.champ_meta_title.text().lower()
     assert "manchette" in _h_description(fiche) and "joint de hublot" not in _h_description(fiche)
     assert "manchette" in fiche.champ_meta_description.text().lower()
+    assert fiche.champ_second_libelle.text() == ""
+    assert "Manchette" in fiche.champ_second_libelle.placeholderText()
+    fiche._relever()
+    assert db.get_second_libelle(REF) == "" and not fenetre.historique      # rien d'écrit
+
+
+def test_fiche_suit_la_frappe(fiche, fenetre, db):
+    from PyQt5.QtTest import QTest
+    nom, title = fiche.champ_nom.text(), fiche.champ_meta_title.text()
+    fiche.champ_second_libelle.setText("Soufflet de porte")
+    QTest.qWait(450)
+    assert "soufflet de porte" in _h_description(fiche)
+    assert "soufflet de porte" in fiche.champ_meta_description.text().lower()
     assert (fiche.champ_nom.text(), fiche.champ_meta_title.text()) == (nom, title)
-    assert fiche.proposition_second.text() == ""
-    assert "2ᵉ libellé: '(vide)' → 'Manchette'" in fenetre.historique[-1]
-    # Vidé : retour au libellé partout
+    assert db.get_second_libelle(REF) == ""                         # écrit à la sortie du champ
+    fiche.champ_second_libelle.editingFinished.emit()
+    assert db.get_second_libelle(REF) == "Soufflet de porte"
+    assert "2ᵉ libellé: '(vide)' → 'Soufflet de porte'" in fenetre.historique[-1]
+    # Vidé : retour à la variante automatique, pris sans quitter le champ
     fiche.champ_second_libelle.setText("")
-    assert "joint de hublot" in fiche._relever().description.lower()   # pris sans quitter le champ
+    assert "manchette" in fiche._relever().description.lower()
     assert db.get_second_libelle(REF) == ""
 
 
 def test_fiche_textes_retouches_gardes(fiche, db):
     fiche._prendre_retouche("<p>À la main</p>")
     fiche.champ_meta_description.setText("Ma méta")
-    fiche.champ_second_libelle.setText("Manchette")
+    fiche.champ_second_libelle.setText("Soufflet")
     fiche._appliquer_second_libelle()
     assert fiche.fiche.description == "<p>À la main</p>"
     assert fiche.champ_meta_description.text() == "Ma méta"
     assert "la description et la méta description" in fiche.etat.text()
-    assert "Manchette" in fiche._description_gabarit                 # « Revenir au gabarit » est à jour
-    assert db.get_second_libelle(REF) == "Manchette"
+    assert "Soufflet" in fiche._description_gabarit                  # « Revenir au gabarit » est à jour
+    assert db.get_second_libelle(REF) == "Soufflet"
 
 
 # ─── Modifier la pièce ──────────────────────────────────────────────────────
@@ -231,3 +268,91 @@ def test_modifier_la_piece_enregistre_et_propage(fenetre, db, monkeypatch):
     assert db.get_second_libelle("AUTRE") == "Manchette"
     modifier("", True)                                   # vide : n'efface que la pièce
     assert (db.get_second_libelle(REF), db.get_second_libelle("AUTRE")) == ("", "Manchette")
+
+
+# ─── Import ─────────────────────────────────────────────────────────────────
+
+def _import(fenetre, monkeypatch, fichiers):
+    from src.core.import_manager import ImportConfiguration, ImportManager, ImportType
+    from src.ui.fenetre_import import ImportDialog
+    im = ImportManager(fenetre.db_manager)
+    lot = len(fichiers) > 1
+    d = ImportDialog(import_config=ImportConfiguration(
+        files=fichiers, import_type=ImportType.MULTI_FILE if lot else ImportType.SINGLE_FILE),
+        import_manager=im)
+    d.show()
+    if not d._data_loaded:
+        d._populate_data()
+        d._data_loaded = True
+    return im, d
+
+
+def _collage(chemin, ref):
+    from src.core.import_manager import FileType, ImportFile
+    return ImportFile(path=chemin, type=FileType.CLIPBOARD, suggested_reference=ref,
+                      data=[["WAE1", "WAE1"], ["WAE2", "WAE2"]])
+
+
+def test_import_une_source(fenetre, db, monkeypatch):
+    db.set_second_libelle([REF], "Manchette")
+    im, d = _import(fenetre, monkeypatch, [_collage("presse-papiers", "")])
+    panneau = d._piece_principale
+    second = panneau.second_libelle
+    assert second.isHidden() and second.bouton.text().strip() == "2ᵉ libellé"       # repliée
+    second.bouton.click()
+    assert second.isVisible()
+    second.bouton.click()
+    assert second.isHidden()
+    panneau.champ_ref.setText(REF)                       # déjà en base : montré, replié
+    assert second.bouton.text().strip() == "2ᵉ libellé : Manchette" and second.valeur() is None
+    panneau.champ_ref.setText("NEUVE")
+    assert second.texte() == ""
+    panneau.champ_libelle.setText("Pompe")
+    second.champ.setText("Pompe d'évacuation")
+    autre = d._ajouter_piece(REF)
+    assert autre.second_libelle.texte() == "Manchette"
+    d._validate_and_accept()
+    assert d.result_config.seconds_libelles == {"NEUVE": "Pompe d'évacuation"}      # REF intacte
+    im._run_import_files(d.result_config, dry_run=True)
+    assert db.get_second_libelle("NEUVE") == ""
+    im._run_import_files(d.result_config)
+    assert db.get_descriptions(["NEUVE"]) == {"NEUVE": "Pompe"}
+    assert db.get_second_libelle("NEUVE") == "Pompe d'évacuation"
+    assert db.get_second_libelle(REF) == "Manchette"
+    d.deleteLater()
+
+
+def test_import_plusieurs_fichiers(fenetre, db, monkeypatch):
+    from PyQt5.QtTest import QTest
+    db.set_second_libelle([REF], "Manchette")
+    im, d = _import(fenetre, monkeypatch, [_collage("a", "NEUVE"), _collage("b", REF)])
+    un, deux = (champ for _, champ in d._champs_seconds)
+    assert un.isHidden() and deux.isHidden() and d.common_second_libelle.isHidden()
+    # Réf. commune déjà en base : son 2ᵉ libellé n'est pas recopié sur les cartes
+    d.common_ref_input.setText(REF)
+    assert d.common_second_libelle.texte() == "Manchette" and un.texte() == ""
+    d.common_ref_input.setText("")
+    d.common_second_libelle.ouvrir()
+    QTest.keyClicks(d.common_second_libelle.champ, "Lot")
+    assert (un.texte(), deux.texte()) == ("Lot", "Lot")
+    d.common_second_libelle.champ.selectAll()
+    QTest.keyClick(d.common_second_libelle.champ, 0x01000003)
+    assert (un.texte(), deux.texte()) == ("", "Manchette")          # vidé : chacune le sien
+    un.champ.setText("Durite")
+    d._validate_and_accept()
+    config = d.result_config
+    if config is None:                                              # avertissement affiché
+        from src.core.import_manager import ImportConfiguration
+        config = ImportConfiguration(files=d.import_config.files, import_type=d.import_config.import_type)
+        d._collecter_references_et_libelles(config)
+        d._collecter_seconds_libelles(config)
+    assert config.seconds_libelles == {"NEUVE": "Durite"}
+    d.deleteLater()
+
+
+def test_reprise_reconnait_la_variante(db):
+    """H2 « Manchette » relu sur le site pour un libellé « Joint de hublot »."""
+    from src.utils.noms_pieces import NomsPieces
+    from src.utils.rapprochement_fiche import charger_configuration
+    assert charger_configuration().noms_pieces is None
+    assert NomsPieces().est_variante("Joint de hublot", "Manchette")

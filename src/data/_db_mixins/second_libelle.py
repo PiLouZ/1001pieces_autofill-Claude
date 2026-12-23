@@ -41,11 +41,18 @@ class DatabaseSecondLibelleMixin:
             app_logger.error(f"2ᵉ libellé de {refs} non enregistré : {e}")
             return False
 
-    def second_libelle_connu(self, libelle: str, sauf_ref: str = '') -> str:
-        """2ᵉ libellé le plus fréquent des autres pièces qui portent ce libellé ('' sinon)."""
+    def second_libelle_connu(self, libelle: str, type_appareil: str, sauf_ref: str = '') -> str:
+        """2ᵉ libellé le plus fréquent des autres pièces qui portent ce libellé et vont
+        sur ce type d'appareil ('' sinon). Le type compte : la « manchette » d'un
+        lave-vaisselle n'est pas celle d'un lave-linge."""
+        libelle, type_appareil = (libelle or '').strip(), (type_appareil or '').strip()
+        if not libelle or not type_appareil:
+            return ''
         rows = self.execute_query(
-            "SELECT TRIM(second_libelle) AS s, COUNT(*) AS n FROM pieces "
-            "WHERE TRIM(description) = ? COLLATE NOCASE AND ref_piece <> ? "
-            "AND TRIM(COALESCE(second_libelle, '')) <> '' "
-            "GROUP BY s ORDER BY n DESC, s LIMIT 1", [(libelle or '').strip(), sauf_ref or ''])
+            "SELECT TRIM(p.second_libelle) AS s, COUNT(*) AS n FROM pieces p "
+            "WHERE TRIM(p.description) = ? COLLATE NOCASE AND p.ref_piece <> ? "
+            "AND TRIM(COALESCE(p.second_libelle, '')) <> '' "
+            "AND EXISTS (SELECT 1 FROM piece_associations pa JOIN appareils a "
+            "ON a.id = pa.appareil_id WHERE pa.piece_id = p.id AND a.type = ? COLLATE NOCASE) "
+            "GROUP BY s ORDER BY n DESC, s LIMIT 1", [libelle, sauf_ref or '', type_appareil])
         return rows[0][0] if rows else ''

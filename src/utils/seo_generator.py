@@ -1047,7 +1047,7 @@ class SEOGenerator:
     # ne suffit pas (« votre bras de lavage », « votre corps de chauffe »). « clips »
     # reste pluriel (« vos clips de fixation »).
     SINGULIERS_EN_S_X = frozenset({
-        "avis", "bras", "châssis", "chassis", "choix", "circlips", "corps", "dessous",
+        "range-couverts", "avis", "bras", "châssis", "chassis", "choix", "circlips", "corps", "dessous",
         "dessus", "ens", "ens.", "flux", "gaz", "gros", "index", "jus", "mors", "os",
         "pas", "poids", "prix", "puits", "relais", "tamis", "tapis", "vis",
     })

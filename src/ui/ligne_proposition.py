@@ -1,9 +1,10 @@
 """
-Ligne « Proposition : … · Utiliser » sous un champ de saisie
+Ligne « Automatique : … · Reprendre » sous le champ « 2ᵉ libellé »
 
-Le texte proposé n'est jamais écrit d'office : un clic le met dans le champ.
+Variante que la fiche prendra si le champ reste vide ; un clic la met dans le champ,
+pour la corriger.
 Cachée quand il n'y a rien à proposer ou que le champ le contient déjà.
-Sert au 2ᵉ libellé d'une pièce (fiche 1001pieces, « Modifier la pièce »).
+Sert dans « Modifier la pièce ».
 """
 
 import html
@@ -15,7 +16,9 @@ from .style_manager import StyleManager
 TOOLTIP_SECOND_LIBELLE = (
     "Autre façon de nommer la pièce, pour ne pas répéter partout le même libellé :\n"
     "titre dans la description et méta description.\n"
-    "Le nom de la fiche et le méta title gardent le libellé. Vide = le libellé partout")
+    "Le nom de la fiche et le méta title gardent le libellé.\n"
+    "Vide : varié automatiquement quand un synonyme est connu (onglet « Pièces »\n"
+    "de la configuration des exports). Pour ne rien varier, saisissez le même libellé.")
 
 
 class LigneProposition(QLabel):
@@ -49,5 +52,5 @@ class LigneProposition(QLabel):
     def _maj(self):
         texte = self.proposition()
         # Vidée plutôt que cachée : la fenêtre ne change pas de hauteur sous la souris
-        self.setText(f"Proposition : « {html.escape(texte)} » · <a href='utiliser'>Utiliser</a>"
+        self.setText(f"Automatique : « {html.escape(texte)} » · <a href='utiliser'>Reprendre</a>"
                      if texte else "")

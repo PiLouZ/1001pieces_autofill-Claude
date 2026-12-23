@@ -836,6 +836,8 @@ class StyleManager:
                     ' QPushButton:focus { border-color: #0a58ca; }'
                     ' QPushButton:checked { background: #e7f1ff; border: 2px solid #0a58ca;'
                     ' color: #084298; padding: 4px 9px; }')
+    CHAMP_CARTE_IMPORT = ('padding: 3px 6px; border: 1px solid #ced4da; border-radius: 4px;'
+                          ' font-size: 11px; background: white;')
     AJOUT_PIECE = ('QPushButton { background: transparent; border: 1px dashed #6c757d; border-radius: 6px;'
                    ' padding: 5px 12px; font-size: 12px; color: #0a58ca; }'
                    ' QPushButton:hover, QPushButton:focus { background: #e7f1ff; border-color: #0a58ca; }')

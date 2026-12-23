@@ -1,8 +1,8 @@
 """
 Onglet « Pièces » de la configuration des exports
 
-Autres noms des pièces : pour « joint de hublot », l'outil propose « manchette »
-comme 2ᵉ libellé (fiche 1001pieces, « Modifier la pièce ») et le cite entre
+Autres noms des pièces : pour « joint de hublot », l'outil écrit « manchette »
+dans la description et la méta description de la fiche, et le cite entre
 parenthèses dans un méta title court. Une ligne par expression ; en dessous, un
 essai sur un libellé au choix.
 Le tableau n'est enregistré qu'avec « Enregistrer » (cf.
@@ -43,9 +43,10 @@ class PiecesConfigTab(QWidget):
 
         card, _ = self._dialog._build_card(
             "Autres noms des pièces",
-            "Sert à proposer le 2ᵉ libellé d'une pièce : l'expression y est remplacée par son "
-            "premier autre nom (« Manchette » pour « Joint de hublot »). Rien n'est appliqué "
-            "sans votre accord, dans la fiche 1001pieces ou « Modifier la pièce ». Méta title : "
+            "Sert à varier tout seul la description et la méta description d'une fiche : "
+            "l'expression y est remplacée par son premier autre nom (« Manchette » pour « Joint "
+            "de hublot »), adjectifs accordés ; en cas de doute, le libellé reste. Le 2ᵉ libellé "
+            "saisi pour une pièce passe toujours avant. Méta title : "
             "le premier autre nom, entre parenthèses, quand le titre est court. Accents et "
             "majuscules ignorés ; l'expression la plus longue l'emporte.",
         )
@@ -54,7 +55,7 @@ class PiecesConfigTab(QWidget):
         self.table = QTableWidget(0, 5)
         self.table.setHorizontalHeaderLabels(
             ["Expression du libellé", "Autres noms (séparés par des virgules)",
-             "Appareils (vide = tous)", "2ᵉ libellé", "Méta title"])
+             "Appareils (vide = tous)", "Varier la fiche", "Méta title"])
         entete = self.table.horizontalHeader()
         for col in (COL_EXPRESSION, COL_NOMS, COL_TYPES):
             entete.setSectionResizeMode(col, QHeaderView.Stretch)
@@ -204,5 +205,5 @@ class PiecesConfigTab(QWidget):
         title = noms.enrichir_title(libelle, type_norm)
         rien = "<span style='color:#6c757d;'>aucun autre nom</span>"
         self.essai_resultat.setText(
-            f"2ᵉ libellé proposé : {'<b>' + html.escape(propose) + '</b>' if propose else rien}<br>"
+            f"Description et méta description : {'<b>' + html.escape(propose) + '</b>' if propose else rien}<br>"
             f"Méta title court : {'<b>' + html.escape(title[0]) + '</b>' if title else rien}")

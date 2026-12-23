@@ -2,7 +2,7 @@
 Pièces d'un import à une seule source (collage, PDF, CSV, fiche du site) :
 
 - `PanneauPiece` : le formulaire d'UNE pièce (référence, réf. associée, libellé,
-  obsolète) et la frise de ses liaisons ;
+  2ᵉ libellé replié, obsolète) et la frise de ses liaisons ;
 - `BarrePieces` : la liste des pièces ajoutées, une par bouton, avec son résumé ;
 - `AlertesLiaisons` : contradictions qui bloquent l'import, et avertissements.
 
@@ -16,6 +16,7 @@ from PyQt5.QtCore import QSize, Qt, pyqtSignal
 from PyQt5.QtWidgets import (QCheckBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton,
                              QSizePolicy, QVBoxLayout, QWidget)
 
+from .champ_second_libelle import ChampSecondLibelle
 from .flow_layout import FlowLayout
 from .frise_liaisons import FriseLiaisons
 from .style_manager import StyleManager
@@ -42,7 +43,8 @@ class PanneauPiece(QWidget):
     reference_changee = pyqtSignal(str)
     references_collees = pyqtSignal(list)       # plusieurs réf. collées dans « Réf. »
 
-    def __init__(self, reference: str = '', editable: bool = True, parent=None):
+    def __init__(self, reference: str = '', editable: bool = True, parent=None,
+                 lire_second=None):
         super().__init__(parent)
         self._reference_fixe = reference or ''
         self._texte_precedent = reference or ''
@@ -84,6 +86,8 @@ class PanneauPiece(QWidget):
         self.champ_libelle.setMinimumWidth(140)
         self.champ_libelle.textChanged.connect(self._maj_frise)
         self.ligne.addWidget(self.champ_libelle, 2)
+        self.second_libelle = ChampSecondLibelle(lire_second)
+        self.ligne.addWidget(self.second_libelle.bouton)
         self.case_obsolete = QCheckBox("Obsolète")
         self.case_obsolete.setToolTip(
             "Cochez si cette pièce est obsolète (plus fabriquée).\n"
@@ -92,6 +96,8 @@ class PanneauPiece(QWidget):
         self.case_obsolete.toggled.connect(self._maj_frise)
         self.ligne.addWidget(self.case_obsolete)
         disposition.addLayout(self.ligne)
+        disposition.addWidget(self.second_libelle)
+        self.second_libelle.definir_reference(self.reference())
 
         # Provenance de liaisons préremplies (fiche du site, Agora)
         self.info = QLabel()
@@ -132,11 +138,13 @@ class PanneauPiece(QWidget):
 
     def vide(self) -> bool:
         """Rien de saisi : la pièce est ignorée à l'import."""
-        return not (self.reference() or self.champ_libelle.text().strip() or self.frise.nombre())
+        return not (self.reference() or self.champ_libelle.text().strip()
+                    or self.second_libelle.texte() or self.frise.nombre())
 
     # --- Réactions ----------------------------------------------------------------------
     def _sur_reference(self, texte: str):
         self._maj_frise()
+        self.second_libelle.definir_reference(texte)
         self.reference_changee.emit(texte.strip())
 
     def _sur_saisie(self, texte: str):

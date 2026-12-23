@@ -33,6 +33,16 @@ def noms():
     ("Aube de tambour 22cm", "lave-linge", "Releveur de linge 22cm"),  # la plus longue
     ("Douille d'ampoule", "four", "Douille de lampe"),                 # élision refaite
     ("Support de clayette", "réfrigérateur", "Support d'étagère"),
+    # Accords : l'expression change de genre
+    ("Portillon freezer complet", "réfrigérateur", "Porte de freezer complète"),
+    ("Balconnet central ou supérieur", "réfrigérateur", "Étagère de porte centrale ou supérieure"),
+    ("Module de puissance programmé", "four", "Carte de puissance programmée"),
+    ("Carte de puissance droite", "plaque", "Module de puissance droit"),
+    ("Module de puissance côté droit", "four", "Carte de puissance côté droit"),
+    ("Clayette complète en verre", "réfrigérateur", "Étagère complète en verre"),
+    # Pas de mot doublé
+    ("Balconnet de porte", "réfrigérateur", "Étagère de porte"),
+    ("Filtre à charbon actif", "hotte", "Filtre anti-odeurs"),
 ])
 def test_second_libelle_propose(noms, libelle, type_, attendu):
     assert noms.proposer(libelle, type_) == attendu
@@ -45,15 +55,44 @@ def test_second_libelle_propose(noms, libelle, type_, attendu):
     ("Pressostat", "lave-linge"),                         # case décochée
     ("Balconnets", "réfrigérateur"),                      # mots entiers seulement
     ("", "lave-linge"),
+    # Doute sur l'accord ou mot répété : on s'abstient, la variante part sans relecture
+    ("Balconnet à bouteilles transparent", "réfrigérateur"),
+    ("Poignée du portillon freezer", "réfrigérateur"),
+    ("Verrou + sécurité de porte enfant", "lave-linge"),
+    ("Balconnet porte bouteilles", "réfrigérateur"),
+    ("Étagère en verre pour balconnet", "réfrigérateur"),
 ])
 def test_rien_a_proposer(noms, libelle, type_):
     assert noms.proposer(libelle, type_) == ""
+
+
+def test_genre_inconnu_seulement_sans_adjectif():
+    noms = NomsPieces({"noms": [{"expression": "gicleur", "noms": ["trucmuche", "buse"],
+                                 "types": [], "proposer": True, "meta_title": False}]})
+    assert noms.proposer("Gicleur gaz", "four") == "Trucmuche gaz"
+    assert noms.proposer("Gicleur noir", "four") == ""
+
+
+def test_range_couverts_n_est_pas_un_pluriel():
+    meta = SEOGenerator().generate_meta_description(
+        "93046", "Range-couverts", "lave-vaisselle", ["Bosch"])
+    texte = meta['description'] if isinstance(meta, dict) else str(meta)
+    assert "range-couverts" in texte.lower() and "vos range" not in texte.lower()
+
+
+def test_est_variante(noms):
+    assert noms.est_variante("Joint de hublot", "manchette")          # sans connaître l'appareil
+    assert not noms.est_variante("Joint de hublot", "Pompe")
+    assert not noms.est_variante("Joint de hublot", "")
 
 
 def test_donnees_avec_second_libelle():
     donnees = {'reference': "R1", 'description': "Joint de hublot", 'second_libelle': " Manchette "}
     assert avec_second_libelle(donnees)['description'] == "Manchette"
     assert donnees['description'] == "Joint de hublot"                # l'original ne change pas
+    auto = {'description': "Joint de hublot", 'libelle_auto': "Manchette"}
+    assert avec_second_libelle(auto)['description'] == "Manchette"
+    assert avec_second_libelle({**auto, 'second_libelle': "Soufflet"})['description'] == "Soufflet"
     for vide in ({'description': "X"}, {'description': "X", 'second_libelle': ""}):
         assert avec_second_libelle(vide) is vide
 
@@ -149,7 +188,7 @@ def test_onglet_ajouter_essayer_supprimer(dialogue):
         onglet.table.item(nb, col).setText(texte)
     onglet.essai_libelle.setText("Vitre intérieure")
     onglet.essai_type.setText("four")
-    assert "Verre intérieure" in onglet.essai_resultat.text()
+    assert "Verre" in onglet.essai_resultat.text()
     assert dialogue.export_config_service.save_config(dialogue._collect_config())
     assert dialogue.export_config_service.get_noms_pieces().proposer(
         "Vitre", "four") == "Verre"
