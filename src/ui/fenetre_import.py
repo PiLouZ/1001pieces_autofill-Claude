@@ -37,6 +37,8 @@ from ..utils.qt_imports import (
 from .style_manager import StyleManager
 from .ref_chips_input import RefChipsInput
 from .champ_reference_associee import ChampReferenceAssociee
+from .frise_liaisons import FriseCarte
+from .import_fiches_liaisons import LiaisonsFichesMixin
 from .import_lot_liaisons import LiaisonsLotMixin
 from .import_une_source import PiecesUneSourceMixin
 from .liste_paires_fiche import ListePairesFiche
@@ -248,7 +250,7 @@ class MappingGroupWidget(QWidget):
 
 # ─────────────────────────────────────────────────────────────────────────────
 
-class ImportDialog(PiecesUneSourceMixin, LiaisonsLotMixin, QDialog):
+class ImportDialog(PiecesUneSourceMixin, LiaisonsLotMixin, LiaisonsFichesMixin, QDialog):
     """Interface utilisateur pour configurer les imports"""
     
     def __init__(self, parent=None, import_config: ImportConfiguration = None, import_manager=None):
@@ -293,6 +295,7 @@ class ImportDialog(PiecesUneSourceMixin, LiaisonsLotMixin, QDialog):
 
         self._initialiser_pieces()
         self._initialiser_liaisons_lot()
+        self._initialiser_liaisons_fiches()
         self._setup_ui()
 
         # PHASE 2.1 OPTIMISATION: Lazy loading - charger les données APRÈS l'affichage
@@ -656,6 +659,8 @@ class ImportDialog(PiecesUneSourceMixin, LiaisonsLotMixin, QDialog):
             scroll_area.setWidget(scroll_widget)
 
             individual_layout.addWidget(scroll_area)
+            if self._fiches_lot:
+                self._construire_alertes_fiches(individual_layout, scroll_area)
             individual_group.setLayout(individual_layout)
             individual_group.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
 
@@ -895,6 +900,7 @@ class ImportDialog(PiecesUneSourceMixin, LiaisonsLotMixin, QDialog):
                 champ.champ.changed.connect(self._maj_controle_associees)
         self._maj_controle_associees()
         self._maj_pieces()
+        self._maj_liaisons_fiches()
         if self._cartes_lot:
             self.frise_lot.remplacee_par.setCompleter(self._completion_remplacee_par(self.frise_lot))
             self._maj_liaisons_lot()
@@ -1550,7 +1556,7 @@ class ImportDialog(PiecesUneSourceMixin, LiaisonsLotMixin, QDialog):
     
     def _validate_and_accept(self):
         """Valider la configuration et accepter"""
-        if not self._preparer_pieces():
+        if not self._preparer_pieces() or not self._preparer_fiches():
             return                      # contradiction affichée sous la frise
         self._valider_frappe_frise()
         config = ImportConfiguration(
@@ -1610,7 +1616,8 @@ class ImportDialog(PiecesUneSourceMixin, LiaisonsLotMixin, QDialog):
         if self._fiche is not None and self.equiv_input is not None:
             ref = next((config.individual_references.get(f.path) or '' for f in config.files), '')
             refs = self._fiche.equivalentes_ecartees(
-                self.succ_replaces_input.refs(), self.succ_replaced_by_input.refs(),
+                self._refs_du_champ(config.files[0], 'remplace', self.succ_replaces_input),
+                self._refs_du_champ(config.files[0], 'remplacee_par', self.succ_replaced_by_input),
                 self.equiv_input.refs(), ref)
             if refs:
                 resultat.append((ref.strip() or self._fiche.plan.ref_piece, refs))
@@ -1620,8 +1627,10 @@ class ImportDialog(PiecesUneSourceMixin, LiaisonsLotMixin, QDialog):
                 continue
             ref = (getattr(config, 'saisies_fiches', None) or {}).get(
                 c['file'].path, {}).get('ref', '') or ''
-            refs = fiche.equivalentes_ecartees(c['remplace'].refs(), c['remplacee_par'].refs(),
-                                               c['equivalentes'].refs(), ref)
+            refs = fiche.equivalentes_ecartees(
+                self._refs_du_champ(c['file'], 'remplace', c['remplace']),
+                self._refs_du_champ(c['file'], 'remplacee_par', c['remplacee_par']),
+                c['equivalentes'].refs(), ref)
             if refs:
                 resultat.append((ref.strip() or fiche.plan.ref_piece, refs))
         return resultat
@@ -1721,8 +1730,10 @@ class ImportDialog(PiecesUneSourceMixin, LiaisonsLotMixin, QDialog):
         """Succession, équivalence et obsolescence déclarées dans le dialogue."""
         # Succession — fichier unique
         if len(config.files) == 1 and self.succ_replaces_input is not None:
-            config.succession_replaces = self.succ_replaces_input.refs() or None
-            config.succession_replaced_by = next(iter(self.succ_replaced_by_input.refs()), None)
+            config.succession_replaces = self._refs_du_champ(
+                config.files[0], 'remplace', self.succ_replaces_input) or None
+            config.succession_replaced_by = next(iter(self._refs_du_champ(
+                config.files[0], 'remplacee_par', self.succ_replaced_by_input)), None)
             config.equivalence_ref = self.equiv_input.refs() or None
 
         # Succession / équivalence — multi-fichiers : modèle « par groupes » du
@@ -1932,54 +1943,41 @@ class ImportDialog(PiecesUneSourceMixin, LiaisonsLotMixin, QDialog):
         boite.setContentsMargins(10, 6, 10, 6)
         boite.setSpacing(4)
 
+        # Ligne 1 : ce qui se décide pour la fiche. La référence est au centre de la frise.
         ligne1 = QHBoxLayout()
         importer = QCheckBox()
         importer.setToolTip("Décochée : la fiche est mise de côté, rien n'est écrit pour elle.")
         ligne1.addWidget(importer)
-        ref_edit = None
+        ref_edit = ref = None
         if file.suggested_reference:
-            ref = QLabel(f"→ Réf. : {file.suggested_reference}")
-            ref.setStyleSheet("color: #0066cc; background-color: #f0f8ff; padding: 3px 8px;"
-                              " border: 1px solid #ddd; border-radius: 4px; font-weight: bold;"
-                              " font-size: 11px;")
-            ligne1.addWidget(ref)
+            ref = QLabel(file.suggested_reference)
+            ref.setStyleSheet(StyleManager.REF_FRISE)
+            ref.setAlignment(Qt.AlignCenter)
             importer.setChecked(True)
         else:
             ref_edit = QLineEdit()
             ref_edit.setPlaceholderText("Réf. à saisir (pas de code produit)")
-            ref_edit.setFixedWidth(300)
-            ref_edit.setStyleSheet("padding: 3px 6px; border: 2px solid #0066cc; border-radius: 4px;")
+            ref_edit.setMinimumWidth(230)
+            ref_edit.setStyleSheet(StyleManager.REF_SAISIE_FICHE)
             ref_edit.textChanged.connect(lambda t, c=importer: c.setChecked(bool(t.strip())))
-            ligne1.addWidget(ref_edit)
             importer.setChecked(False)
-        ligne1.addWidget(self._champ_associee_carte(
-            file, ref_edit, fiche.reference_associee(),
-            ref_label=ref if file.suggested_reference else None))
-        titre = fiche.apercu()['titre'] or ''
-        nom = QLabel(f"{titre}" if titre else "")
-        nom.setStyleSheet("font-weight: bold; font-size: 12px; background: transparent;")
-        nom.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        ligne1.addWidget(nom, 1)
-        ligne1.addWidget(self._lien_fiche(fiche))
-        boite.addLayout(ligne1)
-
-        ligne2 = QHBoxLayout()
         libelle_titre = QLabel("Libellé :")
-        libelle_titre.setStyleSheet(StyleManager.LIBELLE_PETIT_TRANSPARENT)
-        libelle_titre.setFixedWidth(50)
-        ligne2.addWidget(libelle_titre)
+        libelle_titre.setStyleSheet(StyleManager.TEXTE_GRAS_TRANSPARENT)
+        ligne1.addWidget(libelle_titre)
         libelle = QLineEdit(file.suggested_label or '')
-        libelle.setStyleSheet("padding: 3px 6px; border: 1px solid #ced4da; border-radius: 4px;"
-                              " font-size: 11px;")
-        ligne2.addWidget(libelle, 1)
+        libelle.setStyleSheet(StyleManager.LIBELLE_FICHE)
+        libelle.setCursorPosition(0)
+        ligne1.addWidget(libelle, 1)
         obsolete = QCheckBox("Obsolète")
         obsolete.setStyleSheet("font-size: 11px; color: #c0392b;")
-        ligne2.addWidget(obsolete)
-        boite.addLayout(ligne2)
-
+        ligne1.addWidget(obsolete)
+        ligne1.addSpacing(8)
         resume = QLabel(fiche.resume_carte())
         resume.setStyleSheet(StyleManager.TEXTE_SECONDAIRE)
-        boite.addWidget(resume)
+        ligne1.addWidget(resume)
+        ligne1.addSpacing(8)
+        ligne1.addWidget(self._lien_fiche(fiche, fiche.apercu()['titre']))
+        boite.addLayout(ligne1)
         refaire = fiche.plan.a_refaire
         if refaire is not None:
             alerte = QLabel(f"À refaire depuis les PDF : {refaire.raison}")
@@ -1987,27 +1985,17 @@ class ImportDialog(PiecesUneSourceMixin, LiaisonsLotMixin, QDialog):
             alerte.setStyleSheet(StyleManager.TEXTE_AVERTISSEMENT)
             boite.addWidget(alerte)
 
-        champs = {}
-        ligne = QHBoxLayout()
-        ligne.setSpacing(6)
-        for cle, titre_champ, refs, maxi, etirement in (
-                ('remplace', "Remplace :", fiche.remplace(), None, 3),
-                ('equivalentes', "Équivalentes :", fiche.equivalentes(), None, 3),
-                ('remplacee_par', "Remplacée par :", fiche.remplacee_par(), 1, 2)):
-            etiquette = QLabel(titre_champ)
-            etiquette.setStyleSheet(StyleManager.LIBELLE_PETIT_TRANSPARENT)
-            ligne.addWidget(etiquette)
-            chips = RefChipsInput("", max_refs=maxi)
-            chips.set_refs(refs)
-            ligne.addWidget(chips, etirement)
-            champs[cle] = chips
-        boite.addLayout(ligne)
+        frise = FriseCarte(ref_edit if ref_edit is not None else ref,
+                           self._champ_associee_carte(file, ref_edit, fiche.reference_associee(),
+                                                      ref_label=ref))
+        boite.addWidget(frise)
         # Paires de réf. associées, sous les champs qu'elles relient (§ 5.4)
         paires = ListePairesFiche(compact=True, au_changement=self._apercu_lot)
         paires.definir(fiche)
         boite.addWidget(paires)
         self._cartes_fiches.append({'file': file, 'importer': importer, 'ref': ref_edit,
-                                    'libelle': libelle, 'obsolete': obsolete, **champs})
+                                    'libelle': libelle, 'obsolete': obsolete, **frise.champs})
+        self._suivre_fiche(file, frise, ref_edit, importer, carte, ligne1)
         return carte
 
     def _memoire_associee(self):
@@ -2063,12 +2051,14 @@ class ImportDialog(PiecesUneSourceMixin, LiaisonsLotMixin, QDialog):
             else:
                 self._refs_inversees[file.path] = nouvelle
             if ref_label is not None:
-                ref_label.setText(f"→ Réf. : {nouvelle}")
+                # (carte d'un lot : la réf. est au centre de sa frise, sans « → Réf. : »)
+                ref_label.setText(nouvelle if self._fiches_lot else f"→ Réf. : {nouvelle}")
                 ref_label.setToolTip("" if nouvelle == file.suggested_reference else
                                      f"Référence principale choisie par « ⇄ » "
                                      f"(fichier : {file.suggested_reference})")
                 self._maj_nom_fichier_carte(file)
             self._pousser_cartes_relations()
+            self._relecture_fiches.start()
         return inverser
 
     def _maj_nom_fichier_carte(self, file):
@@ -2118,7 +2108,7 @@ class ImportDialog(PiecesUneSourceMixin, LiaisonsLotMixin, QDialog):
                                   if p not in repondues and j not in repondues] or None
 
     @staticmethod
-    def _lien_fiche(fiche) -> QLabel:
+    def _lien_fiche(fiche, titre: str = '') -> QLabel:
         """N° du produit, lien vers sa fiche sur le site (pour la consulter, par
         exemple pour trouver la référence d'une fiche sans code produit)."""
         lien = fiche.lien_site
@@ -2126,7 +2116,7 @@ class ImportDialog(PiecesUneSourceMixin, LiaisonsLotMixin, QDialog):
         etiquette = QLabel(f'<a href="{lien}">{texte} sur le site</a>' if lien else texte)
         etiquette.setTextFormat(Qt.RichText)
         etiquette.setOpenExternalLinks(True)
-        etiquette.setToolTip(lien or "")
+        etiquette.setToolTip("\n".join(t for t in (titre, lien) if t))
         etiquette.setStyleSheet("font-size: 11px; background: transparent;")
         return etiquette
 
@@ -2141,8 +2131,10 @@ class ImportDialog(PiecesUneSourceMixin, LiaisonsLotMixin, QDialog):
             config.saisies_fiches[c['file'].path] = {
                 'importer': c['importer'].isChecked(), 'ref': ref,
                 'libelle': c['libelle'].text().strip(), 'obsolete': c['obsolete'].isChecked(),
-                'remplace': c['remplace'].refs(), 'equivalentes': c['equivalentes'].refs(),
-                'remplacee_par': c['remplacee_par'].refs()}
+                'equivalentes': c['equivalentes'].refs(),
+                'remplace': self._refs_du_champ(c['file'], 'remplace', c['remplace']),
+                'remplacee_par': self._refs_du_champ(c['file'], 'remplacee_par',
+                                                     c['remplacee_par'])}
 
     def _apercu_lot(self):
         """Aperçu d'un lot de fiches : ce que deviennent leurs appareils."""
@@ -2183,8 +2175,7 @@ class ImportDialog(PiecesUneSourceMixin, LiaisonsLotMixin, QDialog):
             f"reliés, leurs appareils bancals ne sont pas créés. Elles rejoignent la liste "
             f"« Fiches à refaire ».") if a_refaire else None
         self.bandeau_fiche.setVisible(bool(a_refaire))
-        if hasattr(self, 'ok_btn'):
-            self.ok_btn.setEnabled(True)
+        self._update_import_button()
 
     @staticmethod
     def _texte_paires(paires) -> str:
@@ -2258,8 +2249,7 @@ class ImportDialog(PiecesUneSourceMixin, LiaisonsLotMixin, QDialog):
                            "pièce." + consulter)
         self.bandeau_fiche.setText("<br>".join(alertes))
         self.bandeau_fiche.setVisible(bool(alertes))
-        if hasattr(self, 'ok_btn'):
-            self.ok_btn.setEnabled(True)
+        self._update_import_button()
 
     def _reference_manquante_warning_message(self, config) -> Optional[str]:
         """Message d'avertissement si un collage va être importé SANS référence de

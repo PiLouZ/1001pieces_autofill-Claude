@@ -36,8 +36,10 @@ class _Trait(QWidget):
     """Flèche (ou double trait vertical) entre deux zones : pleine et colorée quand
     la liaison existe, grise et en pointillés sinon."""
 
-    def __init__(self, couleur: str, vertical: bool = False, parent=None):
+    def __init__(self, couleur: str, vertical: bool = False, parent=None, haut: int = 0):
+        """`haut` : hauteur de la flèche depuis le haut (0 : au milieu)."""
         super().__init__(parent)
+        self._haut = haut
         self._couleur, self._vertical, self._actif = couleur, vertical, False
         if vertical:
             self.setFixedHeight(16)
@@ -59,7 +61,7 @@ class _Trait(QWidget):
         if not self._actif:
             crayon.setStyle(Qt.DashLine)
         p.setPen(crayon)
-        x, y = self.width() / 2, self.height() / 2
+        x, y = self.width() / 2, self._haut or self.height() / 2
         if self._vertical:
             for dx in (-4, 4):
                 p.drawLine(QPointF(x + dx, 1), QPointF(x + dx, self.height() - 1))
@@ -75,6 +77,8 @@ class FriseLiaisons(QWidget):
     changed = pyqtSignal()
     ouverture_changee = pyqtSignal()
     gestionnaire_demande = pyqtSignal(str)      # réf. à ouvrir dans le gestionnaire
+    _PRECISIONS = True                          # « anciennes réf. », « une seule »
+    _HAUT_FLECHES = 0                           # 0 : à mi-hauteur
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -122,12 +126,19 @@ class FriseLiaisons(QWidget):
             legende.setAlignment(Qt.AlignCenter)
             legende.setStyleSheet(StyleManager.LEGENDE_FRISE)
             grille.addWidget(legende, 0, colonne)
+        self._poser_zones(grille)
+        disposition.addWidget(self.corps)
+
+    def _poser_zones(self, grille: QGridLayout):
+        """Anciennes, pièce, remplaçante sur la ligne 1 ; équivalentes dessous."""
+        for colonne in (0, 2, 4):
             grille.setColumnStretch(colonne, 1)
         self.champs: Dict[str, RefChipsInput] = {}
         self.zones: Dict[str, QFrame] = {}
         couleurs = StyleManager.COULEURS_LIAISONS
-        self.traits = {REMPLACE: _Trait(couleurs[REMPLACE][0]),
-                       REMPLACEE_PAR: _Trait(couleurs[REMPLACEE_PAR][0]),
+        self.traits = {REMPLACE: _Trait(couleurs[REMPLACE][0], haut=self._HAUT_FLECHES),
+                       REMPLACEE_PAR: _Trait(couleurs[REMPLACEE_PAR][0],
+                                              haut=self._HAUT_FLECHES),
                        EQUIVALENTES: _Trait(couleurs[EQUIVALENTES][0], vertical=True)}
         grille.addWidget(self._zone(REMPLACE), 1, 0)
         grille.addWidget(self.traits[REMPLACE], 1, 1)
@@ -136,7 +147,6 @@ class FriseLiaisons(QWidget):
         grille.addWidget(self._zone(REMPLACEE_PAR), 1, 4)
         grille.addWidget(self.traits[EQUIVALENTES], 2, 2)
         grille.addWidget(self._zone(EQUIVALENTES), 3, 0, 1, 5)
-        disposition.addWidget(self.corps)
 
     def _zone(self, famille: str) -> QFrame:
         titre, precision, aide, icone = _ZONES[famille]
@@ -156,7 +166,7 @@ class FriseLiaisons(QWidget):
         etiquette.setStyleSheet(StyleManager.titre_liaison(famille))
         tete.addWidget(etiquette)
         if not en_ligne:
-            sous = QLabel(precision)
+            sous = QLabel(precision if self._PRECISIONS else "")
             sous.setStyleSheet(StyleManager.LEGENDE_FRISE)
             sous.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
             # À l'étroit, la précision cède la place au titre de la zone
@@ -285,8 +295,20 @@ class FriseLiaisons(QWidget):
         self._maj()
         self.changed.emit()
 
-    def _maj(self):
+    def _colorer_zones(self) -> Dict[str, bool]:
+        """Zones et traits colorés là où il y a une liaison. Rend {famille : pleine}."""
         pleines = {f: bool(c.refs() or c.fixes()) for f, c in self.champs.items()}
+        for famille, pleine in pleines.items():
+            style = StyleManager.zone_liaison(famille, pleine)
+            if self.zones[famille].styleSheet() != style:       # coûteux : 100 fiches
+                self.zones[famille].setStyleSheet(style)
+            self.traits[famille].activer(pleine)
+        self.lien_gestionnaire.setVisible(bool(self.remplacee_par.fixes())
+                                          and getattr(self, '_remplacante_en_base', False))
+        return pleines
+
+    def _maj(self):
+        pleines = self._colorer_zones()
         # Une fois ouverte, elle le reste : pas de saut quand on retire une pastille
         self._ouverte = self._ouverte or any(pleines.values())
         etait_visible = not self.corps.isHidden()
@@ -296,11 +318,6 @@ class FriseLiaisons(QWidget):
             bouton.setVisible(not self._ouverte)
         self.titre.setText(f"Liaisons de {self._piece or 'cette pièce'}" if self._ouverte
                            else "Liaisons (facultatif)")
-        for famille, pleine in pleines.items():
-            self.zones[famille].setStyleSheet(StyleManager.zone_liaison(famille, pleine))
-            self.traits[famille].activer(pleine)
-        self.lien_gestionnaire.setVisible(bool(self.remplacee_par.fixes())
-                                          and getattr(self, '_remplacante_en_base', False))
         remplacee = self.remplacee_par.fixes()
         if remplacee:
             etat = ("Déjà remplacée" if getattr(self, '_remplacante_en_base', False)
@@ -353,3 +370,48 @@ class FriseLiaisons(QWidget):
             menu.addAction(texte).triggered.connect(lambda _=False, a=action: a())
         menu.aboutToHide.connect(menu.deleteLater)
         menu.popup(point)                       # jamais exec_ (gel macOS)
+
+
+class FriseCarte(FriseLiaisons):
+    """Frise compacte d'une carte (lot de fiches du site) : toujours ouverte, sans titre.
+    La référence de la pièce et sa réf. associée sont AU CENTRE, et nulle part ailleurs
+    sur la carte. Le contenu des colonnes est aligné en haut."""
+    _PRECISIONS = False
+    _HAUT_FLECHES = 40                          # en face des champs, sous le titre des zones
+
+    def __init__(self, reference: QWidget, associee: QWidget, parent=None):
+        self._elements_centre = (reference, associee)
+        super().__init__(parent)
+
+    def _construire(self):
+        self._ouverte = True
+        disposition = QVBoxLayout(self)
+        disposition.setContentsMargins(0, 0, 0, 0)
+        grille = QGridLayout()
+        grille.setHorizontalSpacing(2)
+        grille.setVerticalSpacing(1)
+        self._poser_zones(grille)
+        self.traits[EQUIVALENTES].setFixedHeight(9)
+        disposition.addLayout(grille)
+
+    def _centre(self) -> QFrame:
+        centre = QFrame()
+        centre.setObjectName('centreFrise')
+        centre.setStyleSheet(StyleManager.CENTRE_FRISE)
+        contenu = QVBoxLayout(centre)
+        contenu.setContentsMargins(8, 5, 8, 5)
+        contenu.setSpacing(3)
+        for element in self._elements_centre:
+            contenu.addWidget(element, 0, Qt.AlignHCenter)
+        contenu.addStretch(1)
+        return centre
+
+    def definir_piece(self, reference: str, libelle: str = '', obsolete: bool = False):
+        self._piece = reference
+
+    def ouvrir(self, famille: str = ''):
+        if famille:
+            self.champs[famille].line_edit.setFocus()
+
+    def _maj(self):
+        self._colorer_zones()

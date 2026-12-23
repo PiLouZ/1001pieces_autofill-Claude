@@ -764,7 +764,7 @@ Vérification : `test_lecteur_fiche.py::TestCorrectifsDuLot1` et `test_reprise_r
 | R6 libellé | champ libellé de la carte : celui de l'outil, ou le titre coupé s'il est vide |
 | R7 sans code produit | carte à réf. vide, à saisir ou à décocher |
 | Q4 équivalentes sans origine | origine vide ; une erreur (`481949`) se retire de la « Succession » |
-| Q5 remplacement en conflit | garde de l'import (fenêtre existante) |
+| Q5 remplacement en conflit | l'existant est gardé, et la fenêtre d'import le dit (cadenas, message orange) ; un ajout à la main ou deux fiches du lot qui se contredisent bloquent l'import |
 | appareil parmi plusieurs sans proposition, réf. illisible | ligne non importée, comptée dans l'historique |
 | écarts outil / site | règle de l'import : un champ vide est complété, jamais écrasé |
 

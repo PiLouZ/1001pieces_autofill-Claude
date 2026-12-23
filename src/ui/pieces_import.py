@@ -249,6 +249,7 @@ class AlertesLiaisons(QWidget):
     """Contradictions (l'import est bloqué, un bouton les résout) et avertissements."""
     resolution = pyqtSignal(list)               # liens (ancienne, nouvelle) à retirer
     gestionnaire_demande = pyqtSignal(str)
+    fiche_demandee = pyqtSignal(str)            # chemin de la carte à montrer
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -298,7 +299,7 @@ class AlertesLiaisons(QWidget):
         texte.setStyleSheet(StyleManager.TEXTE_ALERTE_LIAISONS)
         tete.addWidget(texte, 1)
         contenu.addLayout(tete)
-        if conflit.choix or conflit.en_base:
+        if conflit.choix or conflit.en_base or conflit.fiches:
             ligne = QHBoxLayout()
             ligne.setContentsMargins(20, 0, 0, 0)
             for libelle, liens in conflit.choix:
@@ -310,6 +311,10 @@ class AlertesLiaisons(QWidget):
                                       StyleManager.LIEN_ACTION)
                 bouton.clicked.connect(
                     lambda _=False, r=conflit.en_base: self.gestionnaire_demande.emit(r))
+                ligne.addWidget(bouton)
+            for libelle, chemin in conflit.fiches:
+                bouton = self._bouton(libelle, StyleManager.LIEN_ACTION)
+                bouton.clicked.connect(lambda _=False, c=chemin: self.fiche_demandee.emit(c))
                 ligne.addWidget(bouton)
             ligne.addStretch(1)
             contenu.addLayout(ligne)

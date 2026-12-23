@@ -842,6 +842,13 @@ class StyleManager:
     CENTRE_FRISE = ('QFrame#centreFrise { background: #e9f7ef; border: 2px solid #27ae60;'
                     ' border-radius: 6px; }')
     REF_FRISE = 'color: #212529; font-size: 15px; font-weight: bold; background: transparent; border: none;'
+    # Carte d'une fiche du site : le libellé en est le titre, bien visible
+    LIBELLE_FICHE = ('QLineEdit { background: white; color: #212529; font-size: 14px;'
+                     ' font-weight: bold; padding: 4px 8px; border: 1px solid #6c757d;'
+                     ' border-radius: 4px; }'
+                     ' QLineEdit:focus { border: 2px solid #0a58ca; padding: 3px 7px; }')
+    REF_SAISIE_FICHE = ('padding: 3px 6px; border: 2px solid #0066cc; border-radius: 4px;'
+                        ' background: white; font-weight: bold;')
     TEXTE_FRISE = 'color: #343a40; font-size: 12px; background: transparent; border: none;'
     ETAT_FRISE = 'color: #1b5e20; font-size: 11px; background: transparent; border: none;'
     ETAT_FRISE_ANCIENNE = 'color: #a61e1e; font-size: 11px; background: transparent; border: none;'

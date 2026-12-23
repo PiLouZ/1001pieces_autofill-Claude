@@ -265,7 +265,8 @@ def test_ecartees_d_un_lot_par_carte():
                 'remplace': champ(remplace), 'equivalentes': champ(equivalentes),
                 'remplacee_par': champ(remplacee_par)}
 
-    dlg = NS(_fiche=None, equiv_input=None, _cartes_fiches=[
+    dlg = NS(_fiche=None, equiv_input=None, _refs_du_champ=lambda _f, _cle, champ: champ.refs(),
+             _cartes_fiches=[
         carte('a', fiche('P1', ['E1', 'E2', 'E3']), True, remplace=['E1'], remplacee_par=['E3']),
         carte('b', fiche('P2', ['F1']), False),
         carte('c', fiche('P3', ['G1', 'G2']), True, equivalentes=['G2'])])
