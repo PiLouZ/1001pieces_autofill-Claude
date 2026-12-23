@@ -408,6 +408,29 @@ class EnvoiFicheDialog(QDialog):
         grille.setColumnStretch(1, 1)
         carte.corps.addLayout(grille)
 
+    def _caracteristiques(self, carte: CarteBloc, avant: Optional[str], apres: str, note: str = ''):
+        """Une caractéristique par ligne (« Nom : valeurs »), avant et après confondus :
+        ajout en vert, retrait en rouge."""
+        def lire(texte):
+            return dict(ligne.partition(' : ')[::2] for ligne in (texte or '').split('\n') if ligne)
+        nouvelles = lire(apres)
+        anciennes = nouvelles if avant is None else lire(avant)
+        grille = QGridLayout()
+        grille.setHorizontalSpacing(12)
+        grille.setVerticalSpacing(4)
+        for i, nom in enumerate(dict.fromkeys([*nouvelles, *anciennes])):
+            legende = QLabel(nom)
+            legende.setStyleSheet(StyleManager.LIBELLE_CHAMP)
+            grille.addWidget(legende, i, 0, Qt.AlignTop)
+            grille.addWidget(_ligne(en_ligne(anciennes.get(nom, ''), nouvelles.get(nom, ''),
+                                             StyleManager.DIFF_AJOUT, StyleManager.DIFF_RETRAIT)), i, 1)
+        grille.setColumnStretch(1, 1)
+        carte.corps.addLayout(grille)
+        if not (nouvelles or anciennes):
+            carte.corps.addWidget(_ligne("<i>vide</i>"))
+        if note:
+            carte.corps.addWidget(self._avis(html.escape(note)))
+
 
 class MiseAJourFicheDialog(EnvoiFicheDialog):
     """Fiche déjà en ligne : avant / après champ par champ ; seuls les champs cochés
@@ -449,6 +472,8 @@ class MiseAJourFicheDialog(EnvoiFicheDialog):
             self._description(carte, avant, b.apres)
         elif b.cle == 'metas':
             self._metas(carte, avant, b.apres)
+        elif b.cle == 'caracteristiques':
+            self._caracteristiques(carte, avant, b.apres, '' if identique else b.note)
         else:
             texte = (html.escape(b.apres) if identique else
                      en_ligne(b.avant, b.apres, StyleManager.DIFF_AJOUT, StyleManager.DIFF_RETRAIT))
@@ -494,7 +519,7 @@ class MiseAJourFicheDialog(EnvoiFicheDialog):
 
         def court(b):
             valeur = ' '.join((b.apres or '').split())
-            if b.cle in ('description', 'metas') or len(valeur) > 40:
+            if b.cle in ('description', 'metas', 'caracteristiques') or len(valeur) > 40:
                 return html.escape(b.libelle)
             return f"{html.escape(b.libelle)} <span style='color:#495057'>{html.escape(valeur) or '—'}</span>"
         resume = QLabel(' · '.join(court(b) for b in identiques))
@@ -590,8 +615,9 @@ class CreationFicheDialog(EnvoiFicheDialog):
     MODE = "Création"
 
     def __init__(self, parent, site, fiche, classement: Dict[str, str], avec_cover: bool,
-                 creer: Callable[[], None]):
+                 creer: Callable[[], None], note: str = ''):
         """`classement` : libellé → valeur (catégorie, fabricant, types, poids, EAN) ;
+        `note` : valeurs de caractéristiques à ajouter au site ;
         `creer()` lance la création (src/ui/agora_fiche.py), qui répond par `refusee`
         ou `creee`."""
         super().__init__(parent, site, fiche, f"{fiche.code} · nouveau produit, absent du site")
@@ -612,6 +638,8 @@ class CreationFicheDialog(EnvoiFicheDialog):
         self._metas(metas, None, f"{f.meta_title}\n{f.meta_description}")
         self._ajouter_carte(metas)
         self._ajouter_carte(self._carte_classement(classement))
+        if note:
+            self.cartes[-1].corps.addWidget(self._avis(html.escape(note)))
         self._ajouter(self._avis(
             "Créée <b>désactivée</b>, avec la cover par défaut. Le stock reste géré par Cogilog." if avec_cover else
             "Créée <b>désactivée</b>, <b>sans cover</b> (data/cover_par_defaut.jpg introuvable) : à ajouter dans "
