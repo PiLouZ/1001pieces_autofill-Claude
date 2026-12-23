@@ -36,6 +36,7 @@ from src.utils.text_utils import cle_tri_naturel
 from .apercu_modifiable import ApercuModifiable
 from .champ_modele_html import ZoneDescriptionHtml
 from .bouton_gabarit import BoutonGabarit
+from .caracteristiques_fiche import ChampValeurs, PanneauCaracteristiques
 from .combo_recherche import ComboFiltreColonne
 from .fiche_site_widgets import LONGUEURS_META, JaugeLongueur, TexteMeta
 from .ligne_proposition import TOOLTIP_SECOND_LIBELLE
@@ -369,7 +370,8 @@ class FicheSiteDialog(QDialog):
         for champ in (self.champ_code, self.champ_nom, self.champ_meta_title, self.champ_meta_description,
                       self.champ_prix):
             champ.textChanged.connect(self._maj_apercu)
-        for champ in (self.champ_categorie, self.champ_fabricant, self.champ_type_piece):
+        for champ in (self.champ_categorie, self.champ_fabricant, self.champ_type_piece,
+                      self.champ_type_appareil):
             champ.currentTextChanged.connect(lambda *_: self._maj_apercu())
             champ.currentTextChanged.connect(lambda *_, c=champ: self._demarquer(c))
         for champ in (self.champ_code, self.champ_nom, self.champ_prix, self.champ_poids, self.champ_ean):
@@ -518,8 +520,11 @@ class FicheSiteDialog(QDialog):
         self.champ_fabricant = self._choix_libre(sorted(set(FABRICANTS_SITE.values())), f.fabricant)
         self.champ_type_piece = self._choix_libre([], '')
         self.champ_type_piece.setToolTip("Caractéristique « Type de pièce » du site (proposée d'après la catégorie)")
-        self.libelle_type_appareil = QLabel(self.type_appareil or "— (type d'appareil inconnu)")
-        self.libelle_type_appareil.setStyleSheet(StyleManager.VALEUR_LECTURE_SEULE)
+        self.types_piece = ChampValeurs(self.champ_type_piece, "Type de pièce")
+        self.types_piece.modifie.connect(self._type_piece_modifie)
+        self.champ_type_appareil = self._choix_libre([], self.type_appareil)
+        self.champ_type_appareil.setToolTip("Caractéristique « Type d'appareil » du site (d'après la recherche)")
+        self.types_appareil = ChampValeurs(self.champ_type_appareil, "Type d'appareil")
         self.champ_prix = QLineEdit(_euros(f.prix_ttc) if f.prix_ttc else '')
         self.champ_prix.setPlaceholderText("ou un calcul : 10*1,2")
         self.champ_prix.setToolTip("Prix TTC, ou un calcul : 10*1,2 · 10/1,2 · (12+3)*2 — "
@@ -559,13 +564,25 @@ class FicheSiteDialog(QDialog):
         g = self._grille()
         g.addWidget(self._champ("Catégorie", self.champ_categorie), 0, 0, Qt.AlignTop)
         g.addWidget(self._champ("Fabricant", self.champ_fabricant), 0, 1, Qt.AlignTop)
-        g.addWidget(self._champ("Type de pièce", self.champ_type_piece), 1, 0, Qt.AlignTop)
-        g.addWidget(self._champ("Type d'appareil  (d'après la recherche)", self.libelle_type_appareil),
+        g.addWidget(self._champ("Type de pièce", self.types_piece), 1, 0, Qt.AlignTop)
+        self.note_type_appareil = self._note()
+        self.note_type_appareil.setWordWrap(True)
+        self.note_type_appareil.setVisible(False)
+        g.addWidget(self._champ("Type d'appareil", self.types_appareil, self.note_type_appareil),
                     1, 1, Qt.AlignTop)
+        for champ in (self.types_piece, self.types_appareil):      # l'erreur vise la liste elle-même
+            self._erreurs_en_ligne[id(champ.combo)] = self._erreurs_en_ligne[id(champ)]
         g.setColumnStretch(0, 1)
         g.setColumnStretch(1, 1)
         pose.addLayout(g)
         colonne.addWidget(carte)
+
+        # Remplie et affichée une fois le site lu (_site_lu)
+        self.carte_caracteristiques, pose = self._carte("Caractéristiques", 'fa5s.list-ul')
+        self.panneau_carac = PanneauCaracteristiques(self._choix_libre, self._remplacer_valeurs)
+        pose.addWidget(self.panneau_carac)
+        self.carte_caracteristiques.setVisible(False)
+        colonne.addWidget(self.carte_caracteristiques)
 
         carte, pose = self._carte("Prix, poids et EAN", 'fa5s.euro-sign')
         g = self._grille()
@@ -1128,14 +1145,20 @@ class FicheSiteDialog(QDialog):
         r = self.referentiels
         for champ, valeurs in ((self.champ_categorie, sorted(r.categories, key=cle_tri_naturel)),
                                (self.champ_fabricant, sorted(r.fabricants, key=cle_tri_naturel)),
-                               (self.champ_type_piece, sorted(r.types_piece, key=cle_tri_naturel))):
+                               (self.champ_type_piece, sorted(r.types_piece, key=cle_tri_naturel)),
+                               (self.champ_type_appareil, sorted(r.types_appareil, key=cle_tri_naturel))):
             self._remplacer_valeurs(champ, valeurs)
         # Fabricant : la correspondance sur le site, sinon vide (à choisir soi-même)
         self.champ_fabricant.setEditText(
             r.fabricant_correspondant(self.champ_fabricant.currentText().strip(), self.marques))
         type_site = next((v for v, i in r.types_appareil.items()
                           if i == r.id_type_appareil(self.type_appareil)), '')
-        self.libelle_type_appareil.setText(type_site or f"{self.type_appareil or '—'} (absent du site : non renseigné)")
+        if self.champ_type_appareil.currentText().strip() == self.type_appareil:     # pas retouché
+            self.champ_type_appareil.setEditText(type_site)
+        absent = bool(self.type_appareil and not type_site)
+        self.note_type_appareil.setText(f"« {self.type_appareil} » : absent du site" if absent else '')
+        self.note_type_appareil.setVisible(absent)
+        self._preparer_caracteristiques(r)
         if self.doublons:
             # Une fiche du même code, sinon le seul doublon : proposée d'office ; plusieurs
             # fiches sans code identique : rien d'office, la fiche est à choisir
@@ -1259,6 +1282,7 @@ class FicheSiteDialog(QDialog):
             self._rendre_code_d_origine()
             self._rendre_prix_d_origine()
             self._rendre_fabricant_d_origine()
+            self._rendre_caracteristiques()
             if valeur == self.CIBLE_A_CHOISIR:
                 self.bouton_creer.setText("Choisissez la fiche à mettre à jour")
                 self.apercu_statut.setText("Plusieurs fiches déjà en ligne : choisissez celle à mettre "
@@ -1267,6 +1291,8 @@ class FicheSiteDialog(QDialog):
                 self.bouton_creer.setText(f"Créer sur PrestaShop ({env})")
                 self.apercu_statut.setText("Sera créée désactivée, avec la cover par défaut")
         self.bouton_creer.setEnabled(valeur != self.CIBLE_A_CHOISIR)
+        if self.cible_maj is not None:
+            self._reprendre_caracteristiques(self.cible_maj)
         if self.doublons:
             self._afficher_doublons(valeur)
         self._maj_ht()                                # note sous le prix : l'autre prix à comparer
@@ -1338,8 +1364,89 @@ class FicheSiteDialog(QDialog):
         self.champ_fabricant.setEditText(self._fabricant_d_origine)
         self._fabricant_repris = None
 
+    # --- Caractéristiques ---------------------------------------------------------------------
+    # État pour la fiche à écrire : lues ou à saisir (True), lecture en cours ou ratée (False,
+    # elles ne partent pas et restent telles quelles sur le site)
+    carac_pretes = False
+    _carac_cible: Optional[int] = None         # fiche en ligne dont les valeurs sont affichées
+    _carac_avant: Optional[dict] = None        # saisie d'une nouvelle fiche, pour y revenir
+
+    def _preparer_caracteristiques(self, referentiels):
+        """Site lu : la carte montre ses caractéristiques (rien si le site n'en donne pas)."""
+        self.panneau_carac.regler_referentiels(referentiels)
+        self._erreurs_en_ligne.update(self.panneau_carac.erreurs)
+        for champ in self.panneau_carac.champs.values():
+            if not champ.property('suivi'):
+                champ.setProperty('suivi', True)
+                champ.combo.currentTextChanged.connect(lambda *_, c=champ.combo: self._demarquer(c))
+        self.carte_caracteristiques.setVisible(bool(self.panneau_carac.champs))
+        self._type_piece_modifie()
+        self.carac_pretes = True
+
+    def _type_piece_modifie(self):
+        self.panneau_carac.suivre_type_piece(' '.join(self.types_piece.valeurs()))
+
+    def _valeurs_caracteristiques(self) -> dict:
+        """Numéro → valeurs saisies, types de pièce et d'appareil compris."""
+        from src.utils.prestashop.site import CARACTERISTIQUE_TYPE_APPAREIL, CARACTERISTIQUE_TYPE_PIECE
+        return {CARACTERISTIQUE_TYPE_PIECE: self.types_piece.valeurs(),
+                CARACTERISTIQUE_TYPE_APPAREIL: self.types_appareil.valeurs(),
+                **self.panneau_carac.toutes()}
+
+    def _afficher_caracteristiques(self, valeurs: dict, en_ligne: bool):
+        from src.utils.prestashop.site import CARACTERISTIQUE_TYPE_APPAREIL, CARACTERISTIQUE_TYPE_PIECE
+        avant = self._carac_avant or {}
+        for champ, ident in ((self.types_piece, CARACTERISTIQUE_TYPE_PIECE),
+                             (self.types_appareil, CARACTERISTIQUE_TYPE_APPAREIL)):
+            # Fiche en ligne sans type : celui de l'outil est proposé
+            champ.regler(valeurs.get(ident) or avant.get(ident) or [])
+        self.panneau_carac.regler(valeurs, en_ligne)
+        self._proposer_type_piece()
+
+    def _reprendre_caracteristiques(self, produit):
+        """Fiche déjà en ligne : ses caractéristiques remplissent la carte. Lues à part ;
+        d'ici là, elles ne se modifient pas et le bouton de mise à jour attend."""
+        if self.referentiels is None or not self.referentiels.caracteristiques or self._carac_cible == produit.id:
+            return
+        if self._carac_cible is None:                    # on quitte la saisie d'une nouvelle fiche
+            self._carac_avant = self._valeurs_caracteristiques()
+        self._carac_cible, self.carac_pretes = produit.id, False
+        self._figer_caracteristiques(True, "Lecture des caractéristiques de la fiche en ligne…")
+        self.bouton_creer.setEnabled(False)
+        site, ident = self.site, produit.id
+        self._lancer(lambda: site.caracteristiques_fiche(ident),
+                     lambda valeurs, erreur: self._caracteristiques_lues(ident, valeurs, erreur))
+
+    def _caracteristiques_lues(self, ident: int, valeurs, erreur: str):
+        if self._carac_cible != ident:                   # une autre fiche a été choisie entre-temps
+            return
+        self.bouton_creer.setEnabled(True)
+        if erreur or valeurs is None:
+            self._figer_caracteristiques(
+                True, f"Caractéristiques illisibles ({erreur or 'réponse vide'}) : elles resteront telles "
+                      "quelles sur le site, types de pièce et d'appareil compris.")
+            return
+        self._afficher_caracteristiques(valeurs, en_ligne=True)
+        self._figer_caracteristiques(False)
+        self.carac_pretes = True
+
+    def _rendre_caracteristiques(self):
+        """Retour à « nouvelle fiche » : la saisie d'avant le choix d'une fiche en ligne."""
+        if self._carac_cible is None:
+            return
+        avant, self._carac_cible = self._carac_avant or {}, None
+        self._afficher_caracteristiques(avant, en_ligne=False)
+        self._figer_caracteristiques(False)
+        self.carac_pretes = True
+
+    def _figer_caracteristiques(self, fige: bool, message: str = ''):
+        self.panneau_carac.signaler(message)
+        for champ in [self.types_piece, self.types_appareil, *self.panneau_carac.champs.values()]:
+            champ.setEnabled(not fige)
+        self.panneau_carac.bouton_ajouter.setEnabled(not fige)
+
     def _proposer_type_piece(self):
-        if self.referentiels is None or self.champ_type_piece.currentText():
+        if self.referentiels is None or self.types_piece.valeurs():
             return
         from src.utils.prestashop.site import cle
         mot = cle((self.fiche.libelle or '').split(' ')[0])
@@ -1369,6 +1476,9 @@ class FicheSiteDialog(QDialog):
         f.ean = self.champ_ean.text().strip()
         f.meta_title = self.champ_meta_title.text().strip()
         f.meta_description = self.champ_meta_description.text().strip()
+        # Fiche en ligne : None tant que ses caractéristiques n'ont pas été lues
+        lues = self.carac_pretes and (self.cible_maj is None or self._carac_cible == self.cible_maj.id)
+        f.caracteristiques = self._valeurs_caracteristiques() if lues else None
         return f
 
     def _signaler(self, texte: str, style=None):
@@ -1416,19 +1526,23 @@ class FicheSiteDialog(QDialog):
         id_cat = r.id_categorie(f.categorie)
         from src.utils.agora.fiche import poids_texte
         from .prestashop_envoi import CreationFicheDialog
-        id_type = r.id_type_appareil(self.type_appareil)
-        type_piece = self.champ_type_piece.currentText().strip()
+        from src.utils.prestashop import caracteristiques as carac
+        from src.utils.prestashop.site import note_valeurs_creees
+        valeurs = {i: carac.SEPARATEUR.join(v) for i, v in (f.caracteristiques or {}).items()}
         classement = {
             "Catégorie": f.categorie,
             "Fabricant": f.fabricant if r.id_fabricant(f.fabricant) else '',
-            "Type d'appareil": next((v for v, i in r.types_appareil.items() if id_type and i == id_type), ''),
-            "Type de pièce": type_piece if type_piece in r.types_piece else '',
+            "Type d'appareil": valeurs.get(carac.TYPE_APPAREIL, ''),
+            "Type de pièce": valeurs.get(carac.TYPE_PIECE, ''),
             "Poids": f"{poids_texte(f.poids).replace('.', ',')} kg" if f.poids else '',
             "Code EAN": f.ean,
+            **{r.caracteristiques[i].nom: v for i, v in valeurs.items()
+               if v and i not in (carac.TYPE_PIECE, carac.TYPE_APPAREIL) and i in r.caracteristiques},
         }
         self.dialogue_envoi = CreationFicheDialog(self, self.site, f, classement,
                                                   avec_cover=os.path.exists(self._chemin_cover()),
-                                                  creer=lambda: self._creer(f, id_cat))
+                                                  creer=lambda: self._creer(f, id_cat),
+                                                  note=note_valeurs_creees(r, f.caracteristiques))
         self.dialogue_envoi.show()
 
     @staticmethod
@@ -1443,14 +1557,7 @@ class FicheSiteDialog(QDialog):
         return d if d is not None and not sip.isdeleted(d) else None
 
     def _creer(self, f: FicheSite, id_cat: int):
-        from src.utils.prestashop.site import CARACTERISTIQUE_TYPE_APPAREIL, CARACTERISTIQUE_TYPE_PIECE
         r = self.referentiels
-        caracteristiques = []
-        if r.id_type_appareil(self.type_appareil):
-            caracteristiques.append((CARACTERISTIQUE_TYPE_APPAREIL, r.id_type_appareil(self.type_appareil)))
-        type_piece = self.champ_type_piece.currentText().strip()
-        if type_piece in r.types_piece:
-            caracteristiques.append((CARACTERISTIQUE_TYPE_PIECE, r.types_piece[type_piece]))
         chemin_cover = self._chemin_cover()
         cover = open(chemin_cover, 'rb').read() if os.path.exists(chemin_cover) else None
         site, id_fab = self.site, r.id_fabricant(f.fabricant)
@@ -1459,7 +1566,7 @@ class FicheSiteDialog(QDialog):
         self.bouton_chercher.setEnabled(False)
         self._signaler("Création de la fiche…")
         app_logger.info(f"[Site] création de la fiche {f.code} ({self.site.client.environnement})")
-        self._lancer(lambda: site.creer_fiche(f, id_cat, id_fab, caracteristiques, cover),
+        self._lancer(lambda: site.creer_fiche(f, id_cat, id_fab, None, cover),
                      lambda resultat, err: self._cree(f, resultat, err))
 
     def _cree(self, f: FicheSite, resultat, erreur: str):
@@ -1620,9 +1727,8 @@ class FicheSiteDialog(QDialog):
             fautes.append((self.champ_categorie, f"catégorie « {f.categorie} » absente du site"))
         if r is not None and f.fabricant and not r.id_fabricant(f.fabricant):
             fautes.append((self.champ_fabricant, f"fabricant « {f.fabricant} » absent du site"))
-        type_piece = self.champ_type_piece.currentText().strip()
-        if r is not None and not pour_maj and type_piece and type_piece not in r.types_piece:
-            fautes.append((self.champ_type_piece, f"type de pièce « {type_piece} » absent du site"))
+        if r is not None and f.caracteristiques is not None:
+            fautes += self._fautes_caracteristiques(r)
         if pour_maj:          # la mise à jour garde la catégorie du site si elle est inconnue
             fautes = [(c, m) for c, m in fautes if c is not self.champ_categorie]
         self._marquer(fautes)
@@ -1632,6 +1738,25 @@ class FicheSiteDialog(QDialog):
                            "(encadré{} en rouge, raison sous le champ).".format('s' if n > 1 else ''),
                            StyleManager.TEXTE_ERREUR_SOMBRE)
         return not fautes
+
+    def _fautes_caracteristiques(self, r):
+        """Valeurs que le site n'a pas et que l'outil ne peut pas y ajouter ; celles que la
+        fiche en ligne porte déjà passent toujours."""
+        from src.utils.prestashop.site import CARACTERISTIQUE_TYPE_APPAREIL, CARACTERISTIQUE_TYPE_PIECE
+        panneau, fautes = self.panneau_carac, []
+        for champ, ident, nom in ((self.types_piece, CARACTERISTIQUE_TYPE_PIECE, "type de pièce"),
+                                  (self.types_appareil, CARACTERISTIQUE_TYPE_APPAREIL, "type d'appareil")):
+            deja = panneau._d_origine.get(ident, [])
+            absent = next((v for v in champ.valeurs() if v not in deja and not r.valeur_connue(ident, v)), None)
+            if absent:
+                fautes.append((champ.combo, f"{nom} « {absent} » absent du site"))
+        if not r.peut_creer_valeurs:
+            for ident, champ in panneau.champs.items():
+                absentes = panneau.a_creer(ident)
+                if absentes:
+                    fautes.append((champ.combo, f"« {absentes[0]} » absent de la liste du site, et la clé du "
+                                                "webservice ne permet pas de l'ajouter"))
+        return fautes
 
     def _marquer(self, fautes):
         for champ in self._champs_verifies():
@@ -1660,7 +1785,8 @@ class FicheSiteDialog(QDialog):
 
     def _champs_verifies(self):
         return (self.champ_code, self.champ_nom, self.champ_prix, self.champ_poids, self.champ_ean,
-                self.champ_categorie, self.champ_fabricant, self.champ_type_piece)
+                self.champ_categorie, self.champ_fabricant, self.champ_type_piece, self.champ_type_appareil,
+                *(c.combo for c in self.panneau_carac.champs.values()))
 
     def _marquer_selon_erreur(self, erreur: str):
         """Refus du site : le champ en cause est marqué quand le message le nomme."""

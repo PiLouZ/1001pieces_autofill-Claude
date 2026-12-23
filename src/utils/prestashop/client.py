@@ -149,6 +149,14 @@ class ClientPrestaShop:
         donnees = json.loads(corps)
         return next(iter(donnees.values())) if isinstance(donnees, dict) and donnees else {}
 
+    def peut_creer(self, ressource: str) -> bool:
+        """La clé a-t-elle le droit d'ajouter (POST) à cette ressource ? Lu sur l'accueil
+        du webservice, qui liste les droits de la clé ; False si rien n'est dit."""
+        _code, corps = self._appel('GET', '')
+        m = re.search(rf'<{re.escape(ressource)}\s[^>]*?\bpost="(\w+)"',
+                      (corps or b'').decode('utf-8', errors='replace'))
+        return bool(m and m.group(1) == 'true')
+
     def creer(self, ressource: str, xml: str) -> int:
         """POST d'une ressource ; retourne son id."""
         _code, corps = self._appel('POST', ressource, {'output_format': 'JSON'}, xml.encode('utf-8'))

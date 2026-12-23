@@ -16,11 +16,12 @@ from xml.sax.saxutils import escape
 
 from src.utils.agora.fiche import TVA
 
+from . import caracteristiques as carac
 from .client import ClientPrestaShop, ErreurPrestaShop
 
 ID_LANGUE = 1                 # français, seule langue du site
-CARACTERISTIQUE_TYPE_PIECE = 42
-CARACTERISTIQUE_TYPE_APPAREIL = 47
+CARACTERISTIQUE_TYPE_PIECE = carac.TYPE_PIECE
+CARACTERISTIQUE_TYPE_APPAREIL = carac.TYPE_APPAREIL
 MAX_REFS_DOUBLON = 12
 MAX_RESULTATS_RECHERCHE = 30
 # Champs d'un produit lus pour l'anti-doublon et la recherche d'une fiche
@@ -62,6 +63,23 @@ class Referentiels:
     types_piece: Dict[str, int] = field(default_factory=dict)      # valeur → id (caractéristique 42)
     types_appareil: Dict[str, int] = field(default_factory=dict)   # valeur → id (caractéristique 47)
     modele: Dict[str, str] = field(default_factory=dict)           # réglages d'une fiche récente
+    # Caractéristiques gérées présentes sur le site (src/utils/prestashop/caracteristiques.py)
+    caracteristiques: Dict[int, carac.ValeursCaracteristique] = field(default_factory=dict)
+    peut_creer_valeurs: bool = False       # droit de la clé d'ajouter une valeur à une liste
+
+    def valeur_connue(self, id_car: int, texte: str) -> Optional[Tuple[str, int]]:
+        """(écriture du site, id) d'une valeur utilisable sur n'importe quelle fiche."""
+        types = {carac.TYPE_PIECE: self.types_piece, carac.TYPE_APPAREIL: self.types_appareil}.get(id_car)
+        if types is not None:
+            return (texte, types[texte]) if texte in types else None
+        valeurs = self.caracteristiques.get(id_car)
+        return valeurs.trouver(texte) if valeurs else None
+
+    def valeurs_a_creer(self, caracteristiques: Optional[carac.Caracteristiques],
+                        actuelles: Optional[carac.Caracteristiques] = None) -> List[Tuple[int, str]]:
+        """Valeurs absentes des listes du site (hors celles que la fiche porte déjà)."""
+        return [(i, t) for i, textes in (caracteristiques or {}).items() for t in textes
+                if t not in ((actuelles or {}).get(i) or []) and not self.valeur_connue(i, t)]
 
     def id_categorie(self, nom: str) -> Optional[int]:
         return self.categories.get(nom) or next(
@@ -139,13 +157,71 @@ class SitePrestaShop:
                             if str(x.get('active')) == '1' and x.get('name')}
             r.fabricants = {x['name']: int(x['id']) for x in c.lister('manufacturers', '[id,name]')
                             if x.get('name')}
-            for id_car, cible in ((CARACTERISTIQUE_TYPE_PIECE, r.types_piece),
-                                  (CARACTERISTIQUE_TYPE_APPAREIL, r.types_appareil)):
-                cible.update({x['value']: int(x['id']) for x in c.lister(
-                    'product_feature_values', '[id,value]', {'id_feature': f'[{id_car}]'}) if x.get('value')})
+            self._lire_caracteristiques(r)
             r.modele = self._reglages_recents()
             self._referentiels = r
         return self._referentiels
+
+    def _lire_caracteristiques(self, r: Referentiels) -> None:
+        """Noms et valeurs des caractéristiques gérées, en deux lectures."""
+        c, ids = self.client, '|'.join(str(i) for i in carac.GEREES)
+        for x in c.lister('product_features', '[id,name]', {'id': f'[{ids}]'}):
+            if int(x['id']) in carac.GEREES:
+                r.caracteristiques[int(x['id'])] = carac.ValeursCaracteristique(
+                    _texte(x.get('name')) or carac.GEREES[int(x['id'])])
+        types = {CARACTERISTIQUE_TYPE_PIECE: r.types_piece, CARACTERISTIQUE_TYPE_APPAREIL: r.types_appareil}
+        predefinis = set()
+        for x in c.lister('product_feature_values', '[id,id_feature,value,custom]', {'id_feature': f'[{ids}]'}):
+            id_car, ident, texte = int(x['id_feature']), int(x['id']), _texte(x.get('value'))
+            libre = str(x.get('custom')) == '1'
+            if not texte:
+                continue
+            if id_car in r.caracteristiques:
+                r.caracteristiques[id_car].ajouter(ident, texte, libre)
+            # Types : toutes les valeurs ; à texte égal, la prédéfinie plutôt qu'une libre
+            if id_car in types and (not libre or (id_car, texte) not in predefinis):
+                types[id_car][texte] = ident
+                if not libre:
+                    predefinis.add((id_car, texte))
+        try:
+            r.peut_creer_valeurs = c.peut_creer('product_feature_values')
+        except ErreurPrestaShop:
+            r.peut_creer_valeurs = False
+
+    def caracteristiques_fiche(self, id_produit: int) -> carac.Caracteristiques:
+        """Caractéristiques gérées d'une fiche en ligne : numéro → valeurs."""
+        return carac.textes_des_liens(carac.liens_du_produit(self.client.lire('products', id_produit)),
+                                      self.referentiels().caracteristiques)
+
+    def _liens_caracteristiques(self, voulues: Optional[carac.Caracteristiques],
+                                actuels: List[Tuple[int, int]] = ()) -> List[Tuple[int, int]]:
+        """Textes → [(caractéristique, valeur)] : la valeur que la fiche porte déjà, sinon
+        celle de la liste du site, sinon une nouvelle valeur ajoutée à cette liste."""
+        r, liens = self.referentiels(), []
+        for id_car, textes in (voulues or {}).items():
+            portees = {carac.texte_valeur(r.caracteristiques.get(id_car), v): v
+                       for c, v in actuels if c == id_car}
+            for texte in textes:
+                connue = r.valeur_connue(id_car, texte)
+                ident = portees.get(texte) or (connue[1] if connue else self._creer_valeur(id_car, texte))
+                if (id_car, ident) not in liens:
+                    liens.append((id_car, ident))
+        return liens
+
+    def _creer_valeur(self, id_car: int, texte: str) -> int:
+        """Ajoute une valeur prédéfinie à la liste d'une caractéristique du site."""
+        import logging
+        r = self.referentiels()
+        nom = r.caracteristiques[id_car].nom if id_car in r.caracteristiques else carac.GEREES.get(id_car, id_car)
+        if id_car in (carac.TYPE_PIECE, carac.TYPE_APPAREIL) or not r.peut_creer_valeurs:
+            raise ValueError(f"{nom} : « {texte} » absente des valeurs du site")
+        ident = self.client.creer('product_feature_values', (
+            '<?xml version="1.0" encoding="UTF-8"?>\n<prestashop><product_feature_value>'
+            f'<id_feature>{int(id_car)}</id_feature><custom>0</custom>{_langue("value", texte)}'
+            '</product_feature_value></prestashop>'))
+        r.caracteristiques[id_car].ajouter(ident, texte, False)
+        logging.getLogger('1001pieces').info(f"[Site] valeur « {texte} » (n° {ident}) ajoutée à {nom}")
+        return ident
 
     def _reglages_recents(self) -> Dict[str, str]:
         """Réglages des fiches récentes, repris à la création : groupe de taxe le plus
@@ -253,14 +329,17 @@ class SitePrestaShop:
 
     # --- Création ------------------------------------------------------------------------
     def creer_fiche(self, fiche, id_categorie: int, id_fabricant: Optional[int],
-                    caracteristiques: List[Tuple[int, int]], cover: Optional[bytes]) -> Tuple[int, str]:
+                    caracteristiques: Optional[List[Tuple[int, int]]],
+                    cover: Optional[bytes]) -> Tuple[int, str]:
         """Crée la fiche désactivée, puis sa cover : (id du produit, erreur de la cover
         ou ''). Une cover refusée ne masque pas la fiche créée. Refus si un produit du
-        site porte déjà ce code."""
+        site porte déjà ce code. `caracteristiques` None : celles de la fiche."""
         import logging
         journal = logging.getLogger('1001pieces')
         if self.client.lister('products', '[id]', {'reference': f'[{fiche.code}]'}):
             raise ValueError(f"le code {fiche.code} existe déjà sur le site")
+        if caracteristiques is None:
+            caracteristiques = self._liens_caracteristiques(fiche.caracteristiques)
         xml = xml_produit(fiche, id_categorie, id_fabricant, caracteristiques, self.referentiels().modele)
         id_produit = self.client.creer('products', xml)
         journal.info(f"[Site] produit n° {id_produit} créé ({fiche.code})")
@@ -280,7 +359,7 @@ class SitePrestaShop:
         produit = self.client.lire('products', id_produit)
         noms = {i: n for n, i in self.referentiels().categories.items()}
         return comparer(produit, fiche, noms.get(int(produit.get('id_category_default') or 0), ''),
-                        self.referentiels().nom_fabricant(produit.get('id_manufacturer')))
+                        self.referentiels().nom_fabricant(produit.get('id_manufacturer')), self.referentiels())
 
     def mettre_a_jour_fiche(self, id_produit: int, fiche, blocs, id_categorie: Optional[int]) -> List[str]:
         """Met à jour les blocs choisis d'une fiche en ligne (relue juste avant) ; ne
@@ -292,7 +371,11 @@ class SitePrestaShop:
             return []
         racine = self.client.lire_xml('products', id_produit)
         id_fabricant = self.referentiels().id_fabricant(getattr(fiche, 'fabricant', '') or '')
-        appliquer_blocs(racine, fiche, blocs, id_categorie, id_fabricant)
+        liens = None
+        if 'caracteristiques' in blocs and fiche.caracteristiques is not None:
+            liens = self._liens_caracteristiques(fiche.caracteristiques,
+                                                 carac.liens_du_xml(racine.find('product')))
+        appliquer_blocs(racine, fiche, blocs, id_categorie, id_fabricant, liens)
         self.client.modifier('products', id_produit, racine)
         logging.getLogger('1001pieces').info(
             f"[Site] produit n° {id_produit} ({fiche.code}) mis à jour : {', '.join(blocs)}")
@@ -304,11 +387,11 @@ class SitePrestaShop:
 
 # --- Mise à jour d'une fiche en ligne ------------------------------------------------------
 
-# Blocs modifiables : nom, description, métas, prix, catégorie, fabricant. Jamais l'URL (le nom
+# Blocs modifiables : nom, description, métas, prix, catégorie, fabricant, caractéristiques. Jamais l'URL (le nom
 # réécrit garde l'ancienne adresse, référencée), ni l'activation, ni le stock (Cogilog).
 BLOCS = (('nom', "Nom"), ('description', "Description"), ('metas', "Méta title et description"),
          ('prix', "Prix"), ('poids', "Poids"), ('ean', "Code EAN"), ('categorie', "Catégorie"),
-         ('fabricant', "Fabricant"))
+         ('fabricant', "Fabricant"), ('caracteristiques', "Caractéristiques"))
 
 
 @dataclass
@@ -317,6 +400,7 @@ class BlocMaj:
     libelle: str
     avant: str
     apres: str
+    note: str = ''            # précision affichée sous le contenu (valeurs ajoutées au site)
 
     @property
     def different(self) -> bool:
@@ -342,11 +426,13 @@ def _kg(poids) -> str:
     return f"{poids:.3f}".rstrip('0').rstrip('.').replace('.', ',') + ' kg' if poids else ''
 
 
-def comparer(produit: dict, fiche, categorie_actuelle: str, fabricant_actuel: str = '') -> List[BlocMaj]:
+def comparer(produit: dict, fiche, categorie_actuelle: str, fabricant_actuel: str = '',
+             referentiels: Optional[Referentiels] = None) -> List[BlocMaj]:
     """Avant (fiche en ligne, lue en JSON) / après (fiche préparée par l'outil), bloc par bloc.
-    `fabricant_actuel` : nom du fabricant en ligne (id_manufacturer traduit par le site)."""
+    `fabricant_actuel` : nom du fabricant en ligne (id_manufacturer traduit par le site).
+    Caractéristiques : bloc présent seulement si l'outil les a lues (jamais effacées sinon)."""
     metas_avant = f"{_texte(produit.get('meta_title'))}\n{_texte(produit.get('meta_description'))}"
-    return [
+    blocs = [
         BlocMaj('nom', "Nom", _texte(produit.get('name')), fiche.nom),
         BlocMaj('description', "Description", _texte(produit.get('description')), fiche.description),
         BlocMaj('metas', "Méta title et description", metas_avant,
@@ -363,6 +449,23 @@ def comparer(produit: dict, fiche, categorie_actuelle: str, fabricant_actuel: st
         BlocMaj('fabricant', "Fabricant", fabricant_actuel,
                 getattr(fiche, 'fabricant', '') or fabricant_actuel),
     ]
+    voulues = getattr(fiche, 'caracteristiques', None)
+    if voulues is not None and referentiels is not None:
+        connues = referentiels.caracteristiques
+        actuelles = {i: v for i, v in carac.textes_des_liens(carac.liens_du_produit(produit), connues).items()
+                     if i in voulues}
+        blocs.append(BlocMaj('caracteristiques', "Caractéristiques", carac.resume(actuelles, connues),
+                             carac.resume(voulues, connues, ordre=actuelles),
+                             note_valeurs_creees(referentiels, voulues, actuelles)))
+    return blocs
+
+
+def note_valeurs_creees(referentiels: Referentiels, voulues, actuelles=None) -> str:
+    """Phrase qui nomme les valeurs à créer sur le site ('' s'il n'y en a pas)."""
+    a_creer = referentiels.valeurs_a_creer(voulues, actuelles)
+    return ("Nouvelles valeurs, qui seront ajoutées aux listes du site : " + ', '.join(
+        f"{referentiels.caracteristiques[i].nom if i in referentiels.caracteristiques else carac.GEREES.get(i, i)}"
+        f" « {t} »" for i, t in a_creer) + ".") if a_creer else ''
 
 
 def _langue_xml(objet, balise: str, texte: str) -> None:
@@ -374,7 +477,8 @@ def _langue_xml(objet, balise: str, texte: str) -> None:
 
 
 def appliquer_blocs(racine, fiche, blocs, id_categorie: Optional[int],
-                    id_fabricant: Optional[int] = None) -> None:
+                    id_fabricant: Optional[int] = None,
+                    liens_carac: Optional[List[Tuple[int, int]]] = None) -> None:
     """Reporte les blocs choisis dans le XML complet du produit (lu par lire_xml)."""
     import xml.etree.ElementTree as ET
     produit = racine.find('product')
@@ -393,6 +497,8 @@ def appliquer_blocs(racine, fiche, blocs, id_categorie: Optional[int],
         produit.find('weight').text = f"{fiche.poids:.6f}"
     if 'fabricant' in blocs and id_fabricant and produit.find('id_manufacturer') is not None:
         produit.find('id_manufacturer').text = str(int(id_fabricant))
+    if 'caracteristiques' in blocs and liens_carac is not None:
+        carac.remplacer_dans_xml(produit, fiche.caracteristiques, liens_carac)
     if 'categorie' in blocs and id_categorie:
         # La fiche change de catégorie : l'ancienne catégorie par défaut est retirée de
         # ses catégories, les autres (ajoutées à la main) restent

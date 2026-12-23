@@ -390,8 +390,6 @@ class StyleManager:
     LIBELLE_CHAMP = "color: #495057; font-size: 12px; background: transparent;"
     AIDE_CHAMP = "color: #6c757d; font-size: 11px; background: transparent;"
     ERREUR_CHAMP = "color: #c0392b; font-size: 11px; background: transparent;"
-    VALEUR_LECTURE_SEULE = ("color: #343a40; background: #f1f3f5; border-radius: 4px; padding: 4px 8px;"
-                            " font-size: 12px;")
     PASTILLE_REFERENCE = ("color: #1f3a93; background: #e8ecf8; border-radius: 9px; padding: 1px 9px;"
                           " font-size: 12px; font-weight: 600;")
     PASTILLES_ENVIRONNEMENT = {

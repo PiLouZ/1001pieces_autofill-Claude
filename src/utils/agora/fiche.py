@@ -141,6 +141,8 @@ class FicheSite:
     meta_description: str = ''
     ean: str = ''
     poids: Optional[float] = None         # en kg (champ « weight » de PrestaShop)
+    # Caractéristiques du site : numéro → valeurs ; None = non lues, donc jamais envoyées
+    caracteristiques: Optional[Dict[int, List[str]]] = None
 
     @property
     def prix_ht(self) -> Optional[float]:
