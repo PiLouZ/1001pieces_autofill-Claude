@@ -465,6 +465,9 @@ class GroupBox(QFrame):
         self.courante_input.setText(item.text())
         self.changed.emit()
 
+    def nom(self):
+        return f"{'lignée' if self.kind == KIND_SUCCESSION else 'groupe'} {self.index + 1}"
+
     def to_group(self):
         return Group(kind=self.kind,
                      courante=((self.courante_input.text().strip() or None)
@@ -477,6 +480,8 @@ class GroupBox(QFrame):
 
 class GroupsZone(QWidget):
     changed = pyqtSignal()
+    # Le dialogue d'import montre lui-même les contradictions : pas une 2ᵉ fois ici
+    conflits_signales_ailleurs = False
 
     def __init__(self, refs, ref_model=None, parent=None):
         super().__init__(parent)
@@ -511,6 +516,18 @@ class GroupsZone(QWidget):
     def set_cards(self, cards):
         """Données des cartes de fichiers (List[CardData]) ; rafraîchit le récap."""
         self._cards = list(cards or [])
+        self.changed.emit()
+
+    def cartes(self):
+        return list(self._cards)
+
+    def retirer_refs(self, box, refs):
+        """Sort des réfs d'un cadre ; celles du lot reviennent dans « Non groupées »."""
+        for i in reversed(range(box.members.count())):
+            if box.members.item(i).text() in refs:
+                item = box.members.takeItem(i)
+                if not _est_hors_lot(item):
+                    self.reservoir.addItem(QListWidgetItem(item.text()))
         self.changed.emit()
 
     def conflits(self):
@@ -972,6 +989,9 @@ class GroupsZone(QWidget):
         self.recap_label.setText(" · ".join(parts))
 
         msgs = self.warnings()
+        if self.conflits_signales_ailleurs:
+            conflits = self.conflits()
+            msgs = [m for m in msgs if m not in conflits]
         self.warnings_label.setText("\n".join(f"• {m}" for m in msgs))
         self.warnings_label.setVisible(bool(msgs))
 

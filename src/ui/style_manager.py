@@ -846,6 +846,7 @@ class StyleManager:
     ETAT_FRISE = 'color: #1b5e20; font-size: 11px; background: transparent; border: none;'
     ETAT_FRISE_ANCIENNE = 'color: #a61e1e; font-size: 11px; background: transparent; border: none;'
     LEGENDE_FRISE = 'color: #495057; font-size: 10px; background: transparent; border: none;'
+    CARTE_LOT_CHOISIE = ' QWidget#carteLot { background: #e7f1ff; border: 2px solid #0a58ca; }'
     ALERTE_LIAISONS = ('QFrame#alerteLiaisons { background: #fdecea; border: 1px solid #c0392b;'
                        ' border-radius: 6px; }')
     TEXTE_ALERTE_LIAISONS = 'color: #7b1c13; font-size: 12px; background: transparent; border: none;'

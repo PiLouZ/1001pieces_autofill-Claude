@@ -29,6 +29,15 @@ from src.utils.pluriel import accorder
 _RACCOURCIS = {EQUIVALENTES: 'Ctrl+1', REMPLACE: 'Ctrl+2', REMPLACEE_PAR: 'Ctrl+3'}
 
 
+def fixes_en_base(base) -> dict:
+    """Pastilles en lecture seule de la frise pour des `LiaisonsBase`."""
+    infobulle = "Déjà en base : l'import ne la modifie pas"
+    return {REMPLACE: [(r, "en base", infobulle) for r in base.remplace],
+            REMPLACEE_PAR: ([(base.remplacee_par, "en base", infobulle)]
+                            if base.remplacee_par else []),
+            EQUIVALENTES: [(r, "en base", infobulle) for r in base.equivalentes]}
+
+
 class PiecesUneSourceMixin:
     """Pièces d'un import à une seule source."""
 
@@ -311,11 +320,7 @@ class PiecesUneSourceMixin:
         celles déclarées depuis une autre pièce de l'import."""
         ref = panneau.reference()
         base = self._lecteur_liaisons.liaisons(ref)
-        en_base = "Déjà en base : l'import ne la modifie pas"
-        fixes = {REMPLACE: [(r, "en base", en_base) for r in base.remplace],
-                 REMPLACEE_PAR: ([(base.remplacee_par, "en base", en_base)]
-                                 if base.remplacee_par else []),
-                 EQUIVALENTES: [(r, "en base", en_base) for r in base.equivalentes]}
+        fixes = fixes_en_base(base)
 
         def croiser(famille, autre):
             if all(f[0] != autre for f in fixes[famille]):
@@ -377,6 +382,7 @@ class PiecesUneSourceMixin:
         def relire():
             self._lecteur_liaisons.oublier()
             self._maj_pieces()
+            self._maj_liaisons_lot()
             self.raise_()
             self.activateWindow()
         service.ouvrir_par_dessus(ref, relire)

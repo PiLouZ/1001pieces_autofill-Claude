@@ -37,6 +37,7 @@ from ..utils.qt_imports import (
 from .style_manager import StyleManager
 from .ref_chips_input import RefChipsInput
 from .champ_reference_associee import ChampReferenceAssociee
+from .import_lot_liaisons import LiaisonsLotMixin
 from .import_une_source import PiecesUneSourceMixin
 from .liste_paires_fiche import ListePairesFiche
 from ..core.logger import app_logger
@@ -247,7 +248,7 @@ class MappingGroupWidget(QWidget):
 
 # ─────────────────────────────────────────────────────────────────────────────
 
-class ImportDialog(PiecesUneSourceMixin, QDialog):
+class ImportDialog(PiecesUneSourceMixin, LiaisonsLotMixin, QDialog):
     """Interface utilisateur pour configurer les imports"""
     
     def __init__(self, parent=None, import_config: ImportConfiguration = None, import_manager=None):
@@ -291,6 +292,7 @@ class ImportDialog(PiecesUneSourceMixin, QDialog):
         self._data_loaded = False
 
         self._initialiser_pieces()
+        self._initialiser_liaisons_lot()
         self._setup_ui()
 
         # PHASE 2.1 OPTIMISATION: Lazy loading - charger les données APRÈS l'affichage
@@ -672,6 +674,7 @@ class ImportDialog(PiecesUneSourceMixin, QDialog):
                 rel_layout.setContentsMargins(6, 6, 6, 6)
                 self._construire_collage_bloc(rel_layout)
                 rel_layout.addWidget(self._relations_groups_zone)
+                self._construire_bascule_relations(rel_layout)
                 # Ligne de contrôle : réf. du lot (et hors lot) encore sans réf. associée
                 self.controle_associees = QLabel("")
                 self.controle_associees.setWordWrap(True)
@@ -874,6 +877,7 @@ class ImportDialog(PiecesUneSourceMixin, QDialog):
             card_layout.addLayout(row2)
             if self.import_config.import_type == ImportType.MULTI_FILE:
                 card_layout.addLayout(self._ligne_remplacee_par(file, obs_check))
+                self._enregistrer_carte_lot(file, file_container, row1, desc_input, obs_check)
             self.individual_refs_widget.addWidget(file_container)
 
         # Initialiser l'affichage des références selon l'état par défaut de la case à cocher
@@ -891,6 +895,9 @@ class ImportDialog(PiecesUneSourceMixin, QDialog):
                 champ.champ.changed.connect(self._maj_controle_associees)
         self._maj_controle_associees()
         self._maj_pieces()
+        if self._cartes_lot:
+            self.frise_lot.remplacee_par.setCompleter(self._completion_remplacee_par(self.frise_lot))
+            self._maj_liaisons_lot()
 
     # --- Relations proposées par la source (Agora), plusieurs références ------------
     def _relations_proposees(self):
@@ -954,6 +961,7 @@ class ImportDialog(PiecesUneSourceMixin, QDialog):
         self.bouton_coller_bloc.toggled.connect(self._basculer_collage)
         if not self._pieces:
             tete.addWidget(self.bouton_coller_bloc)
+            self._tete_relations = tete             # reçoit « Groupes / Pièce choisie »
         self.panneau_bloc = PanneauBlocFournisseur(statut=self._statut_ligne_bloc)
         self.panneau_bloc.appliquer.connect(self._appliquer_bloc)
         self.panneau_bloc.ferme.connect(lambda: self.bouton_coller_bloc.setChecked(False))
@@ -983,7 +991,7 @@ class ImportDialog(PiecesUneSourceMixin, QDialog):
             # minimums réunis dépassent la hauteur d'un écran de portable, et Qt
             # faisait alors chevaucher l'aperçu et son récap. Elle revient, déjà
             # remplie, à « Appliquer » ou « Annuler ».
-            zone.setVisible(not ouvert)
+            self._maj_visibilite_relations()
             ressort = getattr(self, '_ressort_collage', None)
             if ressort is not None:
                 ressort.changeSize(0, 0, QSizePolicy.Minimum,
@@ -1544,6 +1552,7 @@ class ImportDialog(PiecesUneSourceMixin, QDialog):
         """Valider la configuration et accepter"""
         if not self._preparer_pieces():
             return                      # contradiction affichée sous la frise
+        self._valider_frappe_frise()
         config = ImportConfiguration(
             files=self.import_config.files,
             import_type=self.import_config.import_type
@@ -1798,6 +1807,7 @@ class ImportDialog(PiecesUneSourceMixin, QDialog):
         lbl = QLabel("↳ Remplacée par :")
         lbl.setStyleSheet(StyleManager.LIBELLE_PETIT_TRANSPARENT)
         lbl.setFixedWidth(100)
+        self._etiquette_remplacee_par = lbl
         row.addWidget(lbl)
         chips = RefChipsInput("Remplaçante directe (saisir ou glisser une réf)", max_refs=1,
                                accepte_depot=True)
@@ -1817,16 +1827,19 @@ class ImportDialog(PiecesUneSourceMixin, QDialog):
             refs = [r for r in lot + base if r and not (r in vus or vus.add(r))]
             # Référence persistante sur le modèle (piège GC du QCompleter)
             self._remplacee_par_model = QStringListModel(refs, self)
-        completer = QCompleter(self._remplacee_par_model, chips)
-        completer.setCaseSensitivity(Qt.CaseInsensitive)
-        completer.setFilterMode(Qt.MatchContains)
-        chips.setCompleter(completer)
+        chips.setCompleter(self._completion_remplacee_par(chips))
         chips.changed.connect(lambda: self._sur_remplacee_par_change(chips, obs_check))
         chips.pastille_double_cliquee.connect(
             lambda ref, f=file: self._remplacante_comme_courante(f, ref))
         self._remplacee_par_inputs.append((chips, file))
         row.addWidget(chips, 1)
         return row
+
+    def _completion_remplacee_par(self, parent) -> QCompleter:
+        completer = QCompleter(self._remplacee_par_model, parent)
+        completer.setCaseSensitivity(Qt.CaseInsensitive)
+        completer.setFilterMode(Qt.MatchContains)
+        return completer
 
     def _collecter_mapping_colonnes(self, config: ImportConfiguration):
         """Mapping de colonnes personnalisé (v3.30.0)."""
@@ -1869,12 +1882,15 @@ class ImportDialog(PiecesUneSourceMixin, QDialog):
         return msg
 
     def _conflits_remplacement(self, config) -> List[str]:
-        """Remplacements contradictoires déclarés (multi-fichiers), vide sinon."""
+        """Remplacements contradictoires déclarés (multi-fichiers), entre eux ou avec la
+        base (une remplaçante enregistrée serait écrasée sans rien dire), vide sinon."""
         if config.relations_groups is None and config.relations_cards is None:
             return []
-        from ..services.import_relations import conflits_remplacement
-        return conflits_remplacement(config.relations_groups or [],
-                                     config.relations_cards or [])
+        from ..services.import_relations import successions_prevues
+        from ..services.liaisons_import import conflits_avec_base
+        return [c.texte for c in conflits_avec_base(
+            successions_prevues(config.relations_groups or [], config.relations_cards or []),
+            self._lecteur_liaisons.chaine)]
 
     def _signaler_conflits_remplacement(self, conflits: List[str]):
         """Message bloquant (show, jamais exec_) : retour au dialogue pour corriger."""
