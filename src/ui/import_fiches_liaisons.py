@@ -32,6 +32,7 @@ class LiaisonsFichesMixin:
     def _initialiser_liaisons_fiches(self):
         self._fiches_suivies: Dict[str, dict] = {}      # chemin -> éléments de la fiche
         self._defilement_fiches = None
+        self._fiche_montree = None                      # chemin, cf. _montrer_fiche
         self._relecture_fiches = QTimer(self)
         self._relecture_fiches.setSingleShot(True)
         self._relecture_fiches.setInterval(80)
@@ -132,6 +133,8 @@ class LiaisonsFichesMixin:
                 champ.actualiser(() if famille == EQUIVALENTES else en_cause.get(chemin, ()))
             if suivie['alerte'] is not None:
                 suivie['alerte'].setVisible(chemin in en_cause)
+        if self._fiche_montree is not None and self._fiche_montree not in en_cause:
+            self._encadrer_fiche(None)              # sa contradiction est réglée
         self._conflits_liaisons = conflits
         change = self._afficher_alertes_fiches(conflits, infos)
         if not self._fiches_lot and (
@@ -214,12 +217,26 @@ class LiaisonsFichesMixin:
         self._maj_liaisons_fiches()
 
     def _montrer_fiche(self, chemin):
-        """« Voir la fiche … » : sa carte vient à l'écran, curseur dans le champ en cause."""
+        """« Voir la fiche … » : sa carte vient en haut de la liste et s'encadre. Le cadre
+        est nécessaire : déjà visible, ou en fin de liste, la carte ne bouge pas."""
         suivie = self._fiches_suivies.get(chemin)
         if suivie is None or self._defilement_fiches is None:
             return
-        self._defilement_fiches.ensureWidgetVisible(suivie['carte'], 0, 10)
+        self._encadrer_fiche(chemin)
         suivie['frise'].remplace.line_edit.setFocus(Qt.OtherFocusReason)
+        # Après le curseur, qui fait défiler la liste au plus juste
+        self._defilement_fiches.verticalScrollBar().setValue(suivie['carte'].y() - 10)
+
+    def _encadrer_fiche(self, chemin):
+        """Encadre la carte montrée, une seule à la fois ; None : aucune."""
+        ancienne = self._fiches_suivies.get(self._fiche_montree)
+        if ancienne is not None:
+            ancienne['carte'].setStyleSheet(ancienne['style_carte'])
+        self._fiche_montree = chemin
+        if chemin is not None:
+            suivie = self._fiches_suivies[chemin]
+            suivie['style_carte'] = suivie['carte'].styleSheet()
+            suivie['carte'].setStyleSheet(suivie['style_carte'] + StyleManager.CARTE_FICHE_MONTREE)
 
     def _relire_fiches(self):
         """Gestionnaire de pièces fermé : la base a pu changer."""

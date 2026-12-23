@@ -775,11 +775,16 @@ class ImportDialog(PiecesUneSourceMixin, LiaisonsLotMixin, LiaisonsFichesMixin, 
         # Analyser les formats et remplir l'aperçu
         self._analyze_formats_and_preview()
         
+        if self._fiches_lot:
+            # Peu de fiches : la place libre va sous les cartes, pas dans leurs frises
+            self.individual_refs_widget.addStretch(1)
+
         # Références individuelles par fichier — multi-fichiers uniquement
         # (fichier unique : champs créés dans _setup_ui, section "Référence de pièce")
         for i, file in (enumerate(self.import_config.files) if len(self.import_config.files) > 1 else []):
             if file.type == FileType.FICHE_SITE and file.fiche is not None:
-                self.individual_refs_widget.addWidget(self._carte_fiche(file))
+                self.individual_refs_widget.insertWidget(
+                    self.individual_refs_widget.count() - 1, self._carte_fiche(file))
                 continue
 
             # ── Carte 2 lignes par fichier ───────────────────────────────────

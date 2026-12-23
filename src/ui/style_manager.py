@@ -847,6 +847,7 @@ class StyleManager:
                      ' font-weight: bold; padding: 4px 8px; border: 1px solid #6c757d;'
                      ' border-radius: 4px; }'
                      ' QLineEdit:focus { border: 2px solid #0a58ca; padding: 3px 7px; }')
+    CARTE_FICHE_MONTREE = ' #carteFiche { background: #e7f1ff; border: 2px solid #0a58ca; }'
     REF_SAISIE_FICHE = ('padding: 3px 6px; border: 2px solid #0066cc; border-radius: 4px;'
                         ' background: white; font-weight: bold;')
     TEXTE_FRISE = 'color: #343a40; font-size: 12px; background: transparent; border: none;'

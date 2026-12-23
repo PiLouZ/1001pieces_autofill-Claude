@@ -163,6 +163,27 @@ def test_deux_fiches_se_contredisent(ouvrir):
     assert lot.remplacante(V1) == B
 
 
+@pytest.mark.parametrize('nombre', [3, 15])
+def test_voir_la_fiche(ouvrir, qtbot, nombre):
+    """La carte demandée s'encadre (elle peut être déjà à l'écran) et vient en haut."""
+    lot = ouvrir(*[(f'48101059{6000 + i}', [V1] if i in (0, 1, nombre - 2) else [])
+                   for i in range(nombre)])
+    lot.dlg.show()
+    qtbot.wait(50)
+    encadrees = lambda: [n for n in range(101, 101 + nombre)  # noqa: E731
+                         if '#0a58ca' in lot[n]['carte'].styleSheet()]
+    barre = lot.dlg._defilement_fiches.verticalScrollBar()
+    for numero in (102, 99 + nombre):
+        bouton = next(b for b in lot.dlg.alertes_liaisons.boutons
+                      if b.text() == f"Voir la fiche {numero}")
+        bouton.click()
+        assert encadrees() == [numero]
+        assert barre.value() == min(lot[numero]['carte'].y() - 10, barre.maximum())
+    boutons = {b.text(): b for b in lot.dlg.alertes_liaisons.boutons}
+    boutons['Garder 481010596000'].click()
+    assert encadrees() == []
+
+
 def test_fiche_decochee_ne_compte_pas(ouvrir, qtbot):
     lot = ouvrir((A, [V1]), (B, [V1]))
     assert not lot.dlg.ok_btn.isEnabled()
@@ -210,6 +231,15 @@ def test_reference_au_centre_une_seule_fois(ouvrir):
     assert textes == [A]
     centre = [e for e in carte.findChildren(QLabel) if e.text() == A][0].parentWidget()
     assert centre.objectName() == 'centreFrise'
+
+
+def test_peu_de_fiches_sans_etirement(ouvrir, qtbot):
+    lot = ouvrir((A, []), (B, []))
+    lot.dlg.show()
+    qtbot.wait(50)
+    carte = lot[101]['carte']
+    assert carte.height() <= carte.heightForWidth(carte.width()) + 2
+    assert lot[102]['carte'].y() > carte.y()
 
 
 def test_messages_limites(ouvrir):
