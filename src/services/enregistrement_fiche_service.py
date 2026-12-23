@@ -23,7 +23,7 @@ fait que compléter sa provenance, une équivalence présente est ignorée.
 """
 
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Tuple
 
 from ..core.logger import app_logger
 from ..utils.rapprochement_fiche.decisions import PlanEnregistrement
@@ -604,6 +604,33 @@ class FicheAImporter:
         saisie.equivalence_ref = None
         return plan
 
+    def liens_a_ecrire(self, ref, remplace, remplacee_par) -> List[Tuple[str, str]]:
+        """Remplacements (ancienne, nouvelle) que l'import écrira pour ces saisies :
+        ceux du plan restés dans leur champ, et ceux ajoutés à la main. Un remplacement
+        de la fiche que la base contredit n'est pas dans le plan : la base est gardée.
+        Sert à l'écriture (`appliquer`) et au contrôle de la fenêtre d'import."""
+        remplace, remplacee_par = set(remplace), set(remplacee_par)
+        de_la_fiche_r, de_la_fiche_rp = set(self.remplace()), set(self.remplacee_par())
+        liens = [(a, n) for a, n in self.plan.remplacements
+                 if (a in remplace) or (a == ref and n in remplacee_par)
+                 or (a not in de_la_fiche_r and a != ref
+                     # (« ⇄ » : remplaçante retirée du champ, non écrite pour autant)
+                     and not (n in de_la_fiche_rp and n not in remplacee_par))]
+        liens += [(a, ref) for a in sorted(remplace - de_la_fiche_r) if a != ref]
+        liens += [(ref, n) for n in sorted(remplacee_par - de_la_fiche_rp) if n != ref]
+        return liens
+
+    def relire_remplacements(self, chaine: Callable[[str], List[str]]):
+        """La base a changé depuis la lecture de la fiche (gestionnaire de pièces ouvert
+        par-dessus l'import) : un remplacement gardé de côté parce que l'ancienne avait
+        déjà une remplaçante s'écrira si elle n'en a plus."""
+        for rp in self.rapprochement.remplacements:
+            if (rp.statut in ('conflit', 'deja_present', 'confirme_par_chaine')
+                    and len(chaine(rp.ancienne)) < 2):
+                rp.statut = 'nouveau'
+                if (rp.ancienne, rp.nouvelle) not in self.plan.remplacements:
+                    self.plan.remplacements.append((rp.ancienne, rp.nouvelle))
+
     def appliquer(self, ref, libelle, remplace, remplacee_par, equivalentes) -> PlanEnregistrement:
         """Saisies de la fenêtre d'import (carte ou fiche seule) dans le plan. Les
         relations retirées ne sont pas écrites (une équivalente retirée est écartée et
@@ -630,14 +657,8 @@ class FicheAImporter:
         else:
             p.libelle, p.remplacer_libelle = libelle, bool(outil)
 
+        p.remplacements = self.liens_a_ecrire(ref, remplace, remplacee_par)
         remplace, remplacee_par, equivalentes = set(remplace), set(remplacee_par), set(equivalentes)
-        de_la_fiche_r = set(self.remplace())
-        de_la_fiche_rp = set(self.remplacee_par())
-        p.remplacements = [(a, n) for a, n in p.remplacements
-                           if (a in remplace) or (a == ref and n in remplacee_par)
-                           or (a not in de_la_fiche_r and a != ref)]
-        p.remplacements += [(a, ref) for a in sorted(remplace - de_la_fiche_r) if a != ref]
-        p.remplacements += [(ref, n) for n in sorted(remplacee_par - de_la_fiche_rp) if n != ref]
         gardees = {a for a, _ in p.remplacements}
         p.rangs_remplace = [(a, k) for a, k in p.rangs_remplace if a in gardees]
         fiche_eq = set(self.equivalentes())

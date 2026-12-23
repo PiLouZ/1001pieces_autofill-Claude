@@ -258,6 +258,8 @@ def test_gestionnaire_modal_par_dessus(qapp, test_db_manager):
     from src.ui.pieces_manager import PiecesManagerWindow
     test_db_manager.create_piece_standalone(A, "Joint")
     gestionnaire = PiecesManagerWindow(None, test_db_manager)
+    # Comptages lancés par une minuterie : ils survivraient à la base de test
+    gestionnaire._lancer_comptages = lambda: None
     service = PieceManagementService.__new__(PieceManagementService)
     service.main_window = SimpleNamespace(pieces_manager=gestionnaire, db_manager=test_db_manager)
     import_ = QDialog()
@@ -274,7 +276,6 @@ def test_gestionnaire_modal_par_dessus(qapp, test_db_manager):
     gestionnaire.reject()
     assert fermetures == [1]                                # plus branché
     import_.close()
-    gestionnaire._arreter_comptages()       # sinon le comptage survit à la base de test
 
 
 # ── Contradictions entre pièces ──────────────────────────────────────────────

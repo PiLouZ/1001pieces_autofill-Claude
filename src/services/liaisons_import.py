@@ -27,11 +27,13 @@ class LiaisonsBase:
 class Conflit:
     """Déclaration impossible à enregistrer. `choix` : (libellé du bouton, liens
     (ancienne, nouvelle) déclarés à retirer). `en_base` : réf. à ouvrir dans le
-    gestionnaire de pièces quand la contradiction vient de la base."""
+    gestionnaire de pièces quand la contradiction vient de la base. `fiches` : (libellé,
+    chemin) des cartes concernées, dans un lot de fiches du site."""
     texte: str
     refs: List[str] = field(default_factory=list)
     choix: List[Tuple[str, List[Tuple[str, str]]]] = field(default_factory=list)
     en_base: str = ''
+    fiches: List[Tuple[str, str]] = field(default_factory=list)
 
 
 class LecteurLiaisons:

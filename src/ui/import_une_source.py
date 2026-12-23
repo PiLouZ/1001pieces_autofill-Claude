@@ -81,10 +81,9 @@ class PiecesUneSourceMixin:
             # équivalente retirée est écartée), en ajouter une l'écrit
             principale.definir_info("Relations lues sur la fiche. Retirez une référence "
                                     "erronée, ajoutez-en une au besoin.")
-            principale.frise.remplace.set_refs(self._fiche.remplace())
-            principale.frise.remplacee_par.set_refs(self._fiche.remplacee_par())
-            principale.frise.equivalentes.set_refs(self._fiche.equivalentes())
+            self._suivre_fiche(file, principale.frise, principale.champ_ref)
             contenu.addWidget(self.liste_paires)
+            self._construire_alertes_fiches(contenu)
         elif file.relations_source:
             # Relations proposées par la source (Agora) : simples propositions
             proposees = file.relations_source
@@ -383,6 +382,7 @@ class PiecesUneSourceMixin:
             self._lecteur_liaisons.oublier()
             self._maj_pieces()
             self._maj_liaisons_lot()
+            self._relire_fiches()
             self.raise_()
             self.activateWindow()
         service.ouvrir_par_dessus(ref, relire)
