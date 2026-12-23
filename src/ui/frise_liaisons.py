@@ -1,0 +1,338 @@
+"""
+Frise des liaisons d'une pièce importée : ce qu'elle remplace à gauche, la pièce au
+centre, sa remplaçante à droite, ses équivalentes dessous. On écrit directement dans
+la zone voulue, la position donne le sens de la liaison (maquette 1 de
+docs/maquettes/liaisons_import.html).
+
+Sans liaison, la frise se réduit à trois boutons. Les liaisons déjà en base sont des
+pastilles à cadenas : l'import en ajoute, il n'en modifie ni n'en retire aucune.
+"""
+
+from typing import Dict, List, Tuple
+
+import qtawesome as qta
+from PyQt5.QtCore import QPointF, Qt, pyqtSignal
+from PyQt5.QtGui import QColor, QPainter, QPen, QPolygonF
+from PyQt5.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel, QMenu, QPushButton,
+                             QSizePolicy, QVBoxLayout, QWidget)
+
+from .ref_chips_input import RefChipsInput
+from .style_manager import StyleManager
+
+REMPLACE, REMPLACEE_PAR, EQUIVALENTES = 'remplace', 'remplacee_par', 'equivalentes'
+FAMILLES = (REMPLACE, REMPLACEE_PAR, EQUIVALENTES)
+
+# (titre, précision, aide du champ, icône)
+_ZONES = {
+    REMPLACE: ("Remplace", "anciennes réf.", "Ancienne réf.", 'fa5s.history'),
+    REMPLACEE_PAR: ("Remplacée par", "une seule", "Réf. qui la remplace", 'fa5s.arrow-right'),
+    EQUIVALENTES: ("Équivalente à", "", "Réf. équivalente", 'fa5s.exchange-alt'),
+}
+# Au-delà, les réf. en base sont résumées par « +N » (liste dans l'infobulle)
+_MAX_FIXES = 8
+
+
+class _Trait(QWidget):
+    """Flèche (ou double trait vertical) entre deux zones : pleine et colorée quand
+    la liaison existe, grise et en pointillés sinon."""
+
+    def __init__(self, couleur: str, vertical: bool = False, parent=None):
+        super().__init__(parent)
+        self._couleur, self._vertical, self._actif = couleur, vertical, False
+        if vertical:
+            self.setFixedHeight(16)
+        else:
+            self.setFixedWidth(44)
+
+    def activer(self, actif: bool):
+        if actif != self._actif:
+            self._actif = actif
+            self.update()
+
+    def paintEvent(self, _event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        crayon = QPen(QColor(self._couleur if self._actif else '#adb5bd'),
+                      2.5 if self._actif else 1.5)
+        if not self._actif:
+            crayon.setStyle(Qt.DashLine)
+        p.setPen(crayon)
+        x, y = self.width() / 2, self.height() / 2
+        if self._vertical:
+            for dx in (-4, 4):
+                p.drawLine(QPointF(x + dx, 1), QPointF(x + dx, self.height() - 1))
+            return
+        fin = self.width() - 4
+        p.drawLine(QPointF(4, y), QPointF(fin, y))
+        crayon.setStyle(Qt.SolidLine)
+        p.setPen(crayon)
+        p.drawPolyline(QPolygonF([QPointF(fin - 7, y - 6), QPointF(fin, y), QPointF(fin - 7, y + 6)]))
+
+
+class FriseLiaisons(QWidget):
+    changed = pyqtSignal()
+    ouverture_changee = pyqtSignal()
+    gestionnaire_demande = pyqtSignal(str)      # réf. à ouvrir dans le gestionnaire
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._piece = ''
+        self._ouverte = False
+        self._repliee = False
+        self._construire()
+        for champ in self.champs.values():
+            champ.definir_zones_soeurs(self.champs.values())
+            champ.changed.connect(self._sur_change)
+        self._maj()
+
+    # --- Construction ---------------------------------------------------------------
+    def _construire(self):
+        disposition = QVBoxLayout(self)
+        disposition.setContentsMargins(0, 0, 0, 0)
+        disposition.setSpacing(6)
+
+        # Ligne de titre ; la fenêtre y ajoute « Coller les références du fournisseur… »
+        self.entete = QHBoxLayout()
+        self.entete.setSpacing(8)
+        self.titre = QLabel()
+        self.titre.setStyleSheet(StyleManager.TEXTE_GRAS_TRANSPARENT)
+        self.entete.addWidget(self.titre)
+        self.boutons: Dict[str, QPushButton] = {}
+        for famille in FAMILLES:
+            bouton = QPushButton(qta.icon('fa5s.plus', color=StyleManager.COULEURS_LIAISONS[famille][1]),
+                                 f" {_ZONES[famille][0]}…")
+            bouton.setStyleSheet(StyleManager.bouton_liaison(famille))
+            bouton.setAutoDefault(False)
+            bouton.setCursor(Qt.PointingHandCursor)
+            bouton.clicked.connect(lambda _=False, f=famille: self.ouvrir(f))
+            self.boutons[famille] = bouton
+            self.entete.addWidget(bouton)
+        self.entete.addStretch(1)
+        disposition.addLayout(self.entete)
+
+        self.corps = QWidget()
+        grille = QGridLayout(self.corps)
+        grille.setContentsMargins(0, 0, 0, 0)
+        grille.setHorizontalSpacing(2)
+        grille.setVerticalSpacing(2)
+        for colonne, texte in ((0, "Avant"), (2, "Pièce importée"), (4, "Après")):
+            legende = QLabel(texte)
+            legende.setAlignment(Qt.AlignCenter)
+            legende.setStyleSheet(StyleManager.LEGENDE_FRISE)
+            grille.addWidget(legende, 0, colonne)
+            grille.setColumnStretch(colonne, 1)
+        self.champs: Dict[str, RefChipsInput] = {}
+        self.zones: Dict[str, QFrame] = {}
+        couleurs = StyleManager.COULEURS_LIAISONS
+        self.traits = {REMPLACE: _Trait(couleurs[REMPLACE][0]),
+                       REMPLACEE_PAR: _Trait(couleurs[REMPLACEE_PAR][0]),
+                       EQUIVALENTES: _Trait(couleurs[EQUIVALENTES][0], vertical=True)}
+        grille.addWidget(self._zone(REMPLACE), 1, 0)
+        grille.addWidget(self.traits[REMPLACE], 1, 1)
+        grille.addWidget(self._centre(), 1, 2)
+        grille.addWidget(self.traits[REMPLACEE_PAR], 1, 3)
+        grille.addWidget(self._zone(REMPLACEE_PAR), 1, 4)
+        grille.addWidget(self.traits[EQUIVALENTES], 2, 2)
+        grille.addWidget(self._zone(EQUIVALENTES), 3, 0, 1, 5)
+        disposition.addWidget(self.corps)
+
+    def _zone(self, famille: str) -> QFrame:
+        titre, precision, aide, icone = _ZONES[famille]
+        zone = QFrame()
+        zone.setObjectName('zoneLiaison')
+        en_ligne = famille == EQUIVALENTES
+        contenu = QHBoxLayout(zone) if en_ligne else QVBoxLayout(zone)
+        contenu.setContentsMargins(8, 6, 8, 7)
+        contenu.setSpacing(8 if en_ligne else 5)
+        tete = QHBoxLayout()
+        tete.setSpacing(5)
+        image = QLabel()
+        image.setPixmap(qta.icon(icone, color=StyleManager.COULEURS_LIAISONS[famille][1]).pixmap(12, 12))
+        image.setStyleSheet(StyleManager.CONTENU_SANS_CADRE.replace('QWidget', 'QLabel'))
+        tete.addWidget(image)
+        etiquette = QLabel(titre)
+        etiquette.setStyleSheet(StyleManager.titre_liaison(famille))
+        tete.addWidget(etiquette)
+        if not en_ligne:
+            tete.addStretch(1)
+            sous = QLabel(precision)
+            sous.setStyleSheet(StyleManager.LEGENDE_FRISE)
+            tete.addWidget(sous)
+        contenu.addLayout(tete)
+        champ = RefChipsInput(aide, max_refs=1 if famille == REMPLACEE_PAR else None,
+                              accepte_depot=True)
+        champ.setMinimumHeight(30)
+        champ.garder_aide()
+        champ.menu_demande.connect(lambda ref, point, f=famille: self._menu(f, ref, point))
+        self.champs[famille] = champ
+        contenu.addWidget(champ, 1 if en_ligne else 0)
+        if famille == REMPLACEE_PAR:
+            # Remplaçante déjà en base : elle se change dans le gestionnaire de pièces
+            self.lien_gestionnaire = QPushButton(
+                qta.icon('fa5s.external-link-alt', color='#0a58ca'),
+                " Modifier dans le gestionnaire de pièces…")
+            self.lien_gestionnaire.setStyleSheet(StyleManager.LIEN_ACTION)
+            self.lien_gestionnaire.setCursor(Qt.PointingHandCursor)
+            self.lien_gestionnaire.setAutoDefault(False)
+            self.lien_gestionnaire.setToolTip(
+                "L'import ne change pas une remplaçante enregistrée. Ouvre le gestionnaire "
+                "sur cette pièce ; votre import reste ouvert derrière.")
+            self.lien_gestionnaire.clicked.connect(
+                lambda: self.gestionnaire_demande.emit(self._piece))
+            self.lien_gestionnaire.setVisible(False)
+            contenu.addWidget(self.lien_gestionnaire, 0, Qt.AlignLeft)
+        if not en_ligne:
+            contenu.addStretch(1)
+        self.zones[famille] = zone
+        return zone
+
+    def _centre(self) -> QFrame:
+        centre = QFrame()
+        centre.setObjectName('centreFrise')
+        centre.setStyleSheet(StyleManager.CENTRE_FRISE)
+        centre.setMinimumHeight(92)
+        contenu = QVBoxLayout(centre)
+        contenu.setContentsMargins(8, 6, 8, 6)
+        contenu.setSpacing(3)
+        contenu.addStretch(1)
+        self.centre_ref, self.centre_libelle, self.centre_etat = QLabel(), QLabel(), QLabel()
+        for label, style in ((self.centre_ref, StyleManager.REF_FRISE),
+                             (self.centre_libelle, StyleManager.TEXTE_FRISE),
+                             (self.centre_etat, StyleManager.ETAT_FRISE)):
+            label.setAlignment(Qt.AlignCenter)
+            label.setStyleSheet(style)
+            # Le texte ne commande pas la largeur de la colonne
+            label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+            contenu.addWidget(label)
+        contenu.addStretch(1)
+        return centre
+
+    # --- Raccourcis d'accès ------------------------------------------------------------
+    @property
+    def remplace(self) -> RefChipsInput:
+        return self.champs[REMPLACE]
+
+    @property
+    def remplacee_par(self) -> RefChipsInput:
+        return self.champs[REMPLACEE_PAR]
+
+    @property
+    def equivalentes(self) -> RefChipsInput:
+        return self.champs[EQUIVALENTES]
+
+    def nombre(self) -> int:
+        """Liaisons déclarées ici (celles de la base ne comptent pas)."""
+        return sum(len(c.refs()) for c in self.champs.values())
+
+    # --- État ---------------------------------------------------------------------------
+    def definir_piece(self, reference: str, libelle: str = '', obsolete: bool = False):
+        self._piece = reference
+        self._obsolete = obsolete
+        self.titre.setToolTip("")
+        self.centre_ref.setText(reference or "Réf. à saisir")
+        self.centre_ref.setToolTip(reference)
+        self.centre_libelle.setText(libelle if len(libelle) <= 38 else libelle[:37] + "…")
+        self.centre_libelle.setToolTip(libelle)
+        self.centre_libelle.setVisible(bool(libelle))
+        self._maj()
+
+    def definir_fixes(self, fixes: Dict[str, List[Tuple[str, str, str]]], en_base: bool):
+        """Liaisons en lecture seule par famille : [(réf., note, infobulle)].
+        `en_base` : la remplaçante vient de la base (lien vers le gestionnaire)."""
+        for famille, champ in self.champs.items():
+            liste = list(fixes.get(famille, []))
+            if len(liste) > _MAX_FIXES + 1:
+                reste = liste[_MAX_FIXES:]
+                liste = liste[:_MAX_FIXES] + [
+                    (f"+{len(reste)}", "en base", "Aussi en base :\n" + " ".join(r[0] for r in reste))]
+            champ.definir_fixes(liste)
+        self._remplacante_en_base = en_base
+        self._maj()
+
+    def ouvrir(self, famille: str = ''):
+        """Montre la frise, curseur dans la zone demandée."""
+        self._ouverte = True
+        self._maj()
+        if famille:
+            champ = self.champs[famille]
+            if champ.line_edit.isVisibleTo(champ):
+                champ.line_edit.setFocus()
+
+    @property
+    def ouverte(self) -> bool:
+        return self._ouverte
+
+    def replier(self, repliee: bool):
+        """Le panneau de collage du fournisseur prend la place de la frise."""
+        self._repliee = repliee
+        self._maj()
+
+    def _sur_change(self):
+        self._maj()
+        self.changed.emit()
+
+    def _maj(self):
+        pleines = {f: bool(c.refs() or c.fixes()) for f, c in self.champs.items()}
+        # Une fois ouverte, elle le reste : pas de saut quand on retire une pastille
+        self._ouverte = self._ouverte or any(pleines.values())
+        etait_visible = not self.corps.isHidden()
+        visible = self._ouverte and not self._repliee
+        self.corps.setVisible(visible)
+        for bouton in self.boutons.values():
+            bouton.setVisible(not self._ouverte)
+        self.titre.setText(f"Liaisons de {self._piece or 'cette pièce'}" if self._ouverte
+                           else "Liaisons (facultatif)")
+        for famille, pleine in pleines.items():
+            self.zones[famille].setStyleSheet(StyleManager.zone_liaison(famille, pleine))
+            self.traits[famille].activer(pleine)
+        self.lien_gestionnaire.setVisible(bool(self.remplacee_par.fixes())
+                                          and getattr(self, '_remplacante_en_base', False))
+        remplacee = self.remplacee_par.fixes()
+        if remplacee:
+            etat = "Déjà remplacée"
+        elif self.remplacee_par.refs():
+            etat = "Sera remplacée"
+        elif getattr(self, '_obsolete', False):
+            etat = "Obsolète"
+        else:
+            etat = "Référence courante"
+        self.centre_etat.setText(etat)
+        self.centre_etat.setStyleSheet(StyleManager.ETAT_FRISE if etat == "Référence courante"
+                                       else StyleManager.ETAT_FRISE_ANCIENNE)
+        if visible != etait_visible:
+            self.ouverture_changee.emit()
+
+    # --- Clic droit : changer le type d'une liaison ---------------------------------------
+    def actions_menu(self, famille: str, ref: str):
+        """[(texte, action)] du clic droit sur une pastille."""
+        champ = self.champs[famille]
+        if ref not in champ.refs():
+            if ref.startswith('+'):
+                return []
+            return [(f"Ouvrir {ref} dans le gestionnaire de pièces",
+                     lambda: self.gestionnaire_demande.emit(ref))]
+        actions = []
+        for autre in FAMILLES:
+            if autre == famille:
+                continue
+            if autre == REMPLACEE_PAR and (self.remplacee_par.refs() or self.remplacee_par.fixes()):
+                continue                        # une seule remplaçante
+            actions.append((f"Passer en « {_ZONES[autre][0]} »",
+                            lambda a=autre: self.deplacer(famille, a, ref)))
+        actions.append((f"Retirer {ref}", lambda: champ.remove_ref(ref)))
+        return actions
+
+    def deplacer(self, origine: str, cible: str, ref: str):
+        self.champs[cible].add_refs([ref])
+        if ref in self.champs[cible].refs() or ref in self.champs[cible].fixes():
+            self.champs[origine].remove_ref(ref)
+
+    def _menu(self, famille: str, ref: str, point):
+        actions = self.actions_menu(famille, ref)
+        if not actions:
+            return
+        menu = QMenu(self)
+        for texte, action in actions:
+            menu.addAction(texte).triggered.connect(lambda _=False, a=action: a())
+        menu.aboutToHide.connect(menu.deleteLater)
+        menu.popup(point)                       # jamais exec_ (gel macOS)

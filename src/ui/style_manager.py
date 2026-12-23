@@ -824,6 +824,52 @@ class StyleManager:
     REF_ASSOCIEE_ROLE = 'color: #6c757d; font-size: 11px; background: transparent; border: none;'
     REF_ASSOCIEE_PIECE = ('color: #868e96; font-weight: bold; font-size: 11px; font-family: monospace;'
                           ' background: transparent; border: none;')
+    # Pièces d'un import et frise de leurs liaisons (src/ui/frise_liaisons.py,
+    # src/ui/pieces_import.py) : bleu = remplace, orange = remplacée par, violet =
+    # équivalente ; textes foncés pour un contraste d'au moins 4,5:1
+    COULEURS_LIAISONS = {'remplace': ("#2980b9", "#1a5f8f", "#eaf3fa"),
+                         'remplacee_par': ("#e67e22", "#8f4700", "#fdf1e4"),
+                         'equivalentes': ("#8e44ad", "#6f3489", "#f6eef9")}
+    ONGLET_PIECE = ('QPushButton { background: white; border: 1px solid #ced4da; border-radius: 6px;'
+                    ' padding: 5px 10px; font-size: 12px; color: #212529; text-align: left; }'
+                    ' QPushButton:hover { background: #f1f3f5; }'
+                    ' QPushButton:focus { border-color: #0a58ca; }'
+                    ' QPushButton:checked { background: #e7f1ff; border: 2px solid #0a58ca;'
+                    ' color: #084298; padding: 4px 9px; }')
+    AJOUT_PIECE = ('QPushButton { background: transparent; border: 1px dashed #6c757d; border-radius: 6px;'
+                   ' padding: 5px 12px; font-size: 12px; color: #0a58ca; }'
+                   ' QPushButton:hover, QPushButton:focus { background: #e7f1ff; border-color: #0a58ca; }')
+    CENTRE_FRISE = ('QFrame#centreFrise { background: #e9f7ef; border: 2px solid #27ae60;'
+                    ' border-radius: 6px; }')
+    REF_FRISE = 'color: #212529; font-size: 15px; font-weight: bold; background: transparent; border: none;'
+    TEXTE_FRISE = 'color: #343a40; font-size: 12px; background: transparent; border: none;'
+    ETAT_FRISE = 'color: #1b5e20; font-size: 11px; background: transparent; border: none;'
+    ETAT_FRISE_ANCIENNE = 'color: #a61e1e; font-size: 11px; background: transparent; border: none;'
+    LEGENDE_FRISE = 'color: #495057; font-size: 10px; background: transparent; border: none;'
+    ALERTE_LIAISONS = ('QFrame#alerteLiaisons { background: #fdecea; border: 1px solid #c0392b;'
+                       ' border-radius: 6px; }')
+    TEXTE_ALERTE_LIAISONS = 'color: #7b1c13; font-size: 12px; background: transparent; border: none;'
+
+    @classmethod
+    def zone_liaison(cls, famille: str, pleine: bool) -> str:
+        """Zone de la frise : teintée quand elle porte une liaison."""
+        trait, _, fond = cls.COULEURS_LIAISONS[famille]
+        return ("QFrame#zoneLiaison { background: %s; border: 1px solid %s; border-top: 3px solid %s;"
+                " border-radius: 6px; }" % (fond if pleine else "#fcfcfd",
+                                            trait if pleine else "#dee2e6", trait))
+
+    @classmethod
+    def titre_liaison(cls, famille: str) -> str:
+        return (f"color: {cls.COULEURS_LIAISONS[famille][1]}; font-size: 12px; font-weight: bold;"
+                " background: transparent; border: none;")
+
+    @classmethod
+    def bouton_liaison(cls, famille: str) -> str:
+        trait, texte, fond = cls.COULEURS_LIAISONS[famille]
+        return (f"QPushButton {{ background: white; color: {texte}; border: 1px solid {trait};"
+                " border-radius: 4px; padding: 4px 10px; font-size: 12px; }"
+                f" QPushButton:hover, QPushButton:focus {{ background: {fond}; }}")
+
     # « Coller les références du fournisseur » (src/ui/panneau_bloc_fournisseur.py) :
     # bleu de la succession pour le bouton, violet des réf. associées pour les jumelles
     BOUTON_COLLER_BLOC = (

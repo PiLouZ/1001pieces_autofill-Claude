@@ -19,11 +19,17 @@ from PyQt5.QtWidgets import (
     QApplication, QFrame, QHBoxLayout, QLabel, QLineEdit, QToolButton, QSizePolicy,
 )
 
+import qtawesome as qta
+
 from ..utils.text_utils import decouper_refs
 
 # Style des pastilles : identique aux réfs du réservoir multi-fichiers (_RefList)
 _STYLE_PASTILLE = ("QFrame#pastilleRef { background: #ffffff; border: 1px solid #cfd8dc;"
                    " border-radius: 10px; }")
+_STYLE_PASTILLE_FIXE = ("QFrame#pastilleRef { background: #eceff1; border: 1px dashed #90a4ae;"
+                        " border-radius: 10px; }")
+_STYLE_PASTILLE_CONFLIT = ("QFrame#pastilleRef { background: #fdecea; border: 2px solid #c0392b;"
+                           " border-radius: 10px; }")
 
 
 class RefSaisieLineEdit(QLineEdit):
@@ -96,11 +102,16 @@ class _PastilleRef(QFrame):
     """Une référence saisie : texte + bouton ✕.
 
     `deplacable` : la pastille peut être glissée (texte = la réf, copie) vers un
-    autre champ ou un cadre de relations — sans être retirée d'ici."""
+    autre champ ou un cadre de relations — sans être retirée d'ici.
+    `note` : précision en petit après la réf. `fixe` : lecture seule (déjà en base),
+    cadenas et ni ✕ ni glisser. `conflit` : contour rouge et triangle."""
     retrait_demande = pyqtSignal(str)
     double_clic = pyqtSignal(str)
+    menu_demande = pyqtSignal(str, QPoint)
+    glissee = pyqtSignal(str, object)       # réf., champ où elle a été déposée
 
-    def __init__(self, ref, parent=None, deplacable=False):
+    def __init__(self, ref, parent=None, deplacable=False, note='', fixe=False,
+                 conflit=False, infobulle=''):
         super().__init__(parent)
         self.ref = ref
         self._deplacable = deplacable
@@ -110,13 +121,31 @@ class _PastilleRef(QFrame):
             self.setToolTip(f"Glisser {ref} vers une lignée, un groupe ou un autre champ.\n"
                             "Double-clic : en faire la courante de la lignée.")
         self.setObjectName("pastilleRef")
-        self.setStyleSheet(_STYLE_PASTILLE)
+        self.setStyleSheet(_STYLE_PASTILLE_FIXE if fixe else
+                           _STYLE_PASTILLE_CONFLIT if conflit else _STYLE_PASTILLE)
         lay = QHBoxLayout(self)
         lay.setContentsMargins(9, 1, 3, 1)
         lay.setSpacing(2)
+        if fixe or conflit:
+            icone = QLabel()
+            icone.setPixmap(qta.icon('fa5s.lock' if fixe else 'fa5s.exclamation-triangle',
+                                     color='#546e7a' if fixe else '#c0392b').pixmap(10, 10))
+            icone.setStyleSheet("border: none; background: transparent;")
+            lay.addWidget(icone)
         lbl = QLabel(ref)
         lbl.setStyleSheet("border: none; background: transparent; color: #263238;")
         lay.addWidget(lbl)
+        if note:
+            precision = QLabel(note)
+            precision.setStyleSheet("border: none; background: transparent; color: #546e7a;"
+                                    " font-size: 10px;")
+            lay.addWidget(precision)
+        if infobulle:
+            self.setToolTip(infobulle)
+        if fixe:
+            lay.setContentsMargins(8, 1, 9, 1)
+            self.setCursor(Qt.ArrowCursor)
+            return
         btn = QToolButton()
         btn.setText("✕")
         btn.setCursor(Qt.PointingHandCursor)
@@ -147,6 +176,12 @@ class _PastilleRef(QFrame):
         drag.setMimeData(mime)
         drag.setPixmap(self.grab())
         drag.exec_(Qt.CopyAction)
+        if drag.target() is not None:
+            self.glissee.emit(self.ref, drag.target())
+
+    def contextMenuEvent(self, event):
+        self.menu_demande.emit(self.ref, event.globalPos())
+        event.accept()
 
     def mouseReleaseEvent(self, event):
         self._depart_glisser = None
@@ -180,6 +215,7 @@ class RefChipsInput(QFrame):
             (v3.97.1). Champ plein à 1 réf : la réf déposée remplace l'ancienne.
     """
     changed = pyqtSignal()
+    menu_demande = pyqtSignal(str, QPoint)      # clic droit sur une pastille
     pastille_double_cliquee = pyqtSignal(str)   # avec accepte_depot uniquement
 
     _MARGE_H, _MARGE_V = 4, 3
@@ -192,6 +228,11 @@ class RefChipsInput(QFrame):
         self._accepte_depot = accepte_depot
         self._refs = []
         self._pastilles = []
+        self._fixes = []            # (réf., note, infobulle) en lecture seule, cf. definir_fixes
+        self._annoter = None        # réf. -> précision affichée sur sa pastille
+        self._conflits = frozenset()
+        self._aide_permanente = False
+        self._zones_soeurs = []     # glisser vers l'une d'elles DÉPLACE la réf.
         self._max = max_refs
         self._placeholder = placeholder
         self.setObjectName("refChipsInput")
@@ -232,8 +273,9 @@ class RefChipsInput(QFrame):
 
     def add_refs(self, refs):
         ajout = False
+        fixes = {f[0] for f in self._fixes}
         for r in decouper_refs(refs):
-            if r in self._refs:
+            if r in self._refs or r in fixes:
                 continue
             if self._max is not None and len(self._refs) >= self._max:
                 break
@@ -243,10 +285,52 @@ class RefChipsInput(QFrame):
             self._reconstruire()
             self.changed.emit()
 
+    def garder_aide(self):
+        """L'aide reste affichée après la première réf. (zones de la frise)."""
+        self._aide_permanente = True
+        self._maj_aide()
+
+    def _maj_aide(self):
+        self.line_edit.setPlaceholderText(
+            self._placeholder if self._aide_permanente or not self._refs else "")
+
     def definir_aide(self, texte: str):
         """Change le texte d'aide (affiché tant qu'aucune réf n'est saisie)."""
         self._placeholder = texte or ''
-        self.line_edit.setPlaceholderText("" if self._refs else self._placeholder)
+        self._maj_aide()
+
+    def definir_fixes(self, fixes):
+        """Réfs en lecture seule, avant les pastilles : [(réf., note, infobulle)]. Elles
+        ne sont jamais rendues par `refs()`. Une réf. déjà saisie n'est pas répétée."""
+        fixes = [f for f in fixes if f[0] not in self._refs]
+        if fixes != self._fixes:
+            self._fixes = fixes
+            self._reconstruire()
+
+    def fixes(self):
+        return [f[0] for f in self._fixes]
+
+    def definir_annotation(self, annoter):
+        """`annoter(réf.)` : précision affichée sur la pastille (« à créer »), ou ''."""
+        self._annoter = annoter
+
+    def actualiser(self, conflits=()):
+        """Redessine les pastilles : annotations relues, `conflits` signalés."""
+        self._conflits = frozenset(conflits)
+        etat = [(r, self._note(r), r in self._conflits) for r in self._refs]
+        if etat != getattr(self, '_etat_dessine', None):
+            self._reconstruire()
+
+    def _note(self, ref):
+        return (self._annoter(ref) if self._annoter is not None else '') or ''
+
+    def definir_zones_soeurs(self, zones):
+        """Champs du même formulaire : y glisser une pastille la déplace (sinon copie)."""
+        self._zones_soeurs = [z for z in zones if z is not self]
+
+    def _sur_glissee(self, ref, cible):
+        if cible in self._zones_soeurs and ref in cible.refs():
+            self.remove_ref(ref)
 
     def set_refs(self, refs):
         self._refs = []
@@ -292,6 +376,8 @@ class RefChipsInput(QFrame):
     # ── Interne ─────────────────────────────────────────────────────────────
 
     def _saisie_affichee(self):
+        if self._max == 1 and self._fixes:
+            return False
         return self._max is None or len(self._refs) < self._max
 
     def _disposer(self, largeur, appliquer):
@@ -322,7 +408,7 @@ class RefChipsInput(QFrame):
 
     def _refs_deposees(self, event):
         md = event.mimeData()
-        if not self._accepte_depot or not md.hasText():
+        if not self._accepte_depot or not md.hasText() or (self._max == 1 and self._fixes):
             return []
         source = event.source()
         if isinstance(source, _PastilleRef) and source.parent() is self:
@@ -371,13 +457,21 @@ class RefChipsInput(QFrame):
             p.setParent(None)
             p.deleteLater()
         self._pastilles = []
-        for r in self._refs:
-            p = _PastilleRef(r, self, deplacable=self._accepte_depot)
+        for r, note, infobulle in self._fixes:
+            p = _PastilleRef(r, self, note=note, fixe=True, infobulle=infobulle)
+            p.menu_demande.connect(self.menu_demande)
+            p.show()
+            self._pastilles.append(p)
+        self._etat_dessine = [(r, self._note(r), r in self._conflits) for r in self._refs]
+        for r, note, conflit in self._etat_dessine:
+            p = _PastilleRef(r, self, deplacable=self._accepte_depot, note=note, conflit=conflit)
+            p.menu_demande.connect(self.menu_demande)
+            p.glissee.connect(self._sur_glissee)
             p.retrait_demande.connect(self.remove_ref)
             p.double_clic.connect(self.pastille_double_cliquee)
             p.show()
             self._pastilles.append(p)
         self.line_edit.setVisible(self._saisie_affichee())
-        self.line_edit.setPlaceholderText("" if self._refs else self._placeholder)
+        self._maj_aide()
         self._disposer(self.width(), appliquer=True)
         self.updateGeometry()

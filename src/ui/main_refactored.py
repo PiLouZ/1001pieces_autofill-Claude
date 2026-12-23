@@ -2421,6 +2421,12 @@ class MainWindow(QMainWindow):
                       f"{TypageImportService.lignes_hors_liste(results['types_hors_liste'])}\n")
         return texte
 
+    @staticmethod
+    def _ligne_pieces_associees(results) -> str:
+        """Pièces d'un import qui en associe plusieurs aux mêmes appareils."""
+        pieces = results.get('pieces_associees') or []
+        return f"     ==> Pièces : {', '.join(pieces)}\n" if len(pieces) > 1 else ""
+
     @classmethod
     def _lignes_completions(cls, results, retrait):
         """Bloc d'historique des appareils existants complétés par l'import :
@@ -2501,6 +2507,7 @@ class MainWindow(QMainWindow):
         
         # Section Associations de pièce
         summary += "Associations de pièce :\n"
+        summary += MainWindow._ligne_pieces_associees(results)
         
         # Nouvelles associations
         associations_created = results.get('associations_created', 0)
@@ -2691,6 +2698,7 @@ class MainWindow(QMainWindow):
 
         # Section Associations de pièce (format exact)
         summary += "Associations de pièce :\n"
+        summary += MainWindow._ligne_pieces_associees(results)
         summary += f"     ==> Nouvelles : {results.get('associations_created', 0)}\n"
         summary += f"     ==> Déjà associées : {results.get('associations_existing', 0)}"
 

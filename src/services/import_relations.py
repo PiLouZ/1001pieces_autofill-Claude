@@ -184,8 +184,14 @@ def conflits_remplacement(groups: List[Group], cards: List[CardData]) -> List[st
     - Une boucle (A → B → A) serait refusée par la base, lien par lien.
     Ce sont des erreurs de saisie, pas des « sans effet » : la validation bloque.
     """
+    return conflits_des_liens(successions_prevues(groups, cards))
+
+
+def conflits_des_liens(liens: List[Tuple[str, str]]) -> List[str]:
+    """Mêmes contrôles sur des liens (ancienne, nouvelle) déjà établis : import d'une
+    seule source avec plusieurs pièces, chacune avec ses propres liaisons."""
     succ: Dict[str, List[str]] = {}
-    for old, new in successions_prevues(groups, cards):
+    for old, new in liens:
         succ.setdefault(old, [])
         if new not in succ[old]:
             succ[old].append(new)

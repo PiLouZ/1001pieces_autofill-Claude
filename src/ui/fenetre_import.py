@@ -37,6 +37,7 @@ from ..utils.qt_imports import (
 from .style_manager import StyleManager
 from .ref_chips_input import RefChipsInput
 from .champ_reference_associee import ChampReferenceAssociee
+from .import_une_source import PiecesUneSourceMixin
 from .liste_paires_fiche import ListePairesFiche
 from ..core.logger import app_logger
 from ..core.import_manager import FileType, ImportConfiguration, ImportType, LabelConfiguration
@@ -246,7 +247,7 @@ class MappingGroupWidget(QWidget):
 
 # ─────────────────────────────────────────────────────────────────────────────
 
-class ImportDialog(QDialog):
+class ImportDialog(PiecesUneSourceMixin, QDialog):
     """Interface utilisateur pour configurer les imports"""
     
     def __init__(self, parent=None, import_config: ImportConfiguration = None, import_manager=None):
@@ -289,6 +290,7 @@ class ImportDialog(QDialog):
         # PHASE 2.1: Flag pour indiquer si les données sont chargées
         self._data_loaded = False
 
+        self._initialiser_pieces()
         self._setup_ui()
 
         # PHASE 2.1 OPTIMISATION: Lazy loading - charger les données APRÈS l'affichage
@@ -563,85 +565,7 @@ class ImportDialog(QDialog):
         self.individual_desc_fields = []
 
         if len(self.import_config.files) == 1:
-            # ── Section "Référence de pièce" compacte (fichier unique) ──────────
-            file = self.import_config.files[0]
-            ref_group = QGroupBox("Référence de pièce")
-            ref_group_layout = QVBoxLayout()
-            ref_group_layout.setSpacing(8)
-
-            # Ligne : Réf.
-            ref_row = QHBoxLayout()
-            ref_row_lbl = QLabel("Réf. :")
-            ref_row_lbl.setStyleSheet(StyleManager.TEXTE_GRAS)
-            ref_row_lbl.setFixedWidth(70)
-            ref_row.addWidget(ref_row_lbl)
-            if file.type == FileType.CLIPBOARD or (
-                    file.type == FileType.FICHE_SITE and not file.suggested_reference):
-                ref_input_edit = QLineEdit()
-                ref_input_edit.setPlaceholderText("Référence pièce (ex: AS6015830)")
-                ref_input_edit.setObjectName(f"ref_input_{file.path}")
-                ref_input_edit.setStyleSheet("padding: 5px; border: 2px solid #0066cc; border-radius: 4px;")
-                if file.type == FileType.CLIPBOARD and file.suggested_reference:
-                    ref_input_edit.setText(file.suggested_reference)    # proposée par la source (Agora)
-                ref_row.addWidget(ref_input_edit)
-                self._ref_saisie_unique = ref_input_edit
-            else:
-                ref_display = QLabel(f"→ Réf. : {file.suggested_reference or '—'}")
-                ref_display.setStyleSheet(
-                    "color: #0066cc; background-color: #f0f8ff; padding: 4px 8px;"
-                    " border: 1px solid #ddd; border-radius: 4px; font-weight: bold;"
-                )
-                ref_display.setObjectName(f"ref_display_{file.path}")
-                ref_row.addWidget(ref_display)
-            # Référence associée Whirlpool / Indesit / Beko, à droite de la référence (§ 10.17)
-            ref_saisie = getattr(self, '_ref_saisie_unique', None)
-            self.champ_associee = ChampReferenceAssociee(
-                self._memoire_associee(), proposee=(self._fiche.reference_associee()
-                                                    if self._fiche is not None
-                                                    else (file.relations_source or {}).get('associee', '')),
-                inversion=self._inversion(file, ref_saisie,
-                                          None if ref_saisie is not None else ref_display),
-                garde_la_piece=ref_saisie is None and file.type != FileType.FICHE_SITE)
-            ref_row.addWidget(self.champ_associee)
-            if ref_saisie_unique := getattr(self, '_ref_saisie_unique', None):
-                ref_saisie_unique.setMaximumWidth(260)   # la réf. associée suit, à sa droite
-            ref_row.addStretch(1)
-            self._champs_associes.append((file, self.champ_associee))
-            if ref_saisie is not None:
-                ref_saisie.textChanged.connect(self.champ_associee.definir_reference)
-                if ref_saisie.text():
-                    self.champ_associee.definir_reference(ref_saisie.text())
-            else:
-                self.champ_associee.definir_reference(file.suggested_reference)
-            ref_group_layout.addLayout(ref_row)
-
-            # Ligne : Libellé
-            desc_row = QHBoxLayout()
-            desc_row_lbl = QLabel("Libellé :")
-            desc_row_lbl.setStyleSheet(StyleManager.TEXTE_GRAS)
-            desc_row_lbl.setFixedWidth(70)
-            desc_row.addWidget(desc_row_lbl)
-            desc_input = QLineEdit()
-            desc_input.setPlaceholderText("Description optionnelle")
-            desc_input.setObjectName(f"desc_{file.path}")
-            if file.type in (FileType.FICHE_SITE, FileType.CLIPBOARD) and file.suggested_label:
-                desc_input.setText(file.suggested_label)
-            desc_row.addWidget(desc_input)
-            ref_group_layout.addLayout(desc_row)
-            self.individual_desc_fields.append(desc_input)
-
-            # Checkbox obsolète — toujours visible dans la section principale
-            self._obsolete_checkbox = QCheckBox("Marquer comme obsolète (pièce plus fabriquée)")
-            self._obsolete_checkbox.setToolTip(
-                "Cochez si cette pièce est obsolète (plus fabriquée).\n"
-                "Elle restera visible mais sera marquée Obsolète."
-            )
-            self._obsolete_checkbox.setStyleSheet(StyleManager.TEXTE_ERREUR_SOMBRE)
-            ref_group_layout.addWidget(self._obsolete_checkbox)
-
-            ref_group.setLayout(ref_group_layout)
-            layout.addWidget(ref_group)
-
+            # ── Pièces et liaisons (import_une_source.py) ───────────────────────
             # Checkbox masquée toujours cochée — pour compatibilité _validate_and_accept
             self.auto_file_references_checkbox = QCheckBox()
             self.auto_file_references_checkbox.setChecked(True)
@@ -651,113 +575,9 @@ class ImportDialog(QDialog):
             # Mono-fichier : pas de zone de relations « par groupes » (chemin legacy)
             self._relations_groups_zone = None
 
-            # ── Section succession repliable (liens entre réfs uniquement) ──────
-            self.succ_replaces_input = None
-            self.succ_replaced_by_input = None
-            self.equiv_input = None
-            self._succ_button_group = None
-            self._succ_radio_files = []
-            self._equiv_checkboxes = []
             self._obsolete_checkboxes = []
             self._remplacee_par_inputs = []
-
-            succ_container = QWidget()
-            succ_container_layout = QVBoxLayout(succ_container)
-            succ_container_layout.setContentsMargins(0, 0, 0, 0)
-            succ_container_layout.setSpacing(4)
-
-            self._succ_toggle_btn = QPushButton("▼  Succession (optionnel)")
-            self._succ_toggle_btn.setFlat(True)
-            self._succ_toggle_btn.setCursor(Qt.PointingHandCursor)
-            self._succ_toggle_btn.setStyleSheet(
-                "QPushButton { color: #0066cc; font-size: 11px; text-align: left;"
-                " padding: 4px 6px; border: none; background: transparent; }"
-                "QPushButton:hover { color: #004499; text-decoration: underline; }"
-            )
-            self._succ_toggle_btn.clicked.connect(self._toggle_succ)
-            succ_container_layout.addWidget(self._succ_toggle_btn)
-
-            self._succ_content = QWidget()
-            self._succ_content.setStyleSheet(
-                StyleManager.CADRE_GRIS_CLAIR
-            )
-            succ_layout = QVBoxLayout(self._succ_content)
-            succ_layout.setContentsMargins(12, 8, 12, 8)
-            succ_layout.setSpacing(6)
-
-            succ_info = QLabel("Déclarez ici si cette référence est liée à une succession de pièces déjà en base.")
-            succ_info.setStyleSheet(
-                "color: #666; font-style: italic; padding: 4px; background: transparent; border: none;"
-            )
-            succ_info.setWordWrap(True)
-            succ_layout.addWidget(succ_info)
-
-            row1 = QHBoxLayout()
-            lbl1 = QLabel("Cette réf. remplace :")
-            lbl1.setStyleSheet(StyleManager.TEXTE_GRAS_TRANSPARENT)
-            lbl1.setFixedWidth(240)
-            row1.addWidget(lbl1)
-            self.succ_replaces_input = RefChipsInput("Anciennes réfs remplacées par cette réf, séparées par un espace (ex : REF123 REF124)", max_refs=None)
-            self.succ_replaces_input.setMinimumHeight(30)
-            row1.addWidget(self.succ_replaces_input)
-            succ_layout.addLayout(row1)
-
-            row2 = QHBoxLayout()
-            lbl2 = QLabel("Cette réf. est remplacée par :")
-            lbl2.setStyleSheet(StyleManager.TEXTE_GRAS_TRANSPARENT)
-            lbl2.setFixedWidth(240)
-            row2.addWidget(lbl2)
-            self.succ_replaced_by_input = RefChipsInput("Nouvelle réf. qui remplace cette réf. (ex : REF456)", max_refs=1)
-            self.succ_replaced_by_input.setMinimumHeight(30)
-            self.succ_replaced_by_input.setToolTip(
-                "Une seule réf. : une pièce ne peut être remplacée que par une autre.\n"
-                "(Plusieurs réfs. de remplacement interchangeables → déclarez-les\n"
-                "équivalentes entre elles.)")
-            row2.addWidget(self.succ_replaced_by_input)
-            succ_layout.addLayout(row2)
-
-            row3 = QHBoxLayout()
-            lbl3 = QLabel("Cette réf. est équivalente à :")
-            lbl3.setStyleSheet(StyleManager.TEXTE_GRAS_TRANSPARENT)
-            lbl3.setFixedWidth(240)
-            row3.addWidget(lbl3)
-            self.equiv_input = RefChipsInput("Réfs équivalentes à cette réf, séparées par un espace (ex : REF789 REF790)", max_refs=None)
-            self.equiv_input.setMinimumHeight(30)
-            row3.addWidget(self.equiv_input)
-            succ_layout.addLayout(row3)
-
-            if self._fiche is not None:
-                # Relations de la fiche : retirer une référence ne l'écrit pas (une
-                # équivalente retirée est écartée), en ajouter une l'écrit
-                succ_info.setText("Relations lues sur la fiche. Retirez une référence "
-                                  "erronée, ajoutez-en une au besoin.")
-                self.succ_replaces_input.set_refs(self._fiche.remplace())
-                self.succ_replaced_by_input.set_refs(self._fiche.remplacee_par())
-                self.equiv_input.set_refs(self._fiche.equivalentes())
-                succ_layout.addWidget(self.liste_paires)
-            elif self.import_config.files and self.import_config.files[0].relations_source:
-                # Relations proposées par la source (Agora) : simples propositions
-                proposees = self.import_config.files[0].relations_source
-                if proposees.get('info'):
-                    succ_info.setText(proposees['info'])
-                self.succ_replaces_input.set_refs(proposees.get('remplace') or [])
-                self.succ_replaced_by_input.set_refs(proposees.get('remplacee_par') or [])
-                self.equiv_input.set_refs(proposees.get('equivalentes') or [])
-            if self._fiche is None:
-                # Bloc du fournisseur collé : mêmes pré-remplissages qu'à plusieurs fichiers
-                self._construire_collage_bloc(succ_layout, position=1)
-                self.controle_associees = QLabel("")
-                self.controle_associees.setWordWrap(True)
-                self.controle_associees.setTextFormat(Qt.RichText)
-                self.controle_associees.linkActivated.connect(self._aller_a_la_carte_a_completer)
-                self.controle_associees.setVisible(False)
-                succ_layout.addWidget(self.controle_associees)
-                for chips in (self.succ_replaces_input, self.succ_replaced_by_input, self.equiv_input):
-                    chips.changed.connect(self._maj_controle_associees)
-                self.champ_associee.champ.changed.connect(self._maj_controle_associees)
-            self._succ_content.setVisible(True)
-            succ_container_layout.addWidget(self._succ_content)
-            layout.addWidget(succ_container)
+            self._construire_pieces(layout)
             layout.addStretch(1)  # absorbe l'espace restant → format_group reste à hauteur naturelle
 
         else:
@@ -765,9 +585,6 @@ class ImportDialog(QDialog):
             self.succ_replaces_input = None
             self.succ_replaced_by_input = None
             self.equiv_input = None
-            self._succ_button_group = None
-            self._succ_radio_files = []
-            self._equiv_checkboxes = []
             self._obsolete_checkbox = None
             self._obsolete_checkboxes = []
             self._remplacee_par_inputs = []
@@ -909,6 +726,10 @@ class ImportDialog(QDialog):
         buttons_layout.addWidget(self.preview_checkbox)
 
         buttons_layout.addStretch()
+        if self._pieces:
+            self.resume_pieces = QLabel()
+            self.resume_pieces.setStyleSheet(StyleManager.TEXTE_GRIS_MOYEN)
+            buttons_layout.addWidget(self.resume_pieces)
 
         try:
             import qtawesome as qta
@@ -1059,14 +880,17 @@ class ImportDialog(QDialog):
         self._update_references_display()
 
         # Autocomplétion pour les champs de succession (fichier unique)
-        self._setup_succession_autocomplete()
+        self._charger_completion()
         self._preremplir_lignee_source()
         self._pousser_cartes_relations()
         # Branchés une fois les cartes faites : à la construction, chaque champ
         # rempli aurait relancé le contrôle de toutes les cartes (192 PDF)
-        for _, champ in self._champs_associes:
-            champ.champ.changed.connect(self._maj_controle_associees)
+        # (une seule source : déjà branché, cf. _brancher_piece)
+        if not self._pieces:
+            for _, champ in self._champs_associes:
+                champ.champ.changed.connect(self._maj_controle_associees)
         self._maj_controle_associees()
+        self._maj_pieces()
 
     # --- Relations proposées par la source (Agora), plusieurs références ------------
     def _relations_proposees(self):
@@ -1112,7 +936,7 @@ class ImportDialog(QDialog):
         zone.ajouter_refs(boite, membres)
     
     # --- Coller les références du fournisseur (bloc collé) ---------------------------
-    def _construire_collage_bloc(self, rel_layout, position: Optional[int] = None):
+    def _construire_collage_bloc(self, rel_layout):
         """Bouton « Coller les références du fournisseur… », son panneau (caché) et
         le bilan de ce qui a été pré-rempli, au-dessus de la zone des relations."""
         import qtawesome as qta
@@ -1128,7 +952,8 @@ class ImportDialog(QDialog):
             "références : », « Références équivalentes : ») : les réf. associées, la lignée "
             "et les équivalentes sont pré-remplies, même pour les réf. sans fichier.")
         self.bouton_coller_bloc.toggled.connect(self._basculer_collage)
-        tete.addWidget(self.bouton_coller_bloc)
+        if not self._pieces:
+            tete.addWidget(self.bouton_coller_bloc)
         self.panneau_bloc = PanneauBlocFournisseur(statut=self._statut_ligne_bloc)
         self.panneau_bloc.appliquer.connect(self._appliquer_bloc)
         self.panneau_bloc.ferme.connect(lambda: self.bouton_coller_bloc.setChecked(False))
@@ -1139,20 +964,19 @@ class ImportDialog(QDialog):
         self.bilan_collage.setStyleSheet(StyleManager.BILAN_COLLAGE)
         self.bilan_collage.linkActivated.connect(self._oublier_paires_hors_lot)
         self.bilan_collage.setVisible(False)
-        if position is None:
+        # Une seule source : le bouton rejoint la ligne de titre de la frise affichée
+        if not self._pieces:
             rel_layout.addLayout(tete)
-            rel_layout.addWidget(self.panneau_bloc)
-            rel_layout.addWidget(self.bilan_collage)
-        else:
-            rel_layout.insertLayout(position, tete)
-            rel_layout.insertWidget(position + 1, self.panneau_bloc)
-            rel_layout.insertWidget(position + 2, self.bilan_collage)
+        rel_layout.addWidget(self.panneau_bloc)
+        rel_layout.addWidget(self.bilan_collage)
 
     def _basculer_collage(self, ouvert: bool):
         if ouvert:
             self.panneau_bloc.ouvrir()
         elif not self.panneau_bloc.isHidden():
             self.panneau_bloc.fermer()
+        if self._piece_active is not None:
+            self._piece_active.frise.replier(ouvert)
         zone = self._relations_groups_zone
         if zone is not None:
             # Panneau ouvert : la zone des lignées et groupes se replie. Leurs deux
@@ -1175,7 +999,11 @@ class ImportDialog(QDialog):
             QTimer.singleShot(0, self._ajuster_hauteur_fichier_unique)
 
     def _champs_par_reference(self) -> Dict[str, ChampReferenceAssociee]:
-        """{réf. de la carte : son champ « Réf. associée »} (cartes du lot)."""
+        """{réf. de la carte : son champ « Réf. associée »} (cartes du lot ; une seule
+        source : la pièce affichée, à laquelle le bloc collé s'applique)."""
+        if self._piece_active is not None:
+            champ = self._piece_active.champ_associee
+            return {champ.reference: champ} if champ.reference else {}
         return {champ.reference: champ for _, champ in self._champs_associes if champ.reference}
 
     def _statut_ligne_bloc(self, ligne) -> Tuple[bool, str]:
@@ -1334,14 +1162,15 @@ class ImportDialog(QDialog):
         return posees, hors_lot
 
     def _appliquer_bloc_fichier_seul(self, plan):
-        """Fichier seul : la pièce importée prend dans les champs de la section
-        Succession la place que le bloc lui donne (courante : ses anciennes et ses
+        """Une seule source : la pièce affichée prend dans les champs de sa frise
+        la place que le bloc lui donne (courante : ses anciennes et ses
         équivalentes ; ancienne : remplacée par la courante ; équivalente :
         équivalente à la courante). Les relations entre AUTRES références du bloc
         ne s'expriment pas ici : elles sont listées comme non posées. Les paires
         sans la pièce sont écrites à l'import."""
         from .champ_reference_associee import PROPOSEE_DEJA_LA, PROPOSEE_REMPLIE
-        champ = self.champ_associee
+        champ = self._piece_active.champ_associee
+        frise = self._piece_active.frise
         piece = champ.reference
         bilan, non_poses = [], []
         jumelles = {}
@@ -1370,30 +1199,31 @@ class ImportDialog(QDialog):
                 deja.add(frozenset(paire))
 
         def ajouter(chips, refs, libelle):
-            nouvelles = [r for r in refs if r and r != piece and r not in chips.refs()]
+            nouvelles = [r for r in refs if r and r != piece
+                         and r not in chips.refs() and r not in chips.fixes()]
             if nouvelles:
                 chips.add_refs(nouvelles)
                 bilan.append(f"{libelle} : " + " ".join(nouvelles))
 
         def remplacee_par(remplacante):
-            actuelles = self.succ_replaced_by_input.refs()
+            actuelles = frise.remplacee_par.fixes() or frise.remplacee_par.refs()
             if not actuelles:
-                self.succ_replaced_by_input.set_refs([remplacante])
+                frise.remplacee_par.set_refs([remplacante])
                 bilan.append(f"remplacée par {remplacante}")
             elif actuelles[0] != remplacante:
                 non_poses.append(f"remplacée par {remplacante} (déjà {actuelles[0]})")
 
         autres = []
         if role == 'courante':
-            ajouter(self.succ_replaces_input, plan.anciennes, "remplace")
-            ajouter(self.equiv_input, plan.equivalentes, "équivalente à")
+            ajouter(frise.remplace, plan.anciennes, "remplace")
+            ajouter(frise.equivalentes, plan.equivalentes, "équivalente à")
             for r in plan.remplacee_par[:1]:
                 remplacee_par(r)
         elif role == 'ancienne':
             remplacee_par(plan.courante)
             autres = [r for r in plan.anciennes + plan.equivalentes if r != place]
         elif role == 'equivalente':
-            ajouter(self.equiv_input, [plan.courante], "équivalente à")
+            ajouter(frise.equivalentes, [plan.courante], "équivalente à")
             autres = [r for r in plan.anciennes + plan.equivalentes if r != place]
         elif piece:
             non_poses.append(f"{piece} n'est pas dans le bloc : seules les paires sont reprises")
@@ -1463,20 +1293,22 @@ class ImportDialog(QDialog):
             return
         seul = zone is None
         from ..utils.rapprochement_fiche.associee import origine_associable
-        concernes = [c for _, c in self._champs_associes
+        champs = [c for _, c in self._champs_associes]
+        champs += [p.champ_associee for p in self._pieces_secondaires()]
+        concernes = [c for c in champs
                      if c.reference and (c.a_completer or c.valeur())]
-        sans = [c for _, c in self._champs_associes if c.a_completer]
+        sans = [c for c in champs if c.a_completer]
         appariees = {r for paire in self._paires_hors_lot for r in paire}
         # Réf. hors lot portée par une carte (sa jumelle, ou sa principale par ⇄)
-        appariees |= {c.valeur() for _, c in self._champs_associes if c.valeur()}
+        appariees |= {c.valeur() for c in champs if c.valeur()}
         if seul:
             # Fichier seul : les réf. des champs de la section Succession
             refs = []
-            for chips in (self.succ_replaces_input, self.succ_replaced_by_input, self.equiv_input):
+            for chips in (c for p in self._pieces for c in p.frise.champs.values()):
                 refs += [r for r in chips.refs() if r not in refs]
         else:
             refs = zone.refs_hors_lot()
-        pieces = {c.reference for _, c in self._champs_associes}
+        pieces = {c.reference for c in champs}
         hors_lot = [r for r in refs if r not in pieces and origine_associable(r)]
         hors_lot_sans = [r for r in hors_lot
                          if r not in appariees and not self._etat_paire_connue(r)]
@@ -1486,7 +1318,9 @@ class ImportDialog(QDialog):
         parts = []
         if sans:
             parts.append("<a href='carte'>" + (
-                "la pièce n'a pas de réf. associée" if seul else
+                "la pièce n'a pas de réf. associée" if seul and len(self._pieces) < 2 else
+                accorder(len(sans), "pièce sans réf. associée",
+                         "pièces sans réf. associée") if seul else
                 accorder(len(sans), "réf. du lot sans réf. associée",
                          "réf. du lot sans réf. associée")) + "</a>")
         if hors_lot_sans:
@@ -1513,7 +1347,11 @@ class ImportDialog(QDialog):
 
     def _aller_a_la_carte_a_completer(self, *_):
         """Clic sur « N réf. du lot sans réf. associée » : la 1ʳᵉ carte concernée."""
+        piece = next((p for p in self._pieces if p.champ_associee.a_completer), None)
+        if piece is not None:
+            self._montrer_piece(piece, curseur=False)
         champ = next((c for _, c in self._champs_associes if c.a_completer), None)
+        champ = piece.champ_associee if piece is not None else champ
         if champ is None:
             return
         defilement = champ.parentWidget()
@@ -1547,24 +1385,6 @@ class ImportDialog(QDialog):
             app_logger.warning(f"Zone de relations indisponible : {e}")
             return None
 
-    def _setup_succession_autocomplete(self):
-        """Configurer l'autocomplétion sur les champs de succession (fichier unique)."""
-        if self.succ_replaces_input is None:
-            return
-        if not self.import_manager or not hasattr(self.import_manager, 'db_manager'):
-            return
-        try:
-            rows = self.import_manager.db_manager.lister_refs_pieces() or []
-            ref_list = [r[0] for r in rows]
-            for field in [self.succ_replaces_input, self.succ_replaced_by_input, self.equiv_input]:
-                model = QStringListModel(ref_list, field)
-                completer = QCompleter(model, field)
-                completer.setCaseSensitivity(Qt.CaseInsensitive)
-                completer.setFilterMode(Qt.MatchContains)
-                field.setCompleter(completer)
-        except Exception as e:
-            app_logger.warning(f"Autocomplétion succession non disponible : {e}")
-
     def _set_preview_text(self, text: str):
         """Définit le texte de l'aperçu et ajuste la hauteur pour éviter l'ascenseur."""
         self.preview_text.setPlainText(text)
@@ -1577,15 +1397,6 @@ class ImportDialog(QDialog):
         marges = int(self.preview_text.document().documentMargin() * 2) + self.preview_text.frameWidth() * 2
         self.preview_text.setFixedHeight(max(n_lines * interligne + marges + 2, 30))
 
-
-    def _toggle_succ(self):
-        """Ouvre/ferme la section Succession."""
-        visible = not self._succ_content.isVisible()
-        self._succ_content.setVisible(visible)
-        self._ajuster_hauteur_fichier_unique()   # la section ouverte ne doit pas être écrasée
-        arrow = "▼" if visible else "▶"
-        text = self._succ_toggle_btn.text()
-        self._succ_toggle_btn.setText(arrow + text[1:])
 
     def _on_apply_to_individual_changed(self, state):
         """Gère le changement d'état de la case 'Appliquer aux références individuelles'"""
@@ -1731,6 +1542,8 @@ class ImportDialog(QDialog):
     
     def _validate_and_accept(self):
         """Valider la configuration et accepter"""
+        if not self._preparer_pieces():
+            return                      # contradiction affichée sous la frise
         config = ImportConfiguration(
             files=self.import_config.files,
             import_type=self.import_config.import_type
@@ -1741,6 +1554,7 @@ class ImportDialog(QDialog):
         self._collecter_mapping_colonnes(config)
         self._collecter_fiches(config)
         self._collecter_associees(config)
+        self._collecter_pieces_supplementaires(config)
 
         # Fiche du site sans code produit : la pièce est à saisir
         if self._fiche is not None and not any(
@@ -2258,14 +2072,16 @@ class ImportDialog(QDialog):
     def _collecter_associees(self, config: ImportConfiguration):
         """Réf. associées répondues, pour la référence que la pièce aura vraiment."""
         reponses, origines = {}, {}
+        a_lire = []
         for file, champ in self._champs_associes:
             saisie = (config.saisies_fiches or {}).get(file.path)
             if saisie is not None:
-                if not saisie.get('importer', True):
-                    continue
-                ref = saisie.get('ref') or ''
+                if saisie.get('importer', True):
+                    a_lire.append((saisie.get('ref') or '', champ))
             else:
-                ref = config.individual_references.get(file.path, '') or ''
+                a_lire.append((config.individual_references.get(file.path, '') or '', champ))
+        a_lire += [(p.reference(), p.champ_associee) for p in self._pieces_secondaires()]
+        for ref, champ in a_lire:
             repondu, associee = champ.reponse()
             if repondu and ref and ref == champ.reference:
                 # « ⇄ » sur un fichier : la paire s'inverse (l'associée est la principale),
@@ -2544,7 +2360,7 @@ class ImportDialog(QDialog):
             return
         all_ok = not any(w.is_mandatory_and_incomplete() for w in self._mapping_widgets)
         if hasattr(self, 'ok_btn'):
-            self.ok_btn.setEnabled(all_ok)
+            self.ok_btn.setEnabled(all_ok and not self._conflits_liaisons)
 
     # ── Helpers groupement et mapping (v3.30.0) ──────────────────────────────
 
