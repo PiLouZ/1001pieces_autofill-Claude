@@ -1,0 +1,613 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Maquettes : liaisons entre pièces à l'import</title>
+<style>
+/* Toutes les couleurs viennent de style_manager.py ou des couleurs métier ;
+   *-t = variante foncée réservée au texte (contraste 4,5:1 sur fond clair). */
+:root{
+  --bleu:#2980b9; --bleu-t:#1f6391; --bleu-f:#eaf3f9;
+  --orange:#e67e22; --orange-t:#9a4a06; --orange-f:#fdf1e6;
+  --violet:#8e44ad; --violet-t:#77358f; --violet-f:#f5edf8;
+  --vert:#27ae60; --vert-t:#1b6b3c; --vert-f:#e9f6ee;
+  --rouge:#c0392b; --rouge-t:#a5281b; --rouge-f:#fdecea;
+  --texte:#212529; --second:#565f67; --trait:#dee2e6; --champ:#ced4da; --fond:#f4f5f7;
+}
+*{box-sizing:border-box}
+body{margin:0;background:#e9ecef;color:var(--texte);font:13px/1.45 -apple-system,"Segoe UI",Helvetica,Arial,sans-serif;color-scheme:light}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid #0d6efd;outline-offset:1px}
+.page{width:1000px;margin:0 auto;padding:28px 0 60px}
+h1{font-size:23px;line-height:1.25;margin:0 0 6px}
+h2{font-size:19px;margin:0 0 6px}
+.intro{font-size:14px;max-width:820px;margin:0 0 6px;color:#343a40}
+.fictif{font-size:13px;color:#343a40;margin:0 0 18px;max-width:820px}
+.onglets{display:flex;gap:6px;border-bottom:1px solid #adb5bd;margin-bottom:20px}
+.onglets button,.onglets a{border:1px solid transparent;border-bottom:none;background:none;padding:9px 16px;border-radius:6px 6px 0 0;font-size:14px;color:#343a40;text-decoration:none}
+.onglets button:hover,.onglets a:hover{background:#dee2e6}
+.onglets [aria-selected=true]{background:white;border-color:#adb5bd;font-weight:600;color:var(--texte);margin-bottom:-1px;border-bottom:1px solid white}
+.principe{font-size:14px;margin:0 0 14px;max-width:860px}
+.etats{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:12px}
+.etats span{margin-right:2px;color:#343a40}
+.etats button{border:1px solid #adb5bd;background:#f8f9fa;border-radius:4px;padding:4px 10px;font-size:12px}
+.etats button[aria-pressed=true]{background:#343a40;color:white;border-color:#343a40}
+.etats .src{margin-left:auto}
+.notes{display:grid;grid-template-columns:1fr 1fr;gap:14px 32px;margin:20px 0 0}
+.notes h3{font-size:13px;margin:0 0 3px}
+.notes ul{margin:0;padding-left:18px}.notes p{margin:0}
+.reco{margin-top:40px;padding-top:24px;border-top:1px solid #adb5bd}
+.reco p{font-size:14px;max-width:820px}
+.reco table{border-collapse:collapse;width:100%;background:white;margin:14px 0}
+.reco th,.reco td{border:1px solid var(--trait);padding:7px 10px;text-align:left;vertical-align:top}
+.reco thead th{background:#f1f3f5}
+.reco li{margin-bottom:5px;font-size:14px}
+.reco ol,.reco ul{max-width:820px;padding-left:22px}
+kbd{font:11px/1 ui-monospace,Menlo,monospace;border:1px solid #adb5bd;border-radius:3px;padding:1px 4px;background:white;color:#343a40}
+
+/* ── Fenêtre ── */
+.fen{width:1000px;background:var(--fond);border:1px solid #9aa0a6;border-radius:9px;box-shadow:0 8px 26px rgba(33,37,41,.16);position:relative}
+.barre{height:28px;background:#e4e6e9;border-bottom:1px solid #cfd3d7;border-radius:8px 8px 0 0;display:flex;align-items:center;justify-content:center;font-weight:600;color:#495057;position:relative}
+.barre i{position:absolute;left:10px;width:12px;height:12px;border-radius:50%;background:#c4c8cc}
+.barre i:nth-child(2){left:30px}.barre i:nth-child(3){left:50px}
+.corps{padding:12px 16px 0}
+.donnees{background:white;border:1px solid #e3e6ea;border-radius:6px;margin-bottom:12px}
+.donnees table{border-collapse:collapse;width:100%;font-size:12px}
+.donnees th{background:#f1f3f5;text-align:left;font-weight:600;color:#495057}
+.donnees th,.donnees td{padding:4px 10px;border-bottom:1px solid #eef0f2}
+.donnees p{margin:0;padding:4px 10px;color:var(--second);font-size:12px}
+.carte{background:white;border:1px solid #e3e6ea;border-radius:8px;padding:12px 14px;position:relative}
+.pied{display:flex;align-items:center;gap:10px;padding:10px 16px;margin-top:12px;background:white;border-top:1px solid #e3e6ea;border-radius:0 0 8px 8px;min-height:54px}
+.bilan{flex:1;min-width:0;color:var(--second);font-size:12px}
+.bilan b{color:var(--texte);font-weight:600}
+.bilan .msg{color:#0a4fb8;display:block}
+.btn{border:1px solid var(--champ);background:#f8f9fa;border-radius:4px;padding:5px 14px;color:#343a40}
+.btn:hover{background:#e9ecef}
+.btn.ok{background:#198754;border-color:#198754;color:white;font-weight:600;padding:5px 20px}
+.btn.ok:hover{background:#157347}
+.btn.ok[aria-disabled=true]{background:#e9ecef;border-color:var(--champ);color:#565f67;cursor:not-allowed}
+.lien{border:none;background:none;color:#0a58ca;padding:2px 4px;border-radius:3px;font-size:12px;white-space:nowrap}
+.lien:hover{text-decoration:underline}
+svg.ic{width:12px;height:12px;flex:none;vertical-align:-1px}
+.x{border:none;background:none;color:#69747d;width:18px;height:18px;padding:0;border-radius:9px;display:inline-flex;align-items:center;justify-content:center;flex:none}
+.x:hover{background:var(--rouge-f);color:var(--rouge)}
+.x svg{width:9px;height:9px}
+
+/* ── Pièces ── */
+.pieces{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;align-items:center}
+.pc{display:flex;align-items:center;border:1px solid var(--champ);border-radius:6px;background:white;padding-right:5px}
+.pc>button:first-child{border:none;background:none;padding:6px 4px 6px 11px;display:flex;gap:7px;align-items:center;border-radius:6px;max-width:260px;text-align:left}
+.pc b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pc small{color:var(--second);font-size:11px;white-space:nowrap}
+.pc:hover{border-color:#868e96}
+.pc.sel{border-color:#0d6efd;background:#e7f1ff;box-shadow:inset 0 -2px 0 #0d6efd}
+.pc.sel small{color:#3f4d5c}
+.pc .al{color:var(--rouge)}
+.ajout{border:1px dashed #868e96;background:none;border-radius:6px;padding:6px 12px;color:#0a58ca;display:inline-flex;gap:6px;align-items:center;white-space:nowrap}
+.ajout:hover{background:#e7f1ff;border-color:#0d6efd}
+
+/* ── Identité ── */
+.ident{display:flex;align-items:center;gap:8px 14px;flex-wrap:nowrap}
+.ident label,.ident .bloc{display:flex;align-items:center;gap:6px;white-space:nowrap}
+.ident .l{font-weight:600}
+.ch{border:1px solid var(--champ);border-radius:4px;background:white;padding:4px 7px;height:28px;min-width:0}
+.ch::placeholder,.saisie input::placeholder{color:#69727a;opacity:1}
+.ref{width:186px;border:2px solid #0066cc;font-weight:600}
+.ref.err{border-color:#dc3545;background:#fff5f5}
+.fixe{background:#f0f8ff;border:1px solid var(--trait);border-radius:4px;color:#00529f;font-weight:600;padding:4px 9px;height:28px;display:inline-flex;gap:6px;align-items:center}
+.ident .lib{flex:1}.ident .lib input{flex:1;width:60px}
+.obs{color:var(--rouge-t)}
+.ident.deux{flex-wrap:wrap}.ident.deux .lib{flex:1 1 210px}
+.inv{border:1px solid var(--champ);background:#f8f9fa;border-radius:4px;width:28px;height:28px;color:#0066cc;padding:0}
+
+/* ── Pastilles et saisie ── */
+.past{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--c,#adb5bd);background:white;border-radius:12px;padding:0 4px 0 9px;height:24px;max-width:100%;white-space:nowrap}
+.past>span{overflow:hidden;text-overflow:ellipsis}
+.past svg.ic{color:var(--ct)}
+.past em{font-style:normal;font-size:11px;color:var(--second)}
+.past.base{background:#eceff1;border:1px dashed #868e96;padding-right:9px;color:#343a40}
+.past.base svg.ic{color:#565f67;width:10px;height:10px}
+.past.base em{color:#495057}
+.past.conf{border:2px solid var(--rouge);background:var(--rouge-f)}
+.past.conf svg.ic.w{color:var(--rouge)}
+.past[draggable=true]{cursor:grab}
+.past .va{border:none;background:none;padding:0;text-decoration:underline;text-underline-offset:2px;overflow:hidden;text-overflow:ellipsis}
+.saisie{display:flex;flex-wrap:wrap;gap:4px;align-items:center;border:1px solid var(--champ);background:white;border-radius:4px;padding:2px 4px;min-height:28px}
+.saisie:focus-within{border-color:#0d6efd;box-shadow:0 0 0 1px #0d6efd}
+.saisie input{border:none;outline:none;background:none;flex:1;min-width:110px;height:22px;padding:0 3px}
+.ac{position:absolute;z-index:20;background:white;border:1px solid #868e96;border-radius:4px;box-shadow:0 4px 12px rgba(33,37,41,.18);min-width:250px;padding:3px 0;font-size:12px}
+.ac div{padding:4px 10px;cursor:pointer;display:flex;gap:10px;justify-content:space-between;white-space:nowrap}
+.ac div small{color:var(--second);font-size:11px}
+.ac div.on{background:#0b5ed7;color:white}.ac div.on small{color:white}
+
+/* ── Alertes ── */
+.alerte{display:flex;gap:9px;margin-top:10px;border:1px solid var(--rouge);background:var(--rouge-f);border-radius:6px;padding:8px 11px;color:#7d1d13}
+.alerte.info{border-color:#f5c88a;background:#fff4e5;color:#7c2d12}
+.alerte svg.ic{width:15px;height:15px;margin-top:2px}
+.alerte .act{display:flex;gap:6px;margin-top:5px;flex-wrap:wrap}
+.alerte .btn{padding:2px 9px;font-size:12px;background:white}
+.outils{display:flex;align-items:center;gap:8px;margin-top:12px;flex-wrap:wrap}
+.outils .t{font-weight:600}.outils .t small,.gris{color:var(--second);font-weight:400;font-size:12px}
+.outils .d{margin-left:auto}
+.colle{border:1px solid #9ec5fe;background:#f3f8ff;border-radius:6px;padding:10px;margin-top:10px}
+.colle textarea{width:100%;height:92px;border:1px solid var(--champ);border-radius:4px;padding:6px;resize:none;margin:6px 0;display:block;background:white}
+.colle .act{display:flex;gap:8px;justify-content:flex-end}
+
+/* ── A : frise ── */
+.ouvre{border:1px solid var(--c);background:white;color:var(--ct);border-radius:5px;padding:4px 11px;display:inline-flex;gap:6px;align-items:center}
+.ouvre:hover{background:var(--cf)}
+.tR{--c:var(--bleu);--ct:var(--bleu-t);--cf:var(--bleu-f)}
+.tP{--c:var(--orange);--ct:var(--orange-t);--cf:var(--orange-f)}
+.tE{--c:var(--violet);--ct:var(--violet-t);--cf:var(--violet-f)}
+.frise{display:grid;grid-template-columns:282px 50px 1fr 50px 282px;margin-top:10px}
+.temps{font-size:11px;color:var(--second);text-align:center;padding-bottom:3px}
+.zone{border:1px solid var(--trait);border-top:3px solid var(--c);background:#fafbfc;border-radius:6px;padding:7px 9px 9px;min-height:112px;display:flex;flex-direction:column;gap:6px}
+.zone.plein{background:var(--cf);border-color:var(--c)}
+.zone.survol{outline:2px dashed var(--c);outline-offset:2px}
+.zone h4,.eq h4{margin:0;font-size:13px;color:var(--ct);display:flex;gap:6px;align-items:center;white-space:nowrap}
+.zone h4 small,.eq h4 small{font-weight:400;color:var(--second);font-size:11px;margin-left:auto}
+.lot{display:flex;flex-wrap:wrap;gap:4px;max-height:82px;overflow:auto}
+.fl{align-self:center;height:22px;width:50px}
+.centre{border:2px solid var(--vert);background:var(--vert-f);border-radius:8px;padding:10px;text-align:center;display:flex;flex-direction:column;justify-content:center;gap:2px;min-height:112px}
+.centre b{font-size:16px;overflow-wrap:anywhere;line-height:1.25}
+.centre .st{font-size:12px;color:var(--vert-t);display:block}
+.centre .st.dev{color:var(--rouge-t)}
+.vert{grid-column:3;height:20px;width:22px;margin:0 auto;display:block}
+.eq{grid-column:1/-1;border:1px solid var(--trait);border-left:3px solid var(--c);background:#fafbfc;border-radius:6px;padding:7px 9px;display:flex;gap:10px;align-items:center}
+.eq.plein{background:var(--cf);border-color:var(--c)}
+.eq.survol{outline:2px dashed var(--c);outline-offset:2px}
+.eq h4{width:112px;flex:none}.eq .lot{flex:0 1 auto}.eq .saisie{flex:1;min-width:210px}
+
+/* ── B : saisie unique ── */
+.deuxcol{display:grid;grid-template-columns:232px 1fr;gap:12px}
+.liste{display:flex;flex-direction:column;gap:5px}
+.liste .pc>button:first-child{flex:1;max-width:none;flex-direction:column;align-items:flex-start;gap:0;min-width:0}
+.liste .pc b{max-width:180px}
+.phrase{display:flex;align-items:center;gap:8px;margin-top:8px}
+.phrase .saisie{flex:1}
+.choix{display:flex;align-items:center;gap:6px;margin-top:8px;flex-wrap:wrap}
+.choix .ouvre:disabled{border-color:var(--champ);color:#69727a;background:#f1f3f5;cursor:not-allowed}
+.choix .ouvre.pre{background:var(--cf);box-shadow:inset 0 0 0 1px var(--c)}
+.reg{width:100%;border-collapse:collapse;margin-top:10px;table-layout:fixed}
+.reg th{text-align:left;font-size:11px;color:var(--second);font-weight:600;padding:3px 8px;border-bottom:1px solid var(--trait)}
+.reg td{padding:3px 8px;border-bottom:1px solid #eef0f2;height:31px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.reg tr.base td{background:#eceff1;color:#343a40}
+.reg tr.conf td{background:var(--rouge-f)}
+.reg .ty{display:flex;gap:7px;align-items:center;color:var(--ct);font-weight:600}
+.reg select{border:1px solid var(--champ);background:white;border-radius:4px;padding:2px 4px;color:var(--ct);font-weight:600}
+.defil{max-height:200px;overflow:auto}
+
+/* ── C : schéma ── */
+.toile{position:relative;height:246px;border:1px solid var(--champ);border-radius:6px;background:#fbfcfd;overflow:auto;margin-top:8px}
+.toile svg.traits{position:absolute;left:0;top:0;pointer-events:none}
+.toile svg.traits g{pointer-events:auto;cursor:pointer}
+.nd{position:absolute;width:158px;height:42px;border:1px solid #868e96;border-radius:6px;background:white;padding:3px 8px;text-align:left;line-height:1.3;display:block}
+.nd b,.nd small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nd b{font-weight:600}.nd small{font-size:11px;color:var(--second)}
+.nd.ext b{font-weight:400}
+.nd.pi{border:2px solid var(--vert);background:var(--vert-f)}
+.nd.sel{border-color:#0d6efd;background:#e7f1ff;box-shadow:0 0 0 2px #9ec5fe}
+.nd.base{border-style:dashed;background:#eceff1}
+.nd.conf{border:2px solid var(--rouge);background:var(--rouge-f)}
+.nd.pi small,.nd.sel small,.nd.base small,.nd.conf small{color:#3f484f}
+.nd.cible{border:2px dashed #0d6efd;cursor:crosshair}
+.poig{position:absolute;width:24px;height:24px;border-radius:12px;border:1px solid #0d6efd;background:white;color:#0d6efd;padding:0;display:flex;align-items:center;justify-content:center;z-index:3}
+.poig:hover,.poig.on{background:#0d6efd;color:white}
+.nx{position:absolute;z-index:3;background:white;border:1px solid var(--champ)}
+.bulle{position:absolute;z-index:10;background:white;border:1px solid #495057;border-radius:7px;box-shadow:0 5px 16px rgba(33,37,41,.22);padding:10px 12px;width:456px}
+.bulle p{margin:0 0 8px}.bulle .choix{margin:0}
+.legende{display:flex;gap:16px;font-size:11px;color:#495057;margin-top:6px;flex-wrap:wrap}
+.legende span{display:inline-flex;gap:5px;align-items:center}
+.vide{color:var(--second)}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div class="page">
+<h1>Lier les pièces au moment de l'import : trois propositions</h1>
+<p class="intro">Les trois maquettes répondent au même besoin : associer plusieurs pièces à une liste d'appareils, puis gérer les liaisons de chacune. Elles se manipulent : saisissez, ajoutez, retirez, changez de pièce.</p>
+<p class="fictif"><b>Données fictives.</b> Seuls l'appareil K127.4.DPAJ.10 et les pièces S136AA2016AJ et S136AA2413 viennent de votre exemple. Toutes les autres références, tous les libellés et toutes les liaisons, y compris « déjà en base », sont inventés. Rien n'est enregistré.</p>
+<nav class="onglets" role="tablist" id="onglets">
+  <button role="tab" data-tab="a">1. La frise</button>
+  <button role="tab" data-tab="b">2. La saisie unique</button>
+  <button role="tab" data-tab="c">3. Le schéma</button>
+  <a href="#reco">Recommandation</a>
+</nav>
+
+<section data-pan="a">
+  <h2>1. La frise : chaque liaison a sa place</h2>
+  <p class="principe">La pièce sélectionnée est au centre. Ce qu'elle remplace est à gauche, ce qui la remplace est à droite, ses équivalentes sont dessous. On écrit directement à l'endroit voulu : la position donne le sens de la liaison.</p>
+  <div class="etats" data-etats="a"></div><div class="fen" id="fa" data-w="a"></div>
+  <div class="notes">
+    <div><h3>Points forts</h3><ul><li>Le sens « ancienne vers nouvelle » se lit sans réfléchir : c'est l'erreur la plus coûteuse à la saisie.</li><li>Une seule action par liaison : écrire dans la bonne zone.</li><li>Mêmes trois familles, mêmes couleurs et mêmes raccourcis que le gestionnaire de pièces.</li><li>Sans liaison, il ne reste qu'une ligne de trois boutons.</li></ul></div>
+    <div><h3>Limite</h3><p>On ne voit les liaisons que d'une pièce à la fois. Les onglets indiquent combien chacune en a, et signalent les contradictions.</p>
+    <h3 style="margin-top:12px">Difficulté en PyQt5 : modérée</h3><p>Trois <code>RefChipsInput</code> existants dans des <code>QFrame</code>, un <code>QGridLayout</code>, et deux petits widgets peints au <code>QPainter</code> pour les flèches. Le glisser-déposer entre zones existe déjà dans <code>RefChipsInput</code> (en copie : il faudra le passer en déplacement). À écrire : la barre des pièces et les pastilles « en base ».</p></div>
+    <div><h3>Au clavier</h3><p><kbd>Ctrl</kbd> <kbd>1</kbd> équivalente, <kbd>Ctrl</kbd> <kbd>2</kbd> remplace, <kbd>Ctrl</kbd> <kbd>3</kbd> remplacée par (⌘ dans l'application sur Mac). <kbd>Espace</kbd> ou <kbd>Entrée</kbd> crée la pastille, <kbd>Retour arrière</kbd> retire la dernière.</p></div>
+    <div><h3>À essayer</h3><p>État « Contradiction », puis un des boutons proposés. Ou faites glisser une pastille d'une zone à l'autre pour corriger une erreur.</p></div>
+  </div>
+</section>
+
+<section data-pan="b" hidden>
+  <h2>2. La saisie unique : la référence d'abord, le lien ensuite</h2>
+  <p class="principe">Un seul champ pour tout. On tape ou on colle une ou plusieurs références, puis on dit ce qu'elles sont. Les liaisons s'alignent dans un tableau où chacune peut changer de type sans être ressaisie.</p>
+  <div class="etats" data-etats="b"></div><div class="fen" id="fb" data-w="b"></div>
+  <div class="notes">
+    <div><h3>Points forts</h3><ul><li>Très rapide au clavier, y compris pour coller dix références d'un coup.</li><li>Se tromper de type se corrige par la liste déroulante de la ligne.</li><li>Le tableau a la place d'afficher le libellé et l'origine de chaque référence.</li></ul></div>
+    <div><h3>Limite</h3><p>Deux temps pour chaque liaison, et le sens se lit dans les mots : « remplace » et « remplacée par » restent faciles à confondre. C'est aussi la moins visuelle des trois.</p>
+    <h3 style="margin-top:12px">Difficulté en PyQt5 : faible</h3><p>Un <code>RefChipsInput</code>, trois <code>QPushButton</code> et un tableau avec une <code>QComboBox</code> par ligne. Aucun dessin.</p></div>
+    <div><h3>Au clavier</h3><p>Référence, <kbd>Entrée</kbd>, puis <kbd>E</kbd> équivalente, <kbd>R</kbd> remplace ou <kbd>P</kbd> remplacée par. <kbd>Entrée</kbd> reprend le dernier type choisi. <kbd>Espace</kbd> permet d'enchaîner plusieurs références avant de choisir.</p></div>
+    <div><h3>À essayer</h3><p>Tapez <code>S136AA1</code>, choisissez une proposition, puis appuyez sur <kbd>R</kbd>.</p></div>
+  </div>
+</section>
+
+<section data-pan="c" hidden>
+  <h2>3. Le schéma : toutes les pièces et leurs liens d'un coup d'œil</h2>
+  <p class="principe">Toutes les pièces de l'import sont sur une même surface. On relie deux références en cliquant sur l'une puis sur l'autre, et on clique sur un trait pour le modifier. Le placement est automatique : les anciennes à gauche, les récentes à droite.</p>
+  <div class="etats" data-etats="c"></div><div class="fen" id="fc" data-w="c"></div>
+  <div class="notes">
+    <div><h3>Points forts</h3><ul><li>La seule vue qui montre toutes les pièces ensemble, donc les liens entre elles.</li><li>Une contradiction saute aux yeux : deux flèches partent de la même référence.</li><li>Relier deux pièces de l'import ne demande aucune saisie.</li></ul></div>
+    <div><h3>Limite</h3><p>Surface vide et disproportionnée pour une ou deux liaisons, et défilement au-delà d'une douzaine de références. La saisie au clavier passe par un champ à part, moins direct que les deux autres propositions.</p>
+    <h3 style="margin-top:12px">Difficulté en PyQt5 : élevée</h3><p>Placement automatique, tracé et clic sur les traits au <code>QPainter</code> (ou <code>QGraphicsView</code>), navigation au clavier à construire entièrement. C'est aussi la plus longue à tester.</p></div>
+    <div><h3>Au clavier</h3><p>Champ « Ajouter une référence », <kbd>Entrée</kbd>, puis <kbd>E</kbd>, <kbd>R</kbd> ou <kbd>P</kbd>. <kbd>Échap</kbd> annule une liaison commencée.</p></div>
+    <div><h3>À essayer</h3><p>État « Deux pièces liées » : cliquez sur le rond bleu de la pièce sélectionnée, puis sur l'autre pièce. Cliquez ensuite sur un trait.</p></div>
+  </div>
+</section>
+
+<section class="reco" id="reco">
+  <h2>Recommandation : la frise, avec un emprunt à la saisie unique</h2>
+  <p>La frise est la seule des trois à réunir deux qualités : le sens de la liaison se voit, et une liaison se crée en un seul geste. Elle prolonge ce que vous utilisez déjà dans le gestionnaire de pièces, et l'essentiel de ses composants existe.</p>
+  <table>
+    <thead><tr><th></th><th>1. Frise</th><th>2. Saisie unique</th><th>3. Schéma</th></tr></thead>
+    <tbody>
+    <tr><th>Une pièce, aucune liaison</th><td>Une ligne de boutons en plus</td><td>Un champ en plus</td><td>Un lien en plus</td></tr>
+    <tr><th>Gestes pour une liaison</th><td>Écrire dans la zone</td><td>Écrire, puis choisir le lien</td><td>Écrire puis choisir, ou relier deux cases</td></tr>
+    <tr><th>Sens du remplacement</th><td>Donné par la position</td><td>Donné par les mots</td><td>Donné par la flèche</td></tr>
+    <tr><th>Vue sur plusieurs pièces</th><td>Une à la fois, avec compteurs</td><td>Une à la fois, avec compteurs</td><td>Toutes ensemble</td></tr>
+    <tr><th>Réalisation en PyQt5</th><td>Modérée</td><td>Faible</td><td>Élevée</td></tr>
+    </tbody>
+  </table>
+  <p><b>L'emprunt :</b> un clic droit sur une pastille de la frise proposerait « Passer en équivalente », « Passer en remplacée par », comme la liste déroulante de la proposition 2. La correction d'une erreur ne dépendrait alors pas du glisser-déposer. Ce menu n'est pas dans la maquette.</p>
+  <p><b>Le schéma</b> est séduisant, mais il répond surtout à la question « comment tout cela est-il relié ? », qui se pose après l'import plutôt que pendant. Il aurait davantage sa place, en lecture, dans le gestionnaire de pièces.</p>
+  <h2 style="margin-top:26px">À trancher avant de coder</h2>
+  <ol>
+    <li><b>Équivalente partagée.</b> Si deux pièces de l'import reçoivent la même équivalente, elles deviennent équivalentes entre elles, puisqu'une référence n'appartient qu'à un groupe. Les maquettes préviennent sans bloquer. Est-ce suffisant ?</li>
+    <li><b>Remplaçante déjà en base.</b> Les maquettes interdisent d'en déclarer une autre à l'import. Faut-il plutôt renvoyer vers le gestionnaire de pièces ?</li>
+    <li><b>Retirer une pièce qui porte des liaisons.</b> Les maquettes la retirent aussitôt, avec un lien « Annuler ». Préférez-vous une confirmation ?</li>
+    <li><b>Coller plusieurs références dans le champ « Réf. ».</b> Les maquettes créent une pièce par référence. Est-ce le comportement attendu ?</li>
+    <li><b>Même référence à la fois ancienne et équivalente.</b> Les maquettes l'acceptent. Faut-il avertir ?</li>
+  </ol>
+</section>
+</div>
+
+<script>
+'use strict';
+/* ═════ Données fictives ═════ */
+const LIB={'S136AA2016AJ':'Joint de porte','S136AA2413':'Joint de porte, version B','S136AA1987':'Joint de porte (ancien)','S136AA1702':'Joint de porte (ancien)','S136AA1540':'Joint magnétique','S136AA3105':'Joint de porte, série 3','S136AA3350':'Joint de porte, série 4','S136BB0042':'Joint adaptable','S136BB0077':'Joint adaptable','481010500001':'Pompe de vidange','C00900001':'Pompe de vidange'};
+const TYPES={R:{cle:'remplace',nom:'remplace',titre:'Remplace',ic:'histo',k:'R'},P:{cle:'par',nom:'remplacée par',titre:'Remplacée par',ic:'fleche',k:'P'},E:{cle:'eq',nom:'équivalente à',titre:'Équivalente à',ic:'echange',k:'E'}};
+const s=(o,n)=>({t:'s',o,n}), e=(a,b)=>({t:'e',a,b});
+const P=(id,ref,libelle='',x={})=>({id,ref,libelle,obs:false,jum:'',inv:false,groupe:'',...x});
+const ETATS={
+ seule:['Une pièce, aucune liaison',()=>({pieces:[P(1,'S136AA2016AJ')],links:[],base:[]})],
+ deux:['Deux pièces indépendantes',()=>({pieces:[P(1,'S136AA2016AJ','Joint de porte'),P(2,'S136AA2413','Joint de porte, version B')],links:[s('S136AA1987','@1'),s('S136AA1702','@1'),e('@1','S136BB0042'),s('@2','S136AA3105')],base:[]})],
+ liees:['Deux pièces liées',()=>({pieces:[P(1,'S136AA2016AJ','Joint de porte'),P(2,'S136AA2413','Joint de porte, version B')],links:[s('S136AA1987','@1'),s('@1','@2'),e('@2','S136BB0077')],base:[]})],
+ base:['Liaisons déjà en base',()=>({pieces:[P(1,'S136AA2016AJ','Joint de porte'),P(2,'S136AA2413')],links:[s('S136AA1987','@1'),e('@1','S136XX9001')],base:[s('S136AA1540','S136AA2016AJ'),s('S136AA2016AJ','S136AA3105'),e('S136AA2016AJ','S136BB0042')]})],
+ conflit:['Contradiction',()=>({pieces:[P(1,'S136AA2016AJ','Joint de porte'),P(2,'S136AA2413','Joint de porte, version B')],links:[s('S136AA1987','@1'),s('S136AA1987','@2'),e('@1','S136BB0042')],base:[]})],
+ boucle:['Boucle',()=>({pieces:[P(1,'S136AA2016AJ','Joint de porte'),P(2,'S136AA2413')],links:[s('@1','@2'),s('S136AA3105','@1'),s('@2','S136AA3105')],base:[]})],
+ whirl:['Réf. associée',()=>({pieces:[P(1,'481010500001','Pompe de vidange',{jum:'C00900001'}),P(2,'S136AA2413')],links:[],base:[]})]
+};
+/* ═════ Icônes (équivalents Font Awesome 5 solid indiqués) ═════ */
+const IC={
+ histo:'<path d="M3 8a5.5 5.5 0 1 1 1.6 3.9M3 3.5V8h4.2M8.5 5.3V8.6l2.2 1.4"/>', /* fa5s.history */
+ fleche:'<path d="M2 8h11M9 3.8 13.2 8 9 12.2"/>',                    /* fa5s.arrow-right */
+ echange:'<path d="M2 5.5h11M10.3 2.8 13 5.5M14 10.5H3M5.7 13.2 3 10.5"/>', /* fa5s.exchange-alt */
+ plus:'<path d="M8 2.5v11M2.5 8h11"/>', croix:'<path d="M3 3l10 10M13 3 3 13"/>', /* plus, times */
+ verrou:'<rect x="3" y="7" width="10" height="7" rx="1.2" fill="currentColor"/><path d="M5 7V5a3 3 0 0 1 6 0v2"/>', /* lock */
+ alerte:'<path d="M8 1.8 15 14H1zM8 6v4M8 11.8v.4"/>',  /* exclamation-triangle */
+ info:'<circle cx="8" cy="8" r="6.4"/><path d="M8 7.2v4M8 4.6v.4"/>', /* info-circle */
+ colle:'<path d="M5.5 3H3.5v11h9V3h-2M5.5 1.8h5v2.7h-5zM6 8h4M6 11h4"/>', /* paste */
+ maillon:'<path d="M6.8 9.2l2.6-2.6M7.5 4.8l1.7-1.7a2.6 2.6 0 0 1 3.7 3.7l-1.7 1.7M8.5 11.2l-1.7 1.7a2.6 2.6 0 0 1-3.7-3.7l1.7-1.7"/>', /* link */
+ boite:'<path d="M2 5l6-3 6 3v6.5L8 14.5 2 11.5zM2 5l6 3 6-3M8 8v6.5"/>', /* box */
+ fichier:'<path d="M3.5 1.5h6l3 3v10h-9zM9.5 1.5v3h3"/>' /* file */
+};
+const ic=(n,c='')=>`<svg class="ic ${c}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[n]}</svg>`;
+const h=t=>String(t??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const pl=(n,m)=>`${n} ${m}${n>1?'s':''}`;
+
+/* ═════ Modèle ═════ */
+const S={};
+function charge(w,etat){
+  const src=S[w]?S[w].src:'collage';
+  S[w]={...ETATS[etat][1](),etat,src,sel:1,nid:3,ouvert:{},attente:[],dern:'R',msg:'',annul:null,colle:false,lie:null,bulle:null,texte:''};
+}
+const cur=W=>W.pieces.find(p=>p.id===W.sel);
+const piece=(W,x)=>W.pieces.find(p=>x==='@'+p.id||(p.ref&&x===p.ref));
+const nom=(W,x)=>x[0]==='@'?(piece(W,x)?.ref||'(réf. à saisir)'):x;
+const toutes=W=>[...W.base.map(l=>({...l,base:true})),...W.links];
+function vue(W,p){
+  const v={R:[],P:[],E:[]}, moi=x=>piece(W,x)===p;
+  const met=(t,x,l)=>{const n=nom(W,x);if(!v[t].some(i=>i.ref===n))v[t].push({ref:n,l,base:!!l.base,p:piece(W,x)})};
+  for(const l of toutes(W)){
+    if(l.t==='s'){ if(moi(l.n))met('R',l.o,l); if(moi(l.o))met('P',l.n,l); }
+    else { if(moi(l.a))met('E',l.b,l); if(moi(l.b))met('E',l.a,l); }
+  }
+  return v;
+}
+const nb=(W,p)=>{const v=vue(W,p);return v.R.length+v.P.length+v.E.length};
+function lier(W,p,type,refs){
+  let n=0; const dit=[];
+  for(const r of refs){
+    const q=piece(W,r), v=vue(W,p);
+    if(q===p){dit.push('Une référence ne peut pas être liée à elle-même.');continue}
+    const deja=v[type].find(i=>i.ref===r);
+    if(deja){dit.push(`${r} : liaison déjà ${deja.base?'en base':'présente'}.`);continue}
+    if(type==='P'&&v.P.length){dit.push(`${p.ref||'Cette pièce'} a déjà une remplaçante : ${v.P[0].ref}.`);continue}
+    const a='@'+p.id,b=q?'@'+q.id:r;
+    W.links.push(type==='R'?s(b,a):type==='P'?s(a,b):e(a,b)); n++;
+  }
+  W.msg=dit.join(' '); return n;
+}
+const retire=(W,p,type,ref)=>{W.links=W.links.filter(l=>!vue({...W,base:[],links:[l]},p)[type].some(i=>i.ref===ref))};
+function controle(W){
+  const conf=[],infos=[],refs=new Set(); let succ={};
+  for(const l of toutes(W)) if(l.t==='s'){const o=nom(W,l.o),n=nom(W,l.n);(succ[o]=succ[o]||[]);if(!succ[o].some(i=>i.n===n))succ[o].push({n,l})}
+  for(const o in succ) if(succ[o].length>1){
+    refs.add(o);
+    conf.push({txt:`<b>${h(o)}</b> aurait ${succ[o].length} remplaçantes : ${succ[o].map(i=>h(i.n)).join(' et ')}. Une référence n'en a qu'une seule.`,
+      act:succ[o].some(i=>i.l.base)?succ[o].filter(i=>i.l.base).map(i=>({t:'Garder '+i.n+' (en base)',o,n:i.n})):succ[o].map(i=>({t:'Garder '+i.n,o,n:i.n}))});
+  }
+  const vus=new Set();
+  for(const d in succ){let ch=[],r=d;while(succ[r]?.length===1&&!ch.includes(r)){ch.push(r);r=succ[r][0].n}
+    if(ch.includes(r)){const b=ch.slice(ch.indexOf(r)),c=[...b].sort().join();if(!vus.has(c)){vus.add(c);b.forEach(x=>refs.add(x));
+      conf.push({txt:`Les remplacements tournent en rond : ${[...b,r].map(x=>`<b>${h(x)}</b>`).join(' → ')}. Retirez l'un des liens.`,
+       act:b.filter(x=>!succ[x][0].l.base).map(x=>({t:`Retirer ${x} → ${succ[x][0].n}`,o:x,n:null}))})}}}
+  const doubl=W.pieces.filter((p,i)=>p.ref&&W.pieces.findIndex(q=>q.ref===p.ref)!==i);
+  doubl.forEach(p=>conf.push({txt:`La pièce <b>${h(p.ref)}</b> figure deux fois dans la liste.`,act:[{t:'Retirer le doublon',pid:p.id}]}));
+  // Équivalente partagée : les deux pièces rejoindraient le même groupe
+  for(let i=0;i<W.pieces.length;i++)for(let j=i+1;j<W.pieces.length;j++){
+    const a=W.pieces[i],b=W.pieces[j],va=vue(W,a).E,vb=vue(W,b).E;
+    const c=va.find(x=>vb.some(y=>y.ref===x.ref)); if(c&&!va.some(x=>x.p===b)) infos.push(`<b>${h(a.ref)}</b> et <b>${h(b.ref)}</b> partagent l'équivalente ${h(c.ref)} : elles deviendront équivalentes entre elles.`);
+  }
+  return {conf,infos,refs};
+}
+/* Mêmes groupes que l'application ; formes simplifiées pour la maquette */
+const groupe=p=>p.groupe||(/^48\d{10}$/.test(p.ref)?'Whirlpool':/^C00\d{6}$/.test(p.ref)?'Indesit':/^\d{10}$/.test(p.ref)?'Beko':'');
+
+/* ═════ Morceaux communs ═════ */
+const etiq=i=>i.p?'<em>pièce de l\'import</em>':i.base?'':LIB[i.ref]?'':'<em>à créer</em>';
+function pastille(W,i,type,C,glisse){
+  const c=C.refs.has(i.ref)&&type!=='E'||(type==='P'&&C.refs.has(cur(W).ref)&&!i.base&&C.refs.has(i.ref));
+  const corps=i.p?`<button class="va" data-act="sel" data-id="${i.p.id}" title="Afficher les liaisons de ${h(i.ref)}">${h(i.ref)}</button>`:`<span>${h(i.ref)}</span>`;
+  return `<span class="past ${i.base?'base':''} ${c?'conf':''}" title="${h(LIB[i.ref]||(i.base?'':'Référence inconnue : elle sera créée à l\'import'))}${i.base?' (déjà en base, non modifiable ici)':''}" ${glisse&&!i.base?`draggable="true" data-ref="${h(i.ref)}" data-type="${type}"`:''}>${i.base?ic('verrou'):c?ic('alerte','w'):''}${corps}${i.base?'<em>en base</em>':etiq(i)}${i.base?'':`<button class="x" data-act="ret" data-type="${type}" data-ref="${h(i.ref)}" aria-label="Retirer ${h(i.ref)}" title="Retirer">${ic('croix')}</button>`}</span>`;
+}
+const champ=(k,aide,extra='')=>`<input data-k="${k}" data-lien="${k}" placeholder="${h(aide)}" aria-label="${h(aide)}" autocomplete="off" spellcheck="false" ${extra}>`;
+function identite(W,deux){
+  const p=cur(W),g=groupe(p),fixe=W.src==='fichier'&&p.id===1;
+  let j='';
+  if(g){const autres=['Whirlpool','Indesit','Beko'].filter(x=>x!==g).join(' / ');
+    j=`<span class="bloc">${p.jum?`<button class="inv" data-act="inv" title="Inverser : la réf. associée devient la principale" aria-label="Inverser la principale et l'associée">${ic('echange')}</button>`:''}<span class="l">${p.inv?'Réf. principale':'Réf. associée'}</span><span class="saisie" style="width:${p.jum?132:158}px">${p.jum?`<span class="past" style="--c:#8e44ad"><span>${h(p.jum)}</span><button class="x" data-act="retj" aria-label="Retirer ${h(p.jum)}">${ic('croix')}</button></span>`:champ('jum','Réf. '+autres)}</span></span>`;
+  } else if(p.ref) j=p.choixG?`<span class="bloc"><select class="ch" data-chg="groupe" data-k="groupe" aria-label="Groupe de cette référence"><option value="">Groupe ?</option><option>Whirlpool</option><option>Indesit</option><option>Beko</option></select></span>`:`<button class="lien" data-act="assoc" title="Forme non reconnue : indiquez son groupe (Whirlpool, Indesit ou Beko) pour lui donner une réf. associée">Associer…</button>`;
+  return `<div class="ident ${deux?'deux':''}"><label><span class="l">Réf.</span>${fixe?`<span class="fixe" title="Référence lue dans le nom du fichier">${ic('fichier')}${h(p.ref)}</span>`:`<input class="ch ref ${W.manque===p.id&&!p.ref?'err':''}" data-k="ref" value="${h(p.ref)}" placeholder="Référence de la pièce" autocomplete="off" spellcheck="false">`}</label>${j}<label class="lib"><span class="l">Libellé</span><input class="ch" data-k="lib" value="${h(p.libelle)}" placeholder="Facultatif"></label><label class="obs" title="Pièce qui n'est plus fabriquée"><input type="checkbox" data-chg="obs" data-k="obs" ${p.obs?'checked':''}>Obsolète</label></div>`;
+}
+function onglet(W,p,C,vert){
+  const n=nb(W,p),al=C.refs.size&&[p.ref,...vue(W,p).R.map(i=>i.ref)].some(r=>C.refs.has(r));
+  return `<div class="pc ${p.id===W.sel?'sel':''}"><button data-act="sel" data-id="${p.id}" data-k="pc${p.id}" aria-pressed="${p.id===W.sel}"><b>${h(p.ref||'Nouvelle pièce')}</b><small>${al?`<span class="al">${ic('alerte')}</span> `:''}${n?pl(n,'liaison'):'sans liaison'}</small></button>${W.pieces.length>1&&!(W.src==='fichier'&&p.id===1)?`<button class="x" data-act="supp" data-id="${p.id}" aria-label="Retirer la pièce ${h(p.ref)}" title="Retirer cette pièce de l'import">${ic('croix')}</button>`:''}</div>`;
+}
+const plusPiece=`<button class="ajout" data-act="piece">${ic('plus')}Ajouter une pièce</button>`;
+const btnColle=`<button class="lien d" data-act="colle">${ic('colle')} Coller les références du fournisseur…</button>`;
+const colle=W=>!W.colle?'':`<div class="colle"><b>Références du fournisseur, pour ${h(cur(W).ref||'cette pièce')}</b><textarea data-k="bloc" aria-label="Bloc du fournisseur">Remplace les références : S136AA1987 S136AA1702
+Références équivalentes : S136BB0042 S136BB0077</textarea><div class="act"><button class="btn" data-act="colle">Annuler</button><button class="btn ok" data-act="pose">Appliquer à ${h(cur(W).ref||'cette pièce')}</button></div></div>`;
+const alertes=(W,C)=>C.conf.map((c,i)=>`<div class="alerte" role="alert">${ic('alerte')}<div><b>Import bloqué.</b> ${c.txt}<div class="act">${c.act.map((a,k)=>`<button class="btn" data-act="resout" data-i="${i}" data-n="${k}">${h(a.t)}</button>`).join('')}</div></div></div>`).join('')+C.infos.map(t=>`<div class="alerte info">${ic('info')}<div>${t}</div></div>`).join('');
+const boutonsChoix=(W,act,extra='')=>{const v=vue(W,cur(W));return ['E','R','P'].map(t=>{const non=t==='P'&&(v.P.length||W.attente.length>1);return `<button class="ouvre t${t} ${W.dern===t&&!non?'pre':''}" data-act="${act}" data-type="${t}" data-k="ch${t}" ${non?`disabled title="${v.P.length?'Déjà une remplaçante : '+h(v.P[0].ref):'Une seule remplaçante possible'}"`:''}>${ic(TYPES[t].ic)}${TYPES[t].nom}<kbd>${TYPES[t].k}</kbd></button>`}).join('')+extra};
+
+/* ═════ Proposition A ═════ */
+function rendA(W,C){
+  const p=cur(W),v=vue(W,p),n=v.R.length+v.P.length+v.E.length,ouvert=n||W.ouvert[p.id];
+  const multi=W.pieces.length>1;
+  const trait=(on,c)=>`<svg class="fl" viewBox="0 0 50 22" aria-hidden="true"><path d="M3 11H44M37 5l7 6-7 6" fill="none" stroke="${on?c:'#adb5bd'}" stroke-width="${on?2.5:1.5}" ${on?'':'stroke-dasharray="4 4"'} stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  const zone=(t,sous,aide)=>`<div class="zone t${t} ${v[t].length?'plein':''}" data-zone="${t}"><h4>${ic(TYPES[t].ic)}${TYPES[t].titre}<small>${sous}</small></h4>${v[t].length?`<div class="lot">${v[t].map(i=>pastille(W,i,t,C,true)).join('')}</div>`:''}${t==='P'&&v.P.length?(v.P[0].base?`<span class="gris">Remplaçante enregistrée : à modifier dans le gestionnaire de pièces.</span>`:''):`<div class="saisie">${champ(t,aide)}</div>`}</div>`;
+  return `${multi?`<div class="pieces">${W.pieces.map(q=>onglet(W,q,C)).join('')}${plusPiece}</div>`:''}
+  <div class="carte">${identite(W)}
+  ${!ouvert?`<div class="outils"><span class="t">Liaisons <small>(facultatif)</small></span>${['R','P','E'].map(t=>`<button class="ouvre t${t}" data-act="ouvre" data-type="${t}">${ic('plus')}${TYPES[t].titre}…</button>`).join('')}${btnColle}</div>`:
+  `<div class="outils"><span class="t">Liaisons de ${h(p.ref||'cette pièce')}</span>${btnColle}</div>${W.colle?colle(W):`<div class="frise">
+   <div class="temps">Avant</div><i></i><div class="temps">Pièce importée</div><i></i><div class="temps">Après</div>
+   ${zone('R','anciennes réf.','Ancienne réf.')}${trait(v.R.length,'#2980b9')}
+   <div class="centre"><b>${h(p.ref||'Réf. à saisir')}</b>${p.libelle?`<span>${h(p.libelle)}</span>`:''}<span class="st ${v.P.length||p.obs?'dev':''}">${p.obs?'Obsolète':v.P.length?(v.P[0].base?'Obsolète : déjà remplacée en base':'Deviendra obsolète'):'Référence courante'}</span></div>
+   ${trait(v.P.length,'#e67e22')}${zone('P','une seule','Réf. qui la remplace')}
+   <svg class="vert" viewBox="0 0 22 20" aria-hidden="true"><path d="M7 1V19M15 1V19" stroke="${v.E.length?'#8e44ad':'#adb5bd'}" stroke-width="${v.E.length?2.5:1.5}" ${v.E.length?'':'stroke-dasharray="4 4"'}/></svg>
+   <div class="eq tE ${v.E.length?'plein':''}" data-zone="E"><h4>${ic('echange')}${TYPES.E.titre}</h4>${v.E.length?`<div class="lot">${v.E.map(i=>pastille(W,i,'E',C,true)).join('')}</div>`:''}<div class="saisie">${champ('E','Réf. équivalente')}</div></div></div>`}`}
+  ${!ouvert?colle(W):''}</div>${multi?'':`<div class="pieces" style="margin:10px 0 0">${plusPiece}</div>`}`;
+}
+/* ═════ Proposition B ═════ */
+function rendB(W,C){
+  const p=cur(W),v=vue(W,p),multi=W.pieces.length>1,l=['R','P','E'].flatMap(t=>v[t].map(i=>({...i,t})));
+  const form=`<div class="carte">${identite(W,multi)}
+   <div class="outils"><span class="t">Liaisons <small>(facultatif)</small></span>${btnColle}</div>${W.colle?colle(W):`
+   <div class="phrase"><div class="saisie">${W.attente.map(r=>`<span class="past"><span>${h(r)}</span>${LIB[r]?'':'<em>à créer</em>'}<button class="x" data-act="retatt" data-ref="${h(r)}" aria-label="Retirer ${h(r)}">${ic('croix')}</button></span>`).join('')}${champ('multi',W.attente.length?'Autre réf.':'Tapez ou collez une ou plusieurs réf. liées, puis Entrée')}</div></div>
+   ${W.attente.length?`<div class="choix"><span><b>${h(p.ref||'Cette pièce')}</b> :</span>${boutonsChoix(W,'choix')}</div>`:''}
+   ${l.length?`<div class="defil"><table class="reg"><colgroup><col style="width:182px"><col style="width:${multi?150:210}px"><col><col style="width:128px"><col style="width:36px"></colgroup><thead><tr><th>${h(p.ref||'Cette pièce')} est…</th><th>Référence</th><th>Libellé</th><th>Origine</th><th></th></tr></thead><tbody>${l.map(i=>{const c=C.refs.has(i.ref)&&i.t!=='E';return `<tr class="${i.base?'base':''} ${c?'conf':''}"><td class="t${i.t}"><span class="ty">${ic(TYPES[i.t].ic)}${i.base?{R:'la remplaçante de',P:'remplacée par',E:'équivalente à'}[i.t]:`<select data-chg="type" data-ref="${h(i.ref)}" data-type="${i.t}" data-k="ty${i.t}${h(i.ref)}" aria-label="Type de liaison avec ${h(i.ref)}">${['R','P','E'].map(t=>`<option value="${t}" ${t===i.t?'selected':''} ${t==='P'&&i.t!=='P'&&v.P.length?'disabled':''}>${{R:'la remplaçante de',P:'remplacée par',E:'équivalente à'}[t]}</option>`).join('')}</select>`}</span></td><td>${c?`<span style="color:var(--rouge)">${ic('alerte')}</span> `:''}${i.p?`<button class="lien" style="font-size:13px;padding:0" data-act="sel" data-id="${i.p.id}">${h(i.ref)}</button>`:h(i.ref)}</td><td>${h(i.p?.libelle||LIB[i.ref]||'')}</td><td>${i.base?ic('verrou')+' déjà en base':i.p?'pièce de l\'import':LIB[i.ref]?'ajoutée':'ajoutée, à créer'}</td><td>${i.base?'':`<button class="x" data-act="ret" data-type="${i.t}" data-ref="${h(i.ref)}" aria-label="Retirer ${h(i.ref)}">${ic('croix')}</button>`}</td></tr>`}).join('')}</tbody></table></div>`:multi?`<p class="vide" style="margin:10px 0 0">Aucune liaison pour cette pièce.</p>`:''}`}</div>`;
+  return multi?`<div class="deuxcol"><div class="liste">${W.pieces.map(q=>onglet(W,q,C,true)).join('')}${plusPiece}</div>${form}</div>`:`${form}<div class="pieces" style="margin:10px 0 0">${plusPiece}</div>`;
+}
+/* ═════ Proposition C ═════ */
+function place(W){
+  const N={},L=toutes(W).filter(l=>{const a=l.t==='s'?l.o:l.a,b=l.t==='s'?l.n:l.b;return piece(W,a)||piece(W,b)});
+  W.pieces.forEach(p=>N['@'+p.id]={k:'@'+p.id,p,ref:p.ref||'Réf. à saisir'});
+  const cle=x=>{const p=piece(W,x);return p?'@'+p.id:x};
+  const T=L.map(l=>({t:l.t,l,a:cle(l.t==='s'?l.o:l.a),b:cle(l.t==='s'?l.n:l.b)}));
+  T.forEach(t=>[t.a,t.b].forEach(k=>{N[k]=N[k]||{k,ref:k,ext:true,base:true};if(!t.l.base)N[k].base=false}));
+  Object.values(N).forEach(n=>{n.niv=0;n.eq=false});
+  const succ=[],mene=(x,y)=>x===y||succ.some(t=>t.a===x&&mene(t.b,y));
+  T.forEach(t=>{if(t.t==='s'&&!mene(t.b,t.a))succ.push(t)}); // une boucle ne décale pas les colonnes
+  for(let i=0;i<8;i++)succ.forEach(t=>{if(N[t.b].niv<=N[t.a].niv&&N[t.a].niv<4)N[t.b].niv=N[t.a].niv+1});
+  // composantes
+  const comp={};let nc=0;const suit=k=>{if(comp[k]!=null)return;comp[k]=nc;T.forEach(t=>{if(t.a===k)suit(t.b);if(t.b===k)suit(t.a)})};
+  W.pieces.forEach(p=>{if(comp['@'+p.id]==null){suit('@'+p.id);nc++}});
+  // anciennes au plus près de leur remplaçante, équivalentes sous leur pièce
+  succ.forEach(t=>{if(!succ.some(u=>u.b===t.a))N[t.a].niv=Math.max(0,N[t.b].niv-1)});
+  T.filter(t=>t.t==='e').forEach(t=>{const [x,y]=N[t.a].ext?[t.a,t.b]:[t.b,t.a];if(N[x].ext&&!succ.some(u=>u.a===x||u.b===x)){N[x].niv=N[y].niv;N[x].eq=y}});
+  const premier=c=>Math.min(...W.pieces.filter(p=>comp['@'+p.id]===c).map(p=>N['@'+p.id].niv));
+  let base=0;for(let c=0;c<nc;c++)base=Math.max(base,premier(c));
+  let y=16;const LX=226,LY=54;
+  for(let c=0;c<nc;c++){const h={},ns=Object.values(N).filter(n=>comp[n.k]===c).sort((a,b)=>(a.eq?1:0)-(b.eq?1:0)||(b.p?1:0)-(a.p?1:0));let m=0;
+    ns.forEach(n=>{const col=n.niv+base-premier(c);h[col]=h[col]||0;n.x=30+col*LX;n.y=y+h[col]*LY;h[col]++;m=Math.max(m,h[col])});y+=m*LY+14}
+  const R=Object.values(N);return {N,R,T,w:Math.max(...R.map(n=>n.x))+210,h:y};
+}
+function rendC(W,C){
+  const p=cur(W),multi=W.pieces.length>1,ouvert=multi||nb(W,p)||W.ouvert[p.id];
+  const tete=`<div class="carte">${identite(W)}`;
+  if(!ouvert)return `${tete}<div class="outils"><button class="lien" style="padding-left:0" data-act="schema">${ic('maillon')} Ouvrir le schéma des liaisons (facultatif)</button>${btnColle}</div>${colle(W)}</div><div class="pieces" style="margin:10px 0 0">${plusPiece}</div>`;
+  const G=place(W),lw=Math.max(G.w,900),lh=Math.max(G.h,242),coul={s:'#2980b9',e:'#8e44ad'};let ticks='';
+  const conf=t=>t.t==='s'&&C.refs.has(nom(W,t.a))&&(C.refs.has(nom(W,t.b))||C.conf.some(c=>c.act.some(a=>a.o===nom(W,t.a))));
+  const traits=G.T.map((t,i)=>{const a=G.N[t.a],b=G.N[t.b];let d,mx,my,fl='';const c=conf(t)?'#c0392b':t.t==='e'?coul.e:coul.s;
+    if(t.t==='s'){const x1=a.x+158,y1=a.y+21,x2=b.x,y2=b.y+21;
+      if(x2>x1){d=`M${x1} ${y1}C${x1+38} ${y1} ${x2-42} ${y2} ${x2-3} ${y2}`;mx=(x1+x2)/2;my=(y1+y2)/2}
+      else{const bas=Math.max(a.y,b.y)+100;d=`M${a.x+90} ${a.y+42}C${a.x+90} ${bas} ${b.x+60} ${bas} ${b.x+60} ${b.y+46}`;mx=(a.x+b.x)/2+75;my=.125*(a.y+b.y+88)+.75*bas;fl=`<path d="M${b.x+54} ${b.y+53}l6 -8 6 8" fill="none" stroke="${c}" stroke-width="2.5"/>`}
+      if(!fl)fl=`<path d="M${x2-10} ${y2-6}l8 6-8 6" fill="none" stroke="${c}" stroke-width="2.5" stroke-linejoin="round"/>`}
+    else if(a.x===b.x){const g=a.x+176;d=`M${a.x+158} ${a.y+28}H${g}V${b.y+21}H${b.x+158}`;const f=a.y>b.y?a:b;if(f===a)d=`M${b.x+158} ${b.y+28}H${g}V${a.y+21}H${a.x+158}`;mx=g;my=f.y+21}
+    else{const [u,w]=a.x<b.x?[a,b]:[b,a];d=`M${u.x+158} ${u.y+32}C${u.x+196} ${u.y+32} ${w.x-38} ${w.y+32} ${w.x} ${w.y+32}`;mx=(u.x+158+w.x)/2;my=(u.y+w.y)/2+32}
+    return `<g data-act="trait" data-i="${i}" role="button" tabindex="0" aria-label="Liaison ${h(a.ref)} et ${h(b.ref)}"><path d="${d}" fill="none" stroke="transparent" stroke-width="14"/><path d="${d}" fill="none" stroke="${c}" stroke-width="2.5" ${t.t==='e'?'stroke-dasharray="6 4"':''}/>${fl}<circle cx="${mx}" cy="${my}" r="10" fill="white" stroke="${c}" stroke-width="1.5"/><g transform="translate(${mx-6} ${my-6}) scale(.75)" fill="none" stroke="${c}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${t.l.base?`<g color="${c}">${IC.verrou}</g>`:IC[t.t==='e'?'echange':'fleche']}</g></g>`}).join('');
+  const sel=G.N['@'+p.id];
+  const nds=G.R.map(n=>`<button class="nd ${n.p?'pi':'ext'} ${n.p===p&&n.p?'sel':''} ${n.ext&&n.base?'base':''} ${C.refs.has(n.ref)?'conf':''} ${W.lie&&n.p!==p?'cible':''}" style="left:${n.x}px;top:${n.y}px" data-act="noeud" data-n="${h(n.k)}" data-k="nd${h(n.k)}"><b>${h(n.ref)}</b><small>${n.p?h(n.p.libelle||'pièce de l\'import'):n.base?'déjà en base':h(LIB[n.ref]||'à créer')}</small></button>${n.p&&multi&&!(W.src==='fichier'&&n.p.id===1)?`<button class="x nx" style="left:${n.x+146}px;top:${n.y-8}px" data-act="supp" data-id="${n.p.id}" aria-label="Retirer la pièce ${h(n.ref)}" title="Retirer cette pièce de l'import">${ic('croix')}</button>`:''}`).join('');
+  let bulle='';
+  if(W.bulle){const B=W.bulle,r=B.ref;const x=Math.min(Math.max(B.x-150,8),450),y=Math.max(4,Math.min(B.y+16,lh-90));
+    bulle=B.t!=null&&G.T[B.t]?(()=>{const t=G.T[B.t],a=G.N[t.a].ref,b=G.N[t.b].ref;return `<div class="bulle" style="left:${x}px;top:${y}px"><p><b>${h(a)}</b> ${t.t==='s'?'est remplacée par':'est équivalente à'} <b>${h(b)}</b></p>${t.l.base?`<p class="gris" style="margin:0">${ic('verrou')} Déjà en base : non modifiable à l'import.</p>`:`<div class="choix">${t.t==='s'?`<button class="btn" data-act="tinv">Inverser le sens</button><button class="btn" data-act="teq">Passer en équivalente</button>`:`<button class="btn" data-act="tsu">Passer en remplacement</button>`}<button class="btn" data-act="tret">Retirer</button></div>`}</div>`})():r?`<div class="bulle" style="left:${x}px;top:${y}px"><p><b>${h(p.ref||'Cette pièce')}</b> … <b>${h(r)}</b></p><div class="choix">${boutonsChoix(W,'choixC')}</div></div>`:''}
+  return `${tete}<div class="outils">${plusPiece}<div class="saisie" style="width:330px">${champ('schema','Ajouter une réf. liée à '+(p.ref||'cette pièce'))}</div>${btnColle}</div>
+  ${W.colle?colle(W):`${W.attente.length?`<div class="choix"><span><b>${h(p.ref||'Cette pièce')}</b> … <b>${h(W.attente.join(', '))}</b> :</span>${boutonsChoix(W,'choix',`<button class="lien" data-act="annatt">Annuler</button>`)}</div>`:''}${W.lie?`<div class="choix" style="color:#0a4fb8">Cliquez sur la référence à relier à ${h(p.ref)}. <button class="lien" data-act="annlie">Annuler (Échap)</button></div>`:''}
+  <div class="toile"><svg class="traits" width="${lw}" height="${lh}">${traits}<path id="fil" stroke="#0d6efd" stroke-width="2" stroke-dasharray="5 4" fill="none"/></svg>${nds}${G.R.length>1?`<button class="poig ${W.lie?'on':''}" style="left:${sel.x-13}px;top:${sel.y-13}px" data-act="lie" title="Relier ${h(p.ref)} à une autre référence" aria-label="Relier ${h(p.ref)} à une autre référence">${ic('maillon')}</button>`:''}${bulle}</div>
+  <div class="legende"><span><svg width="34" height="10"><path d="M1 5H31M25 1l6 4-6 4" fill="none" stroke="#2980b9" stroke-width="2"/></svg>est remplacée par</span><span><svg width="34" height="10"><path d="M1 5H33" stroke="#8e44ad" stroke-width="2" stroke-dasharray="6 4"/></svg>équivalente à</span><span>${ic('verrou')}déjà en base</span><span>${ic('maillon')}relier</span></div>`}</div>`;
+}
+/* ═════ Rendu ═════ */
+const REND={a:rendA,b:rendB,c:rendC};
+function rend(w,focus){
+  const W=S[w],el=document.getElementById('f'+w),act=document.activeElement;
+  const k=focus||(el.contains(act)?act.dataset.k:null),ss=!focus&&act.selectionStart;
+  const sc=el.querySelector('.toile'),pos=sc?[sc.scrollLeft,sc.scrollTop]:null;
+  fermeAc(); const C=controle(W); W.C=C;
+  const n=W.links.length,f=W.src==='fichier';
+  el.innerHTML=`<div class="barre"><i></i><i></i><i></i>${f?'Configuration d\'importation':'Importer depuis le presse-papiers'}</div><div class="corps">
+  <div class="donnees"><table><thead><tr><th>Type</th><th>Marque</th><th>Référence commerciale</th><th>Code produit</th></tr></thead><tbody><tr><td>Réfrigérateur</td><td>Marque A</td><td>K127.4.DPAJ.10</td><td></td></tr></tbody></table><p>1 appareil ${f?'lu dans '+h(W.pieces[0].ref)+'.pdf':'collé'}</p></div>
+  ${REND[w](W,C)}${alertes(W,C)}</div>
+  <div class="pied"><div class="bilan" role="status"><b>1 appareil</b> associé à <b>${pl(W.pieces.length,'pièce')}</b>, ${n?pl(n,'liaison')+' à ajouter':'aucune liaison à ajouter'}${W.msg?`<span class="msg">${h(W.msg)}${W.annul?' <button class="lien" data-act="annuler">Annuler</button>':''}</span>`:''}</div><button class="btn" data-act="fin">Annuler</button><button class="btn ok" data-act="importer" aria-disabled="${!!C.conf.length}">Importer</button></div>`;
+  if(k){const x=[...el.querySelectorAll('[data-k]')].find(i=>i.dataset.k===k)||null;if(x&&!x.disabled){x.focus({preventScroll:true});if(ss!=null&&ss!==false&&x.setSelectionRange&&x.type==='text')try{x.setSelectionRange(ss,ss)}catch(_){}}}
+  const t=el.querySelector('.toile');if(t&&pos){t.scrollLeft=pos[0];t.scrollTop=pos[1]}
+  document.querySelector(`[data-etats="${w}"]`).innerHTML='<span>État :</span>'+Object.entries(ETATS).map(([c,v])=>`<button data-etat="${c}" aria-pressed="${W.etat===c}">${v[0]}</button>`).join('')+`<button class="src" data-src="1" title="Change la provenance de la liste">${f?'Source : fichier PDF':'Source : collage'}</button>`;
+}
+/* ═════ Actions ═════ */
+const garde=W=>JSON.stringify({pieces:W.pieces,links:W.links,sel:W.sel});
+function suppr(W,id){
+  const q=W.pieces.find(p=>p.id===id);W.annul=garde(W);
+  const k='@'+id,reste=l=>[l.o,l.n,l.a,l.b].some(x=>x&&x!==k&&piece(W,x));
+  W.links=W.links.filter(l=>![l.o,l.n,l.a,l.b].includes(k)||(q.ref&&reste(l))).map(l=>{l={...l};for(const c of 'onab')if(l[c]===k)l[c]=q.ref;return l});
+  const i=W.pieces.indexOf(q);W.pieces=W.pieces.filter(p=>p!==q);if(W.sel===id)W.sel=W.pieces[Math.max(0,i-1)].id;
+  W.msg=`Pièce ${q.ref||'sans référence'} retirée de l'import.`;
+}
+const ACT={
+  sel(W,d){W.sel=+d.id;W.attente=[];W.colle=false;W.lie=W.bulle=null},
+  piece(W){W.pieces.push(P(W.nid,''));W.sel=W.nid++;W.attente=[];W.colle=false;W.lie=W.bulle=null;return 'ref'},
+  supp(W,d){suppr(W,+d.id);W.lie=W.bulle=null},
+  annuler(W){Object.assign(W,JSON.parse(W.annul));W.annul=null;W.msg=''},
+  ret(W,d){retire(W,cur(W),d.type,d.ref);return d.type},
+  retj(W){cur(W).jum='';cur(W).inv=false;return 'jum'},
+  inv(W){const p=cur(W);if(W.src==='fichier'&&p.id===1){p.inv=!p.inv;W.msg=p.inv?`${p.jum} est la principale. Les appareils restent sur ${p.ref}.`:''}else{[p.ref,p.jum]=[p.jum,p.ref];W.msg=`${p.ref} est maintenant la référence principale.`}},
+  assoc(W){cur(W).choixG=true;return 'groupe'},
+  ouvre(W,d){W.ouvert[W.sel]=true;return d.type},
+  schema(W){W.ouvert[W.sel]=true;return 'schema'},
+  colle(W){W.colle=!W.colle;return W.colle?'bloc':null},
+  pose(W,d,el){let n=0;const dit=[];for(const l of el.querySelector('textarea').value.split('\n')){const i=l.indexOf(':');if(i<0)continue;const t=/quival/i.test(l.slice(0,i))?'E':/par/i.test(l.slice(0,i))?'P':'R';n+=lier(W,cur(W),t,decoupe(l.slice(i+1)));if(W.msg)dit.push(W.msg)}W.colle=false;W.msg=(n?pl(n,'liaison')+(n>1?' ajoutées. ':' ajoutée. '):'')+dit.join(' ')},
+  retatt(W,d){W.attente=W.attente.filter(r=>r!==d.ref);return W.attente.length?null:'multi'},
+  annatt(W){W.attente=[];return 'schema'},
+  choix(W,d,el,w){const r=W.attente;W.attente=[];W.dern=d.type;lier(W,cur(W),d.type,r);return w==='c'?'schema':'multi'},
+  choixC(W,d){W.dern=d.type;lier(W,cur(W),d.type,[W.bulle.ref]);W.bulle=null},
+  lie(W){W.lie=!W.lie;W.bulle=null}, annlie(W){W.lie=null},
+  noeud(W,d,el){const G=place(W),n=G.N[d.n];
+    if(W.lie&&n.p!==cur(W)){W.lie=null;W.attente=[];W.bulle={ref:n.ref,x:n.x+79,y:n.y+30};return 'chE'}
+    W.lie=W.bulle=null;if(n.p)W.sel=n.p.id;else W.msg=`${n.ref} n'est pas une pièce de cet import : cliquez sur son trait pour modifier la liaison.`},
+  trait(W,d,el,w,ev){const r=el.querySelector('.toile').getBoundingClientRect(),t=el.querySelector('.toile');W.lie=null;W.bulle={t:+d.i,x:(ev.clientX||r.left+300)-r.left+t.scrollLeft,y:(ev.clientY||r.top+60)-r.top+t.scrollTop}},
+  tret(W){trait(W,()=>null)}, tinv(W){trait(W,l=>s(l.n,l.o))}, teq(W){trait(W,l=>e(l.o,l.n))}, tsu(W){trait(W,l=>s(l.a,l.b))},
+  resout(W,d){const a=W.C.conf[d.i].act[d.n];if(a.pid)return void suppr(W,a.pid);W.annul=garde(W);W.links=W.links.filter(l=>!(l.t==='s'&&nom(W,l.o)===a.o&&nom(W,l.n)!==a.n));W.msg='Contradiction résolue.'},
+  importer(W){const v=W.pieces.find(p=>!p.ref);if(W.C.conf.length){W.msg='Résolvez d\'abord la contradiction signalée.';return}if(v){W.sel=v.id;W.manque=v.id;W.msg='Saisissez la référence de cette pièce.';return 'ref'}W.msg='Maquette : l\'import serait lancé ici.'},
+  fin(W){W.msg='Maquette : la fenêtre se fermerait ici.'}
+};
+function trait(W,f){const l=place(W).T[W.bulle.t].l,i=W.links.indexOf(l),n=f(l);W.bulle=null;if(i<0)return;n?W.links.splice(i,1,n):W.links.splice(i,1)}
+const decoupe=t=>[...new Set(String(t).split(/\s+/).filter(Boolean))];
+/* Valide le texte en attente d'un champ de liaison ; rend la clé à cibler */
+function valide(w,inp,espace){
+  const W=S[w],refs=decoupe(inp.value),t=inp.dataset.lien;inp.value='';if(!refs.length)return null;W.msg='';W.annul=null;
+  if(t==='jum'){cur(W).jum=refs[0];return null}
+  if(t==='multi'||t==='schema'){for(const r of refs){if(r===cur(W).ref)W.msg='Une référence ne peut pas être liée à elle-même.';else if(!W.attente.includes(r))W.attente.push(r)}W.bulle=W.lie=null;
+    if(!W.attente.length)return t;return espace?t:'ch'+(W.dern==='P'&&(vue(W,cur(W)).P.length||W.attente.length>1)?'R':W.dern)}
+  lier(W,cur(W),t,refs);return t==='P'&&vue(W,cur(W)).P.length?'E':t;
+}
+const fen=x=>x.closest?.('.fen');
+document.addEventListener('click',ev=>{
+  const tab=ev.target.closest('[data-tab]');if(tab)return montre(tab.dataset.tab);
+  const et=ev.target.closest('.etats');
+  if(et){const b=ev.target.closest('button'),w=et.dataset.etats;if(!b)return;if(b.dataset.etat)charge(w,b.dataset.etat);else{const W=S[w];S[w].src=W.src==='fichier'?'collage':'fichier';charge(w,W.etat)}return rend(w)}
+  const f=fen(ev.target);if(!f||ev.target.closest('.ac'))return;
+  const w=f.dataset.w,W=S[w],b=ev.target.closest('[data-act]');let mod=false;
+  f.querySelectorAll('input[data-lien]').forEach(i=>{if(i!==ev.target&&i.value.trim()){valide(w,i,true);mod=true}});
+  if(b&&!b.disabled){if(!mod&&b.dataset.act!=='annuler'){W.msg='';W.annul=null}const k=ACT[b.dataset.act](W,b.dataset,f,w,ev);return rend(w,typeof k==='string'?k:null)}
+  if(W.bulle&&!ev.target.closest('.bulle')){W.bulle=null;mod=true}
+  if(mod)rend(w); else{const z=ev.target.closest('.saisie');if(z&&ev.target===z)z.querySelector('input')?.focus()}
+});
+document.addEventListener('change',ev=>{const f=fen(ev.target),c=ev.target.dataset.chg;if(!f||!c)return;const w=f.dataset.w,W=S[w],p=cur(W),d=ev.target.dataset;W.msg='';
+  if(c==='obs')p.obs=ev.target.checked;
+  if(c==='groupe')p.groupe=ev.target.value;
+  if(c==='type'){const nv=ev.target.value,sv=W.links;retire(W,p,d.type,d.ref);if(!lier(W,p,nv,[d.ref]))W.links=sv;return rend(w,'ty'+nv+d.ref)}
+  rend(w)});
+document.addEventListener('input',ev=>{const i=ev.target,f=fen(i);if(!f)return;const W=S[f.dataset.w],p=cur(W);
+  if(i.dataset.k==='lib'){p.libelle=i.value;const c=f.querySelector('.nd.sel small');if(c)c.textContent=i.value||'pièce de l\'import';return}
+  if(i.dataset.k==='ref'){p.ref=i.value.trim();if(!ev.isComposing)rend(f.dataset.w)}
+  if(i.dataset.lien)ouvreAc(i)});
+document.addEventListener('focusin',ev=>{if(ev.target.dataset?.lien&&ev.target.dataset.lien!=='jum')ouvreAc(ev.target);else fermeAc()});
+document.addEventListener('paste',ev=>{const i=ev.target,f=fen(i);if(!f)return;const t=ev.clipboardData.getData('text'),r=decoupe(t),w=f.dataset.w,W=S[w];if(r.length<2)return;
+  if(i.dataset.lien){ev.preventDefault();i.value+=' '+r.join(' ');rend(w,valide(w,i,false))}
+  else if(i.dataset.k==='ref'){ev.preventDefault();W.annul=garde(W);cur(W).ref=r[0];r.slice(1).forEach(x=>{if(!W.pieces.some(p=>p.ref===x))W.pieces.push(P(W.nid++,x,LIB[x]||''))});W.msg=`${r.length} références collées : une pièce pour chacune.`;rend(w)}});
+document.addEventListener('keydown',ev=>{
+  const i=ev.target,f=fen(i)||(i===document.body&&document.querySelector('[data-pan]:not([hidden]) .fen'));if(!f)return;const w=f.dataset.w,W=S[w];
+  if(ev.key==='Escape'){if(ac){fermeAc();return}if(W.lie||W.bulle||W.attente.length){W.lie=W.bulle=null;W.attente=[];rend(w)}return}
+  if(w==='a'&&(ev.ctrlKey||ev.metaKey)&&/^Digit[123]$/.test(ev.code)){ev.preventDefault();const t='ERP'[ev.code[5]-1];W.ouvert[W.sel]=true;W.colle=false;return rend(w,t)}
+  if(i.dataset.k?.startsWith('ch')){const t=ev.key.toUpperCase();if('ERP'.includes(t)&&t.length===1){const b=f.querySelector(`[data-k="ch${t}"]`);if(b&&!b.disabled){ev.preventDefault();b.click()}}
+    if(ev.key==='ArrowRight'||ev.key==='ArrowLeft'){const l=[...f.querySelectorAll('[data-k^=ch]:not(:disabled)')];l[(l.indexOf(i)+(ev.key==='ArrowRight'?1:l.length-1))%l.length].focus()}return}
+  if(i.dataset.act==='trait'&&(ev.key==='Enter'||ev.key===' ')){ev.preventDefault();ACT.trait(W,i.dataset,f,w,{});return rend(w)}
+  if(!i.dataset.lien)return;
+  if(ac&&(ev.key==='ArrowDown'||ev.key==='ArrowUp')){ev.preventDefault();const l=[...ac.children];ac.i=(ac.i+(ev.key==='ArrowDown'?1:-1)+l.length)%l.length;l.forEach((d,j)=>d.classList.toggle('on',j===ac.i));return}
+  if(ev.key==='Enter'||ev.key===' '){ev.preventDefault();if(ev.key==='Enter'&&ac&&ac.i>=0)i.value=ac.children[ac.i].dataset.v;
+    if(!i.value.trim()){if(ev.key==='Enter'&&W.attente.length)f.querySelector('.choix .pre:not(:disabled),.choix .ouvre:not(:disabled)')?.focus();return}
+    return rend(w,valide(w,i,ev.key===' '))}
+  if(ev.key==='Tab'&&i.value.trim()){const k=valide(w,i,true);ev.preventDefault();return rend(w,k)}
+  if(ev.key==='Backspace'&&!i.value){const t=i.dataset.lien;if(t==='multi'||t==='schema'){W.attente.pop();return rend(w)}
+    const l=vue(W,cur(W))[t]?.filter(x=>!x.base);if(l?.length){retire(W,cur(W),t,l.at(-1).ref);rend(w)}}
+});
+/* Autocomplétion */
+let ac=null;function fermeAc(){ac?.remove();ac=null}
+function ouvreAc(i){
+  fermeAc();const f=fen(i),W=S[f.dataset.w],p=cur(W),t=i.value.trim().toLowerCase(),v=vue(W,p),deja=[...v.R,...v.P,...v.E].map(x=>x.ref);
+  const autres=W.pieces.filter(q=>q!==p&&q.ref).map(q=>q.ref);
+  const l=[...autres.map(r=>[r,'pièce de cet import']),...(t.length>1?Object.keys(LIB).filter(r=>!autres.includes(r)).map(r=>[r,LIB[r]]):[])].filter(([r])=>r!==p.ref&&!deja.includes(r)&&!W.attente.includes(r)&&r.toLowerCase().includes(t)).slice(0,6);
+  if(!l.length)return;ac=document.createElement('div');ac.className='ac';ac.i=-1;
+  ac.innerHTML=l.map(([r,x])=>`<div data-v="${h(r)}"><span>${h(r)}</span><small>${h(x)}</small></div>`).join('');
+  f.append(ac);const a=i.closest('.saisie').getBoundingClientRect(),b=f.getBoundingClientRect();
+  ac.style.left=Math.min(a.left-b.left,b.width-ac.offsetWidth-10)+'px';ac.style.top=a.bottom-b.top+2+'px';
+  ac.onmousedown=ev=>{ev.preventDefault();const d=ev.target.closest('div[data-v]');if(!d)return;i.value=d.dataset.v;rend(f.dataset.w,valide(f.dataset.w,i,false))};
+}
+document.addEventListener('focusout',ev=>{if(ev.target.dataset?.lien)setTimeout(()=>{if(!document.activeElement?.dataset?.lien)fermeAc()},0)});
+/* Glisser une pastille d'une zone à l'autre (frise) */
+let gl=null;
+document.addEventListener('dragstart',ev=>{const p=ev.target.closest?.('.past[draggable]');if(p){gl={ref:p.dataset.ref,type:p.dataset.type};ev.dataTransfer.setData('text',gl.ref);ev.dataTransfer.effectAllowed='move'}});
+document.addEventListener('dragover',ev=>{const z=ev.target.closest?.('[data-zone]');document.querySelectorAll('.survol').forEach(x=>x!==z&&x.classList.remove('survol'));if(gl&&z&&z.dataset.zone!==gl.type){ev.preventDefault();z.classList.add('survol')}});
+document.addEventListener('drop',ev=>{const z=ev.target.closest?.('[data-zone]');if(!gl||!z||z.dataset.zone===gl.type)return;ev.preventDefault();const W=S.a,sv=W.links;W.annul=null;retire(W,cur(W),gl.type,gl.ref);if(!lier(W,cur(W),z.dataset.zone,[gl.ref]))W.links=sv;else W.msg=`${gl.ref} : liaison changée.`;gl=null;rend('a')});
+document.addEventListener('dragend',()=>{gl=null;document.querySelectorAll('.survol').forEach(x=>x.classList.remove('survol'))});
+/* Relier en tirant un fil depuis le rond bleu (schéma) */
+let fil=null;
+document.addEventListener('mousedown',ev=>{const b=ev.target.closest?.('.poig');if(b)fil={x:b.offsetLeft+12,y:b.offsetTop+12,t:b.closest('.toile'),bouge:false}});
+document.addEventListener('mousemove',ev=>{if(!fil)return;const r=fil.t.getBoundingClientRect(),x=ev.clientX-r.left+fil.t.scrollLeft,y=ev.clientY-r.top+fil.t.scrollTop;if(Math.hypot(x-fil.x,y-fil.y)>8)fil.bouge=true;if(fil.bouge)fil.t.querySelector('#fil').setAttribute('d',`M${fil.x} ${fil.y}L${x} ${y}`)});
+document.addEventListener('mouseup',ev=>{if(!fil)return;const g=fil;fil=null;if(!g.bouge)return;const n=ev.target.closest?.('.nd');g.t.querySelector('#fil').removeAttribute('d');if(n){const W=S.c,x=place(W).N[n.dataset.n];if(x.p!==cur(W))setTimeout(()=>{W.lie=null;W.bulle={ref:x.ref,x:x.x+79,y:x.y+30};rend('c','chE')},0)}});
+function montre(t){document.querySelectorAll('[data-pan]').forEach(p=>p.hidden=p.dataset.pan!==t);document.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-selected',b.dataset.tab===t))}
+for(const w of 'abc'){charge(w,'deux');rend(w)}
+/* Lien direct vers un état : #a-seule, #b-conflit… */
+const m=/^#([abc])-(\w+)$/.exec(location.hash);montre(m?m[1]:'a');if(m&&ETATS[m[2]]){charge(m[1],m[2]);rend(m[1])}
+</script>
+</body>
+</html>
