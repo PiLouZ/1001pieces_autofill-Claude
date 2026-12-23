@@ -36,6 +36,7 @@ from ..utils.qt_imports import (
 
 from .style_manager import StyleManager
 from .ref_chips_input import RefChipsInput
+from .champ_libelle import ChampLibelle
 from .champ_second_libelle import ChampSecondLibelle
 from .champ_reference_associee import ChampReferenceAssociee
 from .frise_liaisons import FriseCarte
@@ -548,9 +549,10 @@ class ImportDialog(PiecesUneSourceMixin, LiaisonsLotMixin, LiaisonsFichesMixin, 
             desc_lbl2.setStyleSheet(StyleManager.TEXTE_GRAS)
             desc_lbl2.setFixedWidth(90)
             row_desc.addWidget(desc_lbl2)
-            self.common_ref_description = QLineEdit()
+            self.common_ref_description = ChampLibelle(self._lire_libelle())
             self.common_ref_description.setPlaceholderText("Ex : Lot pièces lave-vaisselle mars 2024")
-            self.common_ref_description.textChanged.connect(self._on_common_description_changed)
+            self.common_ref_description.textEdited.connect(self._on_common_description_changed)
+            self.common_ref_input.textChanged.connect(self.common_ref_description.definir_reference)
             row_desc.addWidget(self.common_ref_description)
             self.common_second_libelle = ChampSecondLibelle(self._lire_second_libelle())
             self.common_second_libelle.champ.textEdited.connect(self._reporter_second_commun)
@@ -867,12 +869,11 @@ class ImportDialog(PiecesUneSourceMixin, LiaisonsLotMixin, LiaisonsFichesMixin, 
             desc_lbl.setFixedWidth(50)
             row2.addWidget(desc_lbl)
 
-            desc_input = QLineEdit()
+            desc_input = ChampLibelle(self._lire_libelle())
             desc_input.setPlaceholderText(
                 "Description de la pièce (optionnel)" if file.type == FileType.CLIPBOARD
                 else f"Description pour {file.suggested_reference} (optionnel)"
             )
-            desc_input.setText("")
             desc_input.setObjectName(f"desc_{file.path}")
             desc_input.setStyleSheet(
                 "padding: 3px 6px; border: 1px solid #ced4da; border-radius: 4px;"
@@ -880,6 +881,9 @@ class ImportDialog(PiecesUneSourceMixin, LiaisonsLotMixin, LiaisonsFichesMixin, 
             )
             row2.addWidget(desc_input, 1)
             self.individual_desc_fields.append(desc_input)
+            desc_input.definir_reference(file.suggested_reference)
+            if file.type == FileType.CLIPBOARD:
+                ref_input_edit.textChanged.connect(desc_input.definir_reference)
             second = self._second_libelle_carte(
                 file, ref_input_edit if file.type == FileType.CLIPBOARD else None)
             row2.addWidget(second.bouton)
@@ -1432,15 +1436,15 @@ class ImportDialog(PiecesUneSourceMixin, LiaisonsLotMixin, LiaisonsFichesMixin, 
     def _on_apply_to_individual_changed(self, state):
         """Gère le changement d'état de la case 'Appliquer aux références individuelles'"""
         if state == Qt.Checked:
-            # Dupliquer la description commune vers tous les champs individuels
-            common_desc = self.common_ref_description.text()
+            # Dupliquer la description commune SAISIE vers tous les champs individuels
+            common_desc = self.common_ref_description.saisie()
             for desc_field in self.individual_desc_fields:
-                desc_field.setText(common_desc)
+                desc_field.reprendre(common_desc)
             self._reporter_second_commun()
         else:
-            # Vider tous les champs individuels
+            # Chaque champ individuel retrouve le libellé de sa pièce
             for desc_field in self.individual_desc_fields:
-                desc_field.setText("")
+                desc_field.reinitialiser()
             for _, second in self._champs_seconds:
                 second.reinitialiser()
     
@@ -1544,10 +1548,11 @@ class ImportDialog(PiecesUneSourceMixin, LiaisonsLotMixin, LiaisonsFichesMixin, 
                 self.third_col_combo.blockSignals(False)
 
     def _on_common_description_changed(self, text):
-        """Met à jour automatiquement les champs individuels si la case est cochée"""
+        """Description commune saisie : reprise sur chaque carte si la case est cochée
+        (vidée, chaque carte retrouve le libellé de sa pièce)"""
         if self.apply_to_individual_checkbox.isChecked():
             for desc_field in self.individual_desc_fields:
-                desc_field.setText(text)
+                desc_field.reprendre(text)
     
     def _on_auto_references_changed(self, state):
         """Gère le changement d'état de la case 'Références automatiques'"""
@@ -1697,7 +1702,7 @@ class ImportDialog(PiecesUneSourceMixin, LiaisonsLotMixin, LiaisonsFichesMixin, 
             config.common_reference = common_ref if common_ref else None
             # Libellé de la référence commune
             if hasattr(self, 'common_ref_description'):
-                config.common_label = self.common_ref_description.text().strip()
+                config.common_label = self.common_ref_description.valeur()
 
         # Nouvelle logique: séparation références/libellés avec prise en compte de la case à cocher
         auto_references_enabled = self.auto_file_references_checkbox.isChecked()
@@ -1705,11 +1710,10 @@ class ImportDialog(PiecesUneSourceMixin, LiaisonsLotMixin, LiaisonsFichesMixin, 
         for file in config.files:
             config.individual_references[file.path] = self._ref_du_fichier(file, auto_references_enabled)
 
-            # Libellé = ce que tape l'utilisateur (peut être vide)
-            desc_input = self.findChild(QLineEdit, f"desc_{file.path}")
-            if desc_input:
-                user_label = desc_input.text().strip()
-                config.individual_labels[file.path] = user_label if user_label else ""
+            # Libellé à écrire ('' : aucun, ou celui de la base inchangé)
+            desc_input = self.findChild(ChampLibelle, f"desc_{file.path}")
+            if desc_input is not None:
+                config.individual_labels[file.path] = desc_input.valeur()
 
     def _ref_du_fichier(self, file, auto_references_enabled):
         """Référence de pièce d'un fichier : champ éditable pour le collage, sinon
@@ -2027,7 +2031,13 @@ class ImportDialog(PiecesUneSourceMixin, LiaisonsLotMixin, LiaisonsFichesMixin, 
         db = getattr(self.import_manager, 'db_manager', None)
         return getattr(db, 'reference_associee', None)
 
-    # --- 2ᵉ libellé ---------------------------------------------------------------
+    # --- Libellé et 2ᵉ libellé -----------------------------------------------------
+    def _lire_libelle(self):
+        """Lecture du libellé d'une pièce dans la base de l'import (None sans base)."""
+        db = getattr(self.import_manager, 'db_manager', None)
+        lire = getattr(db, 'get_descriptions', None)
+        return (lambda ref: lire([ref]).get(ref, '')) if lire is not None else None
+
     def _lire_second_libelle(self):
         """Lecture du 2ᵉ libellé d'une pièce dans la base de l'import (None sans base)."""
         db = getattr(self.import_manager, 'db_manager', None)
