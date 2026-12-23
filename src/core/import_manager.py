@@ -73,6 +73,17 @@ class LabelConfiguration:
 
 
 @dataclass
+class PieceImport:
+    """Pièce ajoutée à l'import d'une seule source, en plus de sa pièce principale :
+    associée aux mêmes appareils, avec son libellé et ses propres liaisons."""
+    reference: str
+    libelle: str = ""
+    remplace: List[str] = field(default_factory=list)       # anciennes réfs qu'elle remplace
+    remplacee_par: Optional[str] = None                     # une seule (ref_old est clé primaire)
+    equivalentes: List[str] = field(default_factory=list)
+
+
+@dataclass
 class ImportConfiguration:
     """Configuration complète d'un import"""
     files: List[ImportFile]
@@ -134,6 +145,10 @@ class ImportConfiguration:
     # Paires de réf. associées sans carte (bloc fournisseur collé) : (principale, jumelle),
     # écrites après les réponses des cartes ; une réponse déjà mémorisée l'emporte
     paires_hors_lot: Optional[List[Tuple[str, str]]] = None
+    # Une seule source (collage, PDF, CSV) : pièces ajoutées après la principale, elles
+    # aussi associées à tous ses appareils. Leur obsolescence et leur réf. associée
+    # passent par `obsolete_refs` et `references_associees`, indexés par référence.
+    pieces_supplementaires: Optional[List[PieceImport]] = None
 
     def __post_init__(self):
         if self.label_config is None:
@@ -819,6 +834,8 @@ class ImportManager:
             ImportManager._journaliser_fin_import(results, n)
             self._finaliser_import_en_base(config, results, progress_cb, dry_run)
             results['imported_refs'] = ImportManager._refs_importees(config)
+            if config.pieces_supplementaires:
+                results['pieces_associees'] = results['imported_refs']     # historique
 
             self._log_resume_import(results, seen_device_refs)
             return results
@@ -1071,6 +1088,7 @@ class ImportManager:
             ref = config.individual_references.get(file.path, file.suggested_reference)
             if ref:
                 refs.append(ref)
+                refs += [p.reference for p in config.pieces_supplementaires or []]
         try:
             refaites = retirer(refs)
         except Exception as e:
@@ -1088,7 +1106,8 @@ class ImportManager:
         référence courante."""
         seen_refs = set()
         imported_refs = []
-        for ref in config.individual_references.values():
+        ajoutees = [p.reference for p in config.pieces_supplementaires or []]
+        for ref in [*config.individual_references.values(), *ajoutees]:
             ref = (ref or '').strip()
             if ref and ref not in seen_refs:
                 seen_refs.add(ref)
@@ -1230,29 +1249,12 @@ class ImportManager:
             if not file_ref:
                 return
 
-            # Plusieurs anciennes réfs possibles : chacune est remplacée par la réf
-            # importée. Un refus (cycle, réf = elle-même) n'empêche pas les suivantes.
-            for ancienne in decouper_refs(config.succession_replaces):
-                self._appliquer_relation_import(
-                    results, 'succession_created', "Succession import",
-                    f"{ancienne} → {file_ref}",
-                    self.db_manager.add_supersession(ancienne, file_ref),
-                    file_ref, ancienne)
-
-            if config.succession_replaced_by:
-                nouvelle = config.succession_replaced_by
-                self._appliquer_relation_import(
-                    results, 'succession_created', "Succession import",
-                    f"{file_ref} → {nouvelle}",
-                    self.db_manager.add_supersession(file_ref, nouvelle),
-                    file_ref, nouvelle)
-
-            for equivalente in decouper_refs(config.equivalence_ref):
-                self._appliquer_relation_import(
-                    results, 'equivalences_created', "Équivalence import",
-                    f"{file_ref} ≡ {equivalente}",
-                    self.db_manager.add_equivalence(file_ref, equivalente),
-                    file_ref, equivalente)
+            self._appliquer_liaisons_piece(results, file_ref, config.succession_replaces,
+                                           config.succession_replaced_by, config.equivalence_ref)
+            for piece in config.pieces_supplementaires or []:
+                if piece.reference:
+                    self._appliquer_liaisons_piece(results, piece.reference, piece.remplace,
+                                                   piece.remplacee_par, piece.equivalentes)
 
         # --- Obsolètes (tous modes) ---
         for ref in (config.obsolete_refs or []):
@@ -1263,6 +1265,32 @@ class ImportManager:
                     app_logger.info(f"Obsolète import : {ref}")
                 else:
                     app_logger.warning(f"Obsolète import non appliqué : {ref}")
+
+    def _appliquer_liaisons_piece(self, results: Dict, file_ref: str, remplace,
+                                  remplacee_par: Optional[str], equivalentes) -> None:
+        """Liaisons d'une pièce importée (la principale, ou une pièce ajoutée)."""
+        # Plusieurs anciennes réfs possibles : chacune est remplacée par la réf
+        # importée. Un refus (cycle, réf = elle-même) n'empêche pas les suivantes.
+        for ancienne in decouper_refs(remplace):
+            self._appliquer_relation_import(
+                results, 'succession_created', "Succession import",
+                f"{ancienne} → {file_ref}",
+                self.db_manager.add_supersession(ancienne, file_ref),
+                file_ref, ancienne)
+
+        if remplacee_par:
+            self._appliquer_relation_import(
+                results, 'succession_created', "Succession import",
+                f"{file_ref} → {remplacee_par}",
+                self.db_manager.add_supersession(file_ref, remplacee_par),
+                file_ref, remplacee_par)
+
+        for equivalente in decouper_refs(equivalentes):
+            self._appliquer_relation_import(
+                results, 'equivalences_created', "Équivalence import",
+                f"{file_ref} ≡ {equivalente}",
+                self.db_manager.add_equivalence(file_ref, equivalente),
+                file_ref, equivalente)
 
     def _appliquer_relation_import(self, results: Dict, compteur: str, libelle: str,
                                    lien: str, resultat, file_ref: str, partenaire: str) -> None:
@@ -1386,6 +1414,14 @@ class ImportManager:
         else:
             # Garder le libellé vide si l'utilisateur n'a rien saisi
             references_and_labels.append((individual_ref, individual_label))
+
+        # Pièces ajoutées dans la fenêtre : associées aux mêmes appareils
+        if len(config.files) == 1:
+            deja = {r for r, _ in references_and_labels}
+            for piece in config.pieces_supplementaires or []:
+                if piece.reference and piece.reference not in deja:
+                    deja.add(piece.reference)
+                    references_and_labels.append((piece.reference, piece.libelle or ""))
 
         # Effectuer l'import des données - Mode batch pour gros volumes
         # Seuil pour activer le mode batch optimisé (réduit pour meilleure performance)

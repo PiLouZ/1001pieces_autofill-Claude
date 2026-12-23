@@ -160,6 +160,23 @@ class PieceManagementService:
             return
         self._gestionnaire().open_on_piece(ref_piece)
 
+    @handle_ui_errors(log_prefix="Erreur ouverture pièce", show_message=True)
+    def ouvrir_par_dessus(self, ref_piece: str, a_la_fermeture) -> None:
+        """Gestionnaire positionné sur une pièce, par-dessus une fenêtre modale (import) :
+        modal à son tour le temps de cette ouverture, sinon la fenêtre du dessous le
+        bloquerait. `a_la_fermeture()` est appelé quand il se ferme."""
+        fenetre = self._gestionnaire()
+        if fenetre.isVisible():
+            fenetre.hide()                  # la modalité ne change que fenêtre cachée
+        fenetre.setWindowModality(Qt.ApplicationModal)
+
+        def fin(*_):
+            fenetre.finished.disconnect(fin)
+            fenetre.setWindowModality(Qt.NonModal)
+            a_la_fermeture()
+        fenetre.finished.connect(fin)
+        fenetre.open_on_piece(ref_piece)
+
     @handle_ui_errors(log_prefix="Erreur suppression pièce", show_message=True)
     def delete_piece(self, item: QListWidgetItem) -> None:
         """Supprimer une pièce avec confirmation"""
