@@ -21,6 +21,9 @@ from src.utils.apercu_site import css_personnalise
 from src.utils.appellations_appareils import (
     Appellations, CONFIG_PAR_DEFAUT as SYNONYMES_PAR_DEFAUT, nettoyer_config as nettoyer_synonymes)
 
+from src.utils.noms_pieces import (
+    CONFIG_PAR_DEFAUT as NOMS_PIECES_PAR_DEFAUT, NomsPieces, nettoyer_config as nettoyer_noms_pieces)
+
 
 # Valeurs par défaut = comportement actuel exact (zéro régression)
 DEFAULT_CONFIG: Dict[str, Any] = {
@@ -131,6 +134,9 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     # Appellations des appareils dans les textes générés (« lave-linge » /
     # « machine à laver ») : cf. src/utils/appellations_appareils.py
     "synonymes_appareils": SYNONYMES_PAR_DEFAUT,
+    # Autres noms des pièces (« joint de hublot » / « manchette ») : fiche
+    # variée toute seule et méta title court, cf. src/utils/noms_pieces.py
+    "noms_pieces": NOMS_PIECES_PAR_DEFAUT,
     # CSS des aperçus de fiche, à l'écran seulement ; vide = feuille du site
     # (src/utils/apercu_site.py)
     "css_apercu": "",
@@ -269,6 +275,8 @@ class ExportConfigService(BaseService):
             merged['fiche'] = self._merge_fiche(loaded['fiche'])
         if 'synonymes_appareils' in loaded:
             merged['synonymes_appareils'] = nettoyer_synonymes(loaded['synonymes_appareils'])
+        if 'noms_pieces' in loaded:
+            merged['noms_pieces'] = nettoyer_noms_pieces(loaded['noms_pieces'])
         merged['css_apercu'] = css_personnalise(loaded.get('css_apercu'))
         return merged
 
@@ -455,6 +463,10 @@ class ExportConfigService(BaseService):
     def get_appellations(self) -> Appellations:
         """Appellations des appareils pour les textes générés (onglet « Appareils »)."""
         return Appellations(self._config.get('synonymes_appareils'))
+
+    def get_noms_pieces(self) -> NomsPieces:
+        """Autres noms des pièces : fiche variée, méta title (onglet « Pièces »)."""
+        return NomsPieces(self._config.get('noms_pieces'))
 
     def get_titre_profile_names(self) -> List[str]:
         return [p['name'] for p in self._config['titre']['profiles']]

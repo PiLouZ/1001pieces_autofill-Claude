@@ -36,6 +36,7 @@ from ..utils.qt_imports import (
 
 from .style_manager import StyleManager
 from .ref_chips_input import RefChipsInput
+from .champ_second_libelle import ChampSecondLibelle
 from .champ_reference_associee import ChampReferenceAssociee
 from .frise_liaisons import FriseCarte
 from .import_fiches_liaisons import LiaisonsFichesMixin
@@ -268,6 +269,7 @@ class ImportDialog(PiecesUneSourceMixin, LiaisonsLotMixin, LiaisonsFichesMixin, 
         self._cartes_fiches = []
         self._boite_ecartees = None         # confirmation des équivalentes écartées
         self._champs_associes = []      # (fichier, ChampReferenceAssociee)
+        self._champs_seconds = []       # (fichier, ChampSecondLibelle) des cartes
         # Paires de réf. associées sans carte (bloc fournisseur collé) : écrites à l'import
         self._paires_hors_lot: List[Tuple[str, str]] = []
         self._refs_inversees = {}       # fiche du site : chemin → réf. de pièce choisie par « ⇄ »
@@ -550,16 +552,22 @@ class ImportDialog(PiecesUneSourceMixin, LiaisonsLotMixin, LiaisonsFichesMixin, 
             self.common_ref_description.setPlaceholderText("Ex : Lot pièces lave-vaisselle mars 2024")
             self.common_ref_description.textChanged.connect(self._on_common_description_changed)
             row_desc.addWidget(self.common_ref_description)
+            self.common_second_libelle = ChampSecondLibelle(self._lire_second_libelle())
+            self.common_second_libelle.champ.textEdited.connect(self._reporter_second_commun)
+            self.common_ref_input.textChanged.connect(self.common_second_libelle.definir_reference)
+            row_desc.addWidget(self.common_second_libelle.bouton)
 
             self.apply_to_individual_checkbox = QCheckBox("Appliquer libellé")
             self.apply_to_individual_checkbox.setChecked(True)
             self.apply_to_individual_checkbox.setStyleSheet("font-size: 11px;")
             self.apply_to_individual_checkbox.setToolTip(
-                "Duplique automatiquement cette description dans tous les champs libellé individuels"
+                "Duplique automatiquement cette description (et son 2ᵉ libellé) dans tous les\n"
+                "champs libellé individuels"
             )
             self.apply_to_individual_checkbox.stateChanged.connect(self._on_apply_to_individual_changed)
             row_desc.addWidget(self.apply_to_individual_checkbox)
             ref_layout.addLayout(row_desc)
+            ref_layout.addWidget(self.common_second_libelle)
 
             ref_group.setLayout(ref_layout)
             # Lot de fiches du site : chaque fiche a sa pièce, pas de réf. commune
@@ -872,6 +880,9 @@ class ImportDialog(PiecesUneSourceMixin, LiaisonsLotMixin, LiaisonsFichesMixin, 
             )
             row2.addWidget(desc_input, 1)
             self.individual_desc_fields.append(desc_input)
+            second = self._second_libelle_carte(
+                file, ref_input_edit if file.type == FileType.CLIPBOARD else None)
+            row2.addWidget(second.bouton)
 
             if self.import_config.import_type == ImportType.MULTI_FILE:
                 # Succession / équivalence : désormais déclarées dans la zone
@@ -885,6 +896,7 @@ class ImportDialog(PiecesUneSourceMixin, LiaisonsLotMixin, LiaisonsFichesMixin, 
                 row2.addWidget(obs_check)
 
             card_layout.addLayout(row2)
+            card_layout.addWidget(second)
             if self.import_config.import_type == ImportType.MULTI_FILE:
                 card_layout.addLayout(self._ligne_remplacee_par(file, obs_check))
                 self._enregistrer_carte_lot(file, file_container, row1, desc_input, obs_check)
@@ -1424,10 +1436,13 @@ class ImportDialog(PiecesUneSourceMixin, LiaisonsLotMixin, LiaisonsFichesMixin, 
             common_desc = self.common_ref_description.text()
             for desc_field in self.individual_desc_fields:
                 desc_field.setText(common_desc)
+            self._reporter_second_commun()
         else:
             # Vider tous les champs individuels
             for desc_field in self.individual_desc_fields:
                 desc_field.setText("")
+            for _, second in self._champs_seconds:
+                second.reinitialiser()
     
     def _on_apply_all_equiv_changed(self, state):
         """« Toutes équivalentes » : génère (ou retire) un groupe d'équivalence
@@ -1575,6 +1590,7 @@ class ImportDialog(PiecesUneSourceMixin, LiaisonsLotMixin, LiaisonsFichesMixin, 
         self._collecter_fiches(config)
         self._collecter_associees(config)
         self._collecter_pieces_supplementaires(config)
+        self._collecter_seconds_libelles(config)
 
         # Fiche du site sans code produit : la pièce est à saisir
         if self._fiche is not None and not any(
@@ -1973,6 +1989,8 @@ class ImportDialog(PiecesUneSourceMixin, LiaisonsLotMixin, LiaisonsFichesMixin, 
         libelle.setStyleSheet(StyleManager.LIBELLE_FICHE)
         libelle.setCursorPosition(0)
         ligne1.addWidget(libelle, 1)
+        second = self._second_libelle_carte(file, ref_edit)
+        ligne1.addWidget(second.bouton)
         obsolete = QCheckBox("Obsolète")
         obsolete.setStyleSheet("font-size: 11px; color: #c0392b;")
         ligne1.addWidget(obsolete)
@@ -1983,6 +2001,7 @@ class ImportDialog(PiecesUneSourceMixin, LiaisonsLotMixin, LiaisonsFichesMixin, 
         ligne1.addSpacing(8)
         ligne1.addWidget(self._lien_fiche(fiche, fiche.apercu()['titre']))
         boite.addLayout(ligne1)
+        boite.addWidget(second)
         refaire = fiche.plan.a_refaire
         if refaire is not None:
             alerte = QLabel(f"À refaire depuis les PDF : {refaire.raison}")
@@ -2007,6 +2026,48 @@ class ImportDialog(PiecesUneSourceMixin, LiaisonsLotMixin, LiaisonsFichesMixin, 
         """Réponse mémorisée de la réf. associée d'une pièce (base de l'import)."""
         db = getattr(self.import_manager, 'db_manager', None)
         return getattr(db, 'reference_associee', None)
+
+    # --- 2ᵉ libellé ---------------------------------------------------------------
+    def _lire_second_libelle(self):
+        """Lecture du 2ᵉ libellé d'une pièce dans la base de l'import (None sans base)."""
+        db = getattr(self.import_manager, 'db_manager', None)
+        return getattr(db, 'get_second_libelle', None)
+
+    def _second_libelle_carte(self, file, ref_edit=None) -> ChampSecondLibelle:
+        """2ᵉ libellé d'une carte (replié) : suit la référence de la carte."""
+        champ = ChampSecondLibelle(self._lire_second_libelle(), petit=True)
+        if ref_edit is not None:
+            ref_edit.textChanged.connect(champ.definir_reference)
+            champ.definir_reference(ref_edit.text())
+        else:
+            champ.definir_reference(file.suggested_reference)
+        self._champs_seconds.append((file, champ))
+        return champ
+
+    def _reporter_second_commun(self, *_):
+        """« Appliquer libellé » : le 2ᵉ libellé commun SAISI va aussi dans chaque carte
+        (celui que la référence commune a déjà en base reste le sien)."""
+        if self.apply_to_individual_checkbox.isChecked():
+            for _, champ in self._champs_seconds:
+                champ.reprendre(self.common_second_libelle.valeur() or '')
+
+    def _collecter_seconds_libelles(self, config: ImportConfiguration):
+        """2ᵉˢ libellés saisis, pour la référence que chaque pièce aura vraiment."""
+        a_lire = []
+        if config.use_common_reference:
+            a_lire.append((config.common_reference, self.common_second_libelle))
+        for file, champ in self._champs_seconds:
+            saisie = (config.saisies_fiches or {}).get(file.path)
+            if saisie is None:
+                a_lire.append((config.individual_references.get(file.path), champ))
+            elif saisie.get('importer', True):
+                a_lire.append((saisie.get('ref'), champ))
+        if self._piece_principale is not None:
+            a_lire.append((config.individual_references.get(config.files[0].path),
+                           self._piece_principale.second_libelle))
+        a_lire += [(p.reference(), p.second_libelle) for p in self._pieces_secondaires()]
+        config.seconds_libelles = {ref: champ.valeur() for ref, champ in a_lire
+                                   if ref and champ.valeur() is not None} or None
 
     def _champ_associee_carte(self, file, ref_edit=None, proposee: str = '',
                               ref_label=None) -> QWidget:

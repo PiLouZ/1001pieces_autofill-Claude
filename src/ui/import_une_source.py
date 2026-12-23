@@ -130,7 +130,8 @@ class PiecesUneSourceMixin:
         nom du fichier / la fiche."""
         editable = file.type == FileType.CLIPBOARD or (
             file.type == FileType.FICHE_SITE and not file.suggested_reference)
-        panneau = PanneauPiece(file.suggested_reference or '', editable)
+        panneau = PanneauPiece(file.suggested_reference or '', editable,
+                               lire_second=self._lire_second_libelle())
         if file.type in (FileType.FICHE_SITE, FileType.CLIPBOARD) and file.suggested_label:
             panneau.champ_libelle.setText(file.suggested_label)
         panneau.poser_associee(ChampReferenceAssociee(
@@ -165,6 +166,7 @@ class PiecesUneSourceMixin:
     def _brancher_piece(self, panneau: PanneauPiece):
         frise = panneau.frise
         frise.ouverture_changee.connect(self._ajuster_hauteur_plus_tard)
+        panneau.second_libelle.ouverture_changee.connect(self._ajuster_hauteur_plus_tard)
         if self._fiche is not None:
             return                      # la fiche a ses propres contrôles et états
         frise.gestionnaire_demande.connect(self._ouvrir_gestionnaire)
@@ -180,7 +182,8 @@ class PiecesUneSourceMixin:
 
     # --- Ajout, choix, retrait ------------------------------------------------------------
     def _ajouter_piece(self, reference: str = '', afficher: bool = True) -> PanneauPiece:
-        panneau = PanneauPiece(reference or '', editable=True)
+        panneau = PanneauPiece(reference or '', editable=True,
+                               lire_second=self._lire_second_libelle())
         panneau.poser_associee(ChampReferenceAssociee(
             self._memoire_associee(),
             inversion=lambda nouvelle, _ancienne: panneau.champ_ref.setText(nouvelle)))

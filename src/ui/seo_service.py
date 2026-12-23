@@ -16,6 +16,7 @@ from ..utils.boites import choisir_element
 from ..utils.qt_imports import Qt
 
 from src.core.logger import app_logger
+from src.utils.noms_pieces import NomsPieces, avec_second_libelle
 from src.utils.seo_generator import SEOGenerator
 from src.utils.error_handler import handle_seo_generation_errors, handle_seo_data_errors, handle_seo_dialog_errors
 
@@ -49,6 +50,27 @@ class SEOService:
         le type en base, comme avant)."""
         config = getattr(self.main_window, 'export_config_service', None)
         return config.get_appellations() if config is not None else None
+
+    def noms_pieces(self) -> Optional[NomsPieces]:
+        """Autres noms des pièces de la config des exports (None sans service : la
+        liste par défaut)."""
+        config = getattr(self.main_window, 'export_config_service', None)
+        return config.get_noms_pieces() if config is not None else None
+
+    def proposer_second_libelle(self, reference: str, libelle: str,
+                                type_appareil: Optional[str] = None) -> str:
+        """Variante automatique du libellé ('' si rien) : 2ᵉ libellé déjà donné à une
+        autre pièce de même libellé et de même appareil, sinon synonyme de la table."""
+        libelle = (libelle or "").strip()
+        if not libelle:
+            return ""
+        if type_appareil is None:
+            poids_types, _ = self._collecter_appareils(self._avec_predecesseurs([reference]))
+            type_appareil = self._type_majoritaire(poids_types)
+        lire = getattr(self.main_window.db_manager, 'second_libelle_connu', None)
+        connu = lire(libelle, type_appareil, reference) if lire is not None else ""
+        return connu or (self.noms_pieces() or NomsPieces()).proposer(
+            libelle, self.seo_generator._type_des_metas(type_appareil))
 
     def generate_meta_title(self) -> None:
         """Générer et copier un méta titre SEO optimisé (Maj+clic : autre formulation)"""
@@ -158,10 +180,13 @@ class SEOService:
             fabricants=search_data['fabricants'],
             variante=variante,
             appellations=self.appellations(),
+            noms_pieces=self.noms_pieces(),
         )
 
     def calculer_meta_description(self, search_data: Dict[str, Any], variante: int = 0) -> Dict[str, Any]:
-        """Méta description des données préparées, sans copie ni historique."""
+        """Méta description des données préparées, sans copie ni historique. Rédigée
+        avec l'autre libellé de la pièce s'il y en a un : le méta title a le premier."""
+        search_data = avec_second_libelle(search_data)
         # Compter les modèles compatibles (ref courante + prédécesseurs + groupe
         # d'équivalence : une équivalente équipe les mêmes besoins, décision client
         # 2026-10-08)
@@ -265,7 +290,16 @@ class SEOService:
         if self._libelle_manquant(search_data, genre):
             return None
         self._completer_avec_equivalentes(search_data)
+        # De la référence publiée (la plus récente), comme le libellé
+        search_data['second_libelle'] = self._second_libelle(search_data['reference'])
+        # Sans 2ᵉ libellé, la fiche varie quand même (cf. avec_second_libelle)
+        search_data['libelle_auto'] = self.proposer_second_libelle(
+            search_data['reference'], search_data['description'], search_data['type_appareil'] or '')
         return search_data, ref_obsolete
+
+    def _second_libelle(self, reference: str) -> str:
+        lire = getattr(self.main_window.db_manager, 'get_second_libelle', None)
+        return lire(reference) if lire is not None else ''
 
     def poids_types_fiche(self, search_data: Dict[str, Any]) -> Dict[str, int]:
         """

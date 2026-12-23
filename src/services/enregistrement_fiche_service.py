@@ -140,6 +140,7 @@ class EnregistrementFicheService(BaseService):
             try:
                 self._configuration.appellations_appareils = \
                     service.get_config().get('synonymes_appareils')
+                self._configuration.noms_pieces = service.get_noms_pieces()
             except Exception as e:
                 app_logger.debug(f"Appellations des appareils non lues : {e}")
         return self._configuration

@@ -320,6 +320,7 @@ class ExportConfigDialog(QDialog):
             ("Titre", 'fa5s.tag',  '#6f42c1'),
             ("Fiche", 'fa5s.file-alt', '#0b5ed7'),
             ("Appareils", 'fa5s.blender', '#198754'),
+            ("Pièces", 'fa5s.cogs', '#0f766e'),
         ]
         for i, (label, icon_name, icon_color) in enumerate(_nav_defs):
             btn = QPushButton(label)
@@ -353,6 +354,9 @@ class ExportConfigDialog(QDialog):
         from .appareils_config_tab import AppareilsConfigTab
         self.appareils_tab = AppareilsConfigTab(self)
         self._nav_stack.addWidget(self.appareils_tab)
+        from .pieces_config_tab import PiecesConfigTab
+        self.pieces_tab = PiecesConfigTab(self)
+        self._nav_stack.addWidget(self.pieces_tab)
         # Gabarit Titre ou profil HTML Détails renommé : les variantes Fiche suivent
         self.titre_tab.colonne.renommages.append(
             lambda ancien, nouveau: self.fiche_tab.renommer_gabarit('titre_profile', ancien, nouveau))
@@ -831,6 +835,9 @@ class ExportConfigDialog(QDialog):
         # aperçu les reprend pour les gabarits qui varient le nom de l'appareil)
         self.appareils_tab.load(config['synonymes_appareils'])
 
+        # Autres noms des pièces (après Appareils, qui donne les types connus)
+        self.pieces_tab.load(config['noms_pieces'])
+
         # Gabarits du bouton Titre
         self.titre_tab.load(config['titre'])
 
@@ -1005,6 +1012,7 @@ class ExportConfigDialog(QDialog):
             "titre": self.titre_tab.collect(),
             "fiche": self.fiche_tab.collect(),
             "synonymes_appareils": self.appareils_tab.collect(),
+            "noms_pieces": self.pieces_tab.collect(),
             "css_apercu": self.fiche_tab.css_apercu()
         }
 

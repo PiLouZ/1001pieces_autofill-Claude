@@ -382,6 +382,12 @@ class AccesBaseLecture:
         rows = self._lignes("SELECT description FROM pieces WHERE ref_piece = ?", [ref_piece])
         return (rows[0][0] or '') if rows else ''
 
+    def second_libelle(self, ref_piece: str) -> str:
+        if not self._a_colonne('pieces', 'second_libelle'):
+            return ''
+        rows = self._lignes("SELECT second_libelle FROM pieces WHERE ref_piece = ?", [ref_piece])
+        return (rows[0][0] or '').strip() if rows else ''
+
     def liens_site(self, ref_piece: str) -> List[Tuple[AppareilBase, str]]:
         """Liens de la pièce venus du site (provenance renseignée)."""
         if not ref_piece or not self._a_colonne('piece_associations', 'provenance'):

@@ -149,6 +149,8 @@ class ImportConfiguration:
     # aussi associées à tous ses appareils. Leur obsolescence et leur réf. associée
     # passent par `obsolete_refs` et `references_associees`, indexés par référence.
     pieces_supplementaires: Optional[List[PieceImport]] = None
+    # 2ᵉ libellé saisi, par référence de pièce ('' : effacé) ; une pièce absente garde le sien
+    seconds_libelles: Optional[Dict[str, str]] = None
 
     def __post_init__(self):
         if self.label_config is None:
@@ -1020,6 +1022,9 @@ class ImportManager:
         # Après les relations (lignée : l'ancienne sans fichier y est créée) et
         # les réponses des cartes
         self._lier_paires_hors_lot(config, results)
+        for ref, texte in (getattr(config, 'seconds_libelles', None) or {}).items():
+            if self.db_manager.set_second_libelle([ref], texte):
+                app_logger.info(f"2ᵉ libellé import : {ref} → {texte or '(vide)'}")
 
         if hasattr(self.db_manager, 'cache_invalidation'):
             self.db_manager.cache_invalidation.invalidate_after_import(results)

@@ -11,6 +11,11 @@ from .error_handler import handle_seo_generation_errors
 from .largeur_texte import largeur_px, largeurs_px, TAILLE_TITLE_PX, TAILLE_DESCRIPTION_PX
 from . import decoupe_libelle
 from .appellations_appareils import Appellation, MASCULIN
+from .noms_pieces import NomsPieces
+
+# Autres noms des pièces sans la config des exports (bancs de mesure, tests)
+_NOMS_PIECES_PAR_DEFAUT = NomsPieces()
+
 
 class SEOGenerator:
     """Générateur de métadonnées SEO pour pièces détachées électroménager"""
@@ -273,48 +278,20 @@ class SEOGenerator:
     # de la pièce quand son libellé en emploie un autre (« Joint de hublot
     # (manchette) ») : une 2ᵉ requête réelle, sans bourrage. Au-dessus, rien n'est
     # ajouté (remplir jusqu'à 590 px avec du générique ressemble à du bourrage).
-    # Chaque entrée : (expression du libellé, nom courant, types concernés ou None).
-    # Le nom courant n'est ajouté que s'il tient sans rien retirer d'autre.
+    # Les noms courants viennent de la config des exports, onglet « Pièces » (case
+    # « Méta title ») : src/utils/noms_pieces.py. Le nom courant n'est ajouté que
+    # s'il tient sans rien retirer d'autre.
     SEUIL_ENRICHISSEMENT_PX = 450
-    _LINGE = ("lave-linge", "lave-linge top", "lavante-séchante")
-    SYNONYMES_PIECES = [
-        ("joint de hublot", "manchette", _LINGE),
-        ("manchette", "joint de hublot", _LINGE),
-        ("soufflet", "joint de hublot", _LINGE),
-        ("charbons moteur", "balais moteur", None),
-        ("charbons", "balais", None),
-        ("balais moteur", "charbons", None),
-        ("clayette", "étagère", ("réfrigérateur", "congélateur", "cave à vin")),
-        ("aube", "releveur", _LINGE + ("sèche-linge",)),
-        ("résistance de sole", "résistance inférieure", None),
-        ("résistance de voûte", "résistance supérieure", None),
-        ("durite", "tuyau", None),
-        ("verrou de porte", "sécurité de porte", _LINGE + ("lave-vaisselle", "sèche-linge")),
-        ("sécurité de porte", "verrou de porte", _LINGE + ("lave-vaisselle", "sèche-linge")),
-        ("bras de lavage", "bras d'aspersion", ("lave-vaisselle",)),
-        ("bras d'aspersion", "bras de lavage", ("lave-vaisselle",)),
-        ("pompe de cyclage", "pompe de circulation", ("lave-vaisselle",)),
-        ("panier à couverts", "range-couverts", ("lave-vaisselle",)),
-        ("tiroir à produits", "bac à lessive", _LINGE),
-        ("boîte à produits", "bac à lessive", _LINGE),
-        ("filtre à charbon", "filtre anti-odeurs", ("hotte",)),
-        ("ampoule", "lampe", None),
-    ]
 
     def __init__(self):
         self.last_generation_info = {}
 
-    def _avec_synonyme(self, libelle: str, type_norm: str) -> Optional[Tuple[str, str]]:
+    @staticmethod
+    def _avec_synonyme(libelle: str, type_norm: str,
+                       noms_pieces: Optional[NomsPieces] = None) -> Optional[Tuple[str, str]]:
         """Libellé avec le nom courant de la pièce entre parenthèses, juste après
         l'expression qu'il double, et ce nom ; None si aucun ne s'applique."""
-        for expression, synonyme, types in self.SYNONYMES_PIECES:
-            if types is not None and type_norm not in types:
-                continue
-            m = re.search(rf"(?<![\w-]){re.escape(expression)}(?![\w-])", libelle, re.IGNORECASE)
-            if m is None or synonyme.lower() in libelle.lower():
-                continue
-            return libelle[:m.end()] + f" ({synonyme})" + libelle[m.end():], synonyme
-        return None
+        return (noms_pieces or _NOMS_PIECES_PAR_DEFAUT).enrichir_title(libelle, type_norm)
 
     def _type_des_metas(self, type_appareil: str) -> str:
         """Type normalisé, l'accessoire remplacé par l'appareil qu'il équipe."""
@@ -363,7 +340,8 @@ class SEOGenerator:
     @handle_seo_generation_errors()
     def generate_meta_title(self, reference: str, description: str, type_appareil: str,
                            fabricants: List[str], max_length: int = TITLE_MAX_CARACTERES,
-                           variante: int = 0, appellations=None) -> Dict[str, any]:
+                           variante: int = 0, appellations=None,
+                           noms_pieces: Optional[NomsPieces] = None) -> Dict[str, any]:
         """
         Générer un méta title : référence (courante) en tête, puis libellé,
         type d'appareil et jusqu'à 3 marques, via un gabarit tiré de META_TITLE_TEMPLATES.
@@ -385,6 +363,9 @@ class SEOGenerator:
         `appellations` (Appellations, facultatif) : l'appareil peut être cité sous
         une autre appellation (« machine à laver ») si le champ « meta_title » varie ;
         si elle oblige à raccourcir davantage, le type en base est repris.
+
+        `noms_pieces` (NomsPieces, facultatif) : autres noms des pièces de la config
+        des exports ; sans lui, la liste par défaut.
         """
         reference_clean = reference.strip()
         description_clean = self._adjust_first_char(description.strip(), upper=True)
@@ -419,7 +400,7 @@ class SEOGenerator:
         # Title court : le nom courant de la pièce, s'il tient sans rien coûter
         synonyme = None
         if largeur_px(title, TAILLE_TITLE_PX) < self.SEUIL_ENRICHISSEMENT_PX:
-            enrichi = self._avec_synonyme(description_clean, type_clean)
+            enrichi = self._avec_synonyme(description_clean, type_clean, noms_pieces)
             if enrichi is not None:
                 libelle_enrichi, nom = enrichi
                 court, retenues = self._raccourcir_title(
@@ -1066,7 +1047,7 @@ class SEOGenerator:
     # ne suffit pas (« votre bras de lavage », « votre corps de chauffe »). « clips »
     # reste pluriel (« vos clips de fixation »).
     SINGULIERS_EN_S_X = frozenset({
-        "avis", "bras", "châssis", "chassis", "choix", "circlips", "corps", "dessous",
+        "range-couverts", "avis", "bras", "châssis", "chassis", "choix", "circlips", "corps", "dessous",
         "dessus", "ens", "ens.", "flux", "gaz", "gros", "index", "jus", "mors", "os",
         "pas", "poids", "prix", "puits", "relais", "tamis", "tapis", "vis",
     })
