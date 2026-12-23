@@ -16,6 +16,7 @@ from PyQt5.QtCore import QSize, Qt, pyqtSignal
 from PyQt5.QtWidgets import (QCheckBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton,
                              QSizePolicy, QVBoxLayout, QWidget)
 
+from .champ_libelle import ChampLibelle
 from .champ_second_libelle import ChampSecondLibelle
 from .flow_layout import FlowLayout
 from .frise_liaisons import FriseLiaisons
@@ -44,7 +45,7 @@ class PanneauPiece(QWidget):
     references_collees = pyqtSignal(list)       # plusieurs réf. collées dans « Réf. »
 
     def __init__(self, reference: str = '', editable: bool = True, parent=None,
-                 lire_second=None):
+                 lire_second=None, lire_libelle=None, libelle_propose: str = ''):
         super().__init__(parent)
         self._reference_fixe = reference or ''
         self._texte_precedent = reference or ''
@@ -81,7 +82,7 @@ class PanneauPiece(QWidget):
         etiquette = QLabel("Libellé :")
         etiquette.setStyleSheet(StyleManager.TEXTE_GRAS)
         self.ligne.addWidget(etiquette)
-        self.champ_libelle = QLineEdit()
+        self.champ_libelle = ChampLibelle(lire_libelle, libelle_propose)
         self.champ_libelle.setPlaceholderText("Description optionnelle")
         self.champ_libelle.setMinimumWidth(140)
         self.champ_libelle.textChanged.connect(self._maj_frise)
@@ -109,6 +110,7 @@ class PanneauPiece(QWidget):
         self.frise = FriseLiaisons()
         self.frise.changed.connect(self.changed)
         disposition.addWidget(self.frise)
+        self.champ_libelle.definir_reference(self.reference())
         self._maj_frise()
 
     def poser_associee(self, champ):
@@ -131,7 +133,7 @@ class PanneauPiece(QWidget):
 
     def piece(self) -> PieceImport:
         """Contenu saisi, pour les contrôles et l'import."""
-        return PieceImport(reference=self.reference(), libelle=self.champ_libelle.text().strip(),
+        return PieceImport(reference=self.reference(), libelle=self.champ_libelle.valeur(),
                            remplace=self.frise.remplace.refs(),
                            remplacee_par=next(iter(self.frise.remplacee_par.refs()), None),
                            equivalentes=self.frise.equivalentes.refs())
@@ -143,6 +145,7 @@ class PanneauPiece(QWidget):
 
     # --- Réactions ----------------------------------------------------------------------
     def _sur_reference(self, texte: str):
+        self.champ_libelle.definir_reference(texte)
         self._maj_frise()
         self.second_libelle.definir_reference(texte)
         self.reference_changee.emit(texte.strip())

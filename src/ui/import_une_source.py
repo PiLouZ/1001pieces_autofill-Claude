@@ -130,10 +130,14 @@ class PiecesUneSourceMixin:
         nom du fichier / la fiche."""
         editable = file.type == FileType.CLIPBOARD or (
             file.type == FileType.FICHE_SITE and not file.suggested_reference)
-        panneau = PanneauPiece(file.suggested_reference or '', editable,
-                               lire_second=self._lire_second_libelle())
-        if file.type in (FileType.FICHE_SITE, FileType.CLIPBOARD) and file.suggested_label:
-            panneau.champ_libelle.setText(file.suggested_label)
+        # Fiche du site : son libellé tient déjà compte de la base (il peut la corriger)
+        fiche = file.type == FileType.FICHE_SITE
+        panneau = PanneauPiece(
+            file.suggested_reference or '', editable,
+            lire_second=self._lire_second_libelle(),
+            lire_libelle=None if fiche else self._lire_libelle(),
+            libelle_propose=(file.suggested_label or ''
+                             if fiche or file.type == FileType.CLIPBOARD else ''))
         panneau.poser_associee(ChampReferenceAssociee(
             self._memoire_associee(),
             proposee=(self._fiche.reference_associee() if self._fiche is not None
@@ -183,7 +187,8 @@ class PiecesUneSourceMixin:
     # --- Ajout, choix, retrait ------------------------------------------------------------
     def _ajouter_piece(self, reference: str = '', afficher: bool = True) -> PanneauPiece:
         panneau = PanneauPiece(reference or '', editable=True,
-                               lire_second=self._lire_second_libelle())
+                               lire_second=self._lire_second_libelle(),
+                               lire_libelle=self._lire_libelle())
         panneau.poser_associee(ChampReferenceAssociee(
             self._memoire_associee(),
             inversion=lambda nouvelle, _ancienne: panneau.champ_ref.setText(nouvelle)))
