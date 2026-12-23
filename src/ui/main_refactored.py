@@ -36,6 +36,7 @@ from pathlib import Path
 
 # Helpers et utilitaires refactorisés
 from .message_helper import MessageHelper
+from ..utils.apparence_claire import imposer_apparence_claire
 from ..utils.ouverture_modale import ouvrir_modal
 from ..utils.error_handler import (
     handle_database_errors,
@@ -4207,6 +4208,8 @@ def main():
     # taille en pixels (style_manager._pixmap_png). À poser avant la QApplication.
     QApplication.setAttribute(Qt.AA_UseHighDpiPixmaps)
     app = QApplication(sys.argv)
+    # Avant toute fenêtre : pas de thème sombre, même si le Mac est en sombre.
+    imposer_apparence_claire()
 
     # Supprimer les warnings macOS inutiles
     app.setAttribute(Qt.AA_DontShowIconsInMenus, False)
