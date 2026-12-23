@@ -304,7 +304,7 @@ def test_apercu_d_export_de_la_fiche_7285(qapp, tmp_path, config_exports, monkey
     titre = 'Pompe de vidange R2.5Y'
     fenetre = SimpleNamespace(
         db_manager=db, export_config_service=config_exports,
-        seo_service=SimpleNamespace(raison_refus=None,
+        seo_service=SimpleNamespace(raison_refus=None, autres_noms_fiche=lambda d: [],
                                     _count_compatible_models=lambda r: _nb_appareils(db, r)),
         titre_produit_service=SimpleNamespace(
             calculer_titre=lambda d, p: ({'titre': f'<h2 class="class_perso1">{titre}</h2>'}, None)),

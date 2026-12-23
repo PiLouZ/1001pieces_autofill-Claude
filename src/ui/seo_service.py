@@ -16,6 +16,7 @@ from ..utils.boites import choisir_element
 from ..utils.qt_imports import Qt
 
 from src.core.logger import app_logger
+from src.utils.noms_pieces import NomsPieces
 from src.utils.seo_generator import SEOGenerator
 from src.utils.error_handler import handle_seo_generation_errors, handle_seo_data_errors, handle_seo_dialog_errors
 
@@ -49,6 +50,20 @@ class SEOService:
         le type en base, comme avant)."""
         config = getattr(self.main_window, 'export_config_service', None)
         return config.get_appellations() if config is not None else None
+
+    def noms_pieces(self) -> Optional[NomsPieces]:
+        """Autres noms des pièces de la config des exports (None sans service : la
+        liste par défaut dans le méta title, rien dans la fiche)."""
+        config = getattr(self.main_window, 'export_config_service', None)
+        return config.get_noms_pieces() if config is not None else None
+
+    def autres_noms_fiche(self, search_data: Dict[str, Any]) -> List[str]:
+        """Autres noms de la pièce à citer dans sa fiche (données préparées)."""
+        noms = self.noms_pieces()
+        if noms is None:
+            return []
+        return noms.autres_noms(search_data['description'],
+                                self.seo_generator._type_des_metas(search_data['type_appareil']))
 
     def generate_meta_title(self) -> None:
         """Générer et copier un méta titre SEO optimisé (Maj+clic : autre formulation)"""
@@ -158,6 +173,7 @@ class SEOService:
             fabricants=search_data['fabricants'],
             variante=variante,
             appellations=self.appellations(),
+            noms_pieces=self.noms_pieces(),
         )
 
     def calculer_meta_description(self, search_data: Dict[str, Any], variante: int = 0) -> Dict[str, Any]:

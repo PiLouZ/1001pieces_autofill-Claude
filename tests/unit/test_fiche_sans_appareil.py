@@ -64,6 +64,7 @@ def test_fiche_complete_sans_appareil(monkeypatch):
     refus = []
     seo = SimpleNamespace(
         preparer_donnees_fiche=lambda *a, **k: (donnees, None),
+        autres_noms_fiche=lambda d: [],
         _signaler_refus=lambda *a, **k: refus.append(a))
     fenetre = SimpleNamespace(
         seo_service=seo,

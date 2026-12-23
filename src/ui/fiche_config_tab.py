@@ -4,7 +4,8 @@ Onglet « Fiche » de la configuration des exports
 Variantes du bouton « Fiche complète », listées dans la colonne de gauche
 (ColonneVariantes, copie de travail jusqu'à « Enregistrer », cf.
 ExportConfigDialog._collect_config). Les réglages suivent l'ordre de sortie de
-la fiche, une carte par bloc : titre (gabarit Titre), marques (réglage commun
+la fiche, une carte par bloc : titre (gabarit Titre), autres noms de la pièce
+(onglet Pièces), marques (réglage commun
 de l'onglet HTML), code produit, références remplacées, références
 équivalentes, bloc Informations facultatif, liste des appareils (profil HTML
 Détails) et limite de caractères de la fiche entière. Aperçu en direct sur des
@@ -28,6 +29,7 @@ from .champ_modele_html import ChampModeleHtml
 from .colonne_variantes import ColonneVariantes, COULEUR_ETOILE
 from .titre_config_tab import _APERCU_TITRE
 from src.services.html_export_service import HtmlExportService
+from src.utils.appellations_appareils import cle_type
 from src.utils.apercu_site import CSS_SITE_PAR_DEFAUT, afficher_comme_site, css_personnalise
 from src.utils.fiche_produit_generator import FicheProduitGenerator
 from src.utils.titre_produit_generator import TitreProduitGenerator
@@ -129,8 +131,24 @@ class FicheConfigTab(QWidget):
             "Modifier ce gabarit ›", lambda: self._modifier_gabarit('titre'))))
         reglages_layout.addWidget(card)
 
-        # 2. Marques : réglage commun à toutes les variantes, dans l'onglet HTML
-        card, grid = self._carte("2 · Compatible avec (marques)")
+        # 2. Autres noms de la pièce : la liste est dans l'onglet Pièces
+        card, grid = self._carte("2 · Autres noms de la pièce")
+        self.autres_noms_input = ChampModeleHtml()
+        self.autres_noms_input.setToolTip(
+            "Écrite seulement si la pièce a d'autres noms dans l'onglet Pièces.\n"
+            "Laisser vide pour ne jamais l'écrire")
+        add_row(grid, "Ligne :", self.autres_noms_input, VariableChipsBar(
+            [("autres_noms", "Autres noms de la pièce, séparés par des virgules"),
+             ("s", "« s » s'il y a plusieurs autres noms, sinon rien")],
+            targets=[self.autres_noms_input],
+        ))
+        add_row(grid, "", self._seul(self._lien(
+            "Régler les noms dans l'onglet Pièces ›",
+            lambda: self._dialog.afficher_onglet(self._dialog._ONGLETS['pieces']))))
+        reglages_layout.addWidget(card)
+
+        # 3. Marques : réglage commun à toutes les variantes, dans l'onglet HTML
+        card, grid = self._carte("3 · Compatible avec (marques)")
         marques = QLabel("Commun à toutes les variantes : liens des marques réglés dans "
                          "l'onglet HTML (Liste des marques).")
         marques.setWordWrap(True)
@@ -140,8 +158,8 @@ class FicheConfigTab(QWidget):
             "Régler dans l'onglet HTML ›", self._regler_marques)))
         reglages_layout.addWidget(card)
 
-        # 3. Code produit
-        card, grid = self._carte("3 · Code produit")
+        # 4. Code produit
+        card, grid = self._carte("4 · Code produit")
         self.code_input = ChampModeleHtml()
         add_row(grid, "Ligne :", self.code_input, VariableChipsBar(
             [("reference", "Référence tapée ; si elle est remplacée, la plus récente.\n"
@@ -151,8 +169,8 @@ class FicheConfigTab(QWidget):
         ))
         reglages_layout.addWidget(card)
 
-        # 4. Références remplacées
-        card, grid = self._carte("4 · Remplace les références")
+        # 5. Références remplacées
+        card, grid = self._carte("5 · Remplace les références")
         self.remplace_input = ChampModeleHtml()
         self.remplace_input.setToolTip("Écrite seulement si la référence remplace d'anciennes références")
         add_row(grid, "Ligne :", self.remplace_input, VariableChipsBar(
@@ -161,8 +179,8 @@ class FicheConfigTab(QWidget):
         ))
         reglages_layout.addWidget(card)
 
-        # 5. Références équivalentes (+ séparateur, commun aux lignes 4 et 5)
-        card, grid = self._carte("5 · Références équivalentes")
+        # 6. Références équivalentes (+ séparateur, commun aux lignes 5 et 6)
+        card, grid = self._carte("6 · Références équivalentes")
         self.equivalentes_input = ChampModeleHtml()
         self.equivalentes_input.setToolTip(
             "Les références équivalentes, chacune suivie de ses anciennes références,\n"
@@ -176,12 +194,12 @@ class FicheConfigTab(QWidget):
         self.separateur_input = QLineEdit()
         self.separateur_input.setMaximumWidth(80)
         self.separateur_input.setToolTip(
-            "Texte entre deux références d'une même ligne (blocs 4 et 5 ; une espace par défaut)")
-        add_row(grid, "Séparateur (4 et 5) :", self._seul(self.separateur_input))
+            "Texte entre deux références d'une même ligne (blocs 5 et 6 ; une espace par défaut)")
+        add_row(grid, "Séparateur (5 et 6) :", self._seul(self.separateur_input))
         reglages_layout.addWidget(card)
 
-        # 6. Bloc Informations
-        card, grid = self._carte("6 · Bloc Informations")
+        # 7. Bloc Informations
+        card, grid = self._carte("7 · Bloc Informations")
         self.informations_check = QCheckBox("Inclure le bloc Informations")
         self.informations_check.setToolTip("Bloc à compléter ensuite sur le site, placé avant la liste des appareils")
         add_row(grid, "", self._seul(self.informations_check))
@@ -189,8 +207,8 @@ class FicheConfigTab(QWidget):
         add_row(grid, "Bloc :", self.informations_input)
         reglages_layout.addWidget(card)
 
-        # 7. Liste des appareils + limite de la fiche entière (c'est la liste qu'elle raccourcit)
-        card, grid = self._carte("7 · Liste des appareils")
+        # 8. Liste des appareils + limite de la fiche entière (c'est la liste qu'elle raccourcit)
+        card, grid = self._carte("8 · Liste des appareils")
         self.details_combo = SelecteurGabarit()
         self.details_combo.setToolTip("Profil de l'onglet HTML (liste des appareils) utilisé pour la fiche")
         add_row(grid, "Profil :", self._seul(self.details_combo))
@@ -225,7 +243,7 @@ class FicheConfigTab(QWidget):
         right_layout.addWidget(self.preview)
         layout.addWidget(self._dialog._trois_colonnes(self.colonne, reglages, right))
 
-        for champ in (self.code_input, self.remplace_input, self.equivalentes_input,
+        for champ in (self.autres_noms_input, self.code_input, self.remplace_input, self.equivalentes_input,
                       self.separateur_input, self.informations_input):
             champ.textChanged.connect(self._update_preview)
         self.informations_check.toggled.connect(self._on_informations_toggled)
@@ -371,6 +389,7 @@ class FicheConfigTab(QWidget):
             'titre_profile': self.titre_combo.currentData() or "",
             'details_profile': self.details_combo.currentData() or "",
             'inclure_informations': self.informations_check.isChecked(),
+            'autres_noms_template': self.autres_noms_input.text(),
             'code_produit_template': self.code_input.text(),
             'remplace_template': self.remplace_input.text(),
             'equivalentes_template': self.equivalentes_input.text(),
@@ -384,6 +403,7 @@ class FicheConfigTab(QWidget):
 
     def _load_fields(self, profile):
         self._remplir_selecteurs(profile.get('titre_profile', ''), profile.get('details_profile', ''))
+        self.autres_noms_input.setText(profile.get('autres_noms_template', ''))
         self.code_input.setText(profile.get('code_produit_template', ''))
         self.remplace_input.setText(profile.get('remplace_template', ''))
         self.equivalentes_input.setText(profile.get('equivalentes_template', ''))
@@ -429,6 +449,8 @@ class FicheConfigTab(QWidget):
             _APERCU_REMPLACE, _APERCU_EQUIVALENTES, lambda _reste: self._appareils_apercu(),
             # Deux marques d'origine : une ligne chacune, comme une pièce reprise du site
             lignes_equivalentes=_APERCU_EQUIVALENTES,
+            autres_noms=self._dialog.pieces_tab.noms_pieces().autres_noms(
+                _APERCU_TITRE[0][0], cle_type(next(iter(_APERCU_TITRE[0][1])))),
         )['html']
 
     def _update_preview(self):
