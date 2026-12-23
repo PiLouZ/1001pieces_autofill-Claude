@@ -378,3 +378,75 @@ def test_aucune_fenetre_parasite_quand_le_site_repond(ouvrir, qapp):
     finally:
         qapp.removeEventFilter(espion)
     assert 'QWidget' not in parasites and parasites.count('FicheSiteDialog') == 1
+
+
+# --- Affichée complète, en une fois ------------------------------------------------------------
+@pytest.fixture
+def preparer(qapp, monkeypatch):
+    """preparer(liens) → (fiche non affichée, tâches) : lecture du site en attente."""
+    from PyQt5.QtWidgets import QApplication, QWidget
+    from src.ui import agora_fiche
+    ouvertes, taches = [], []
+    monkeypatch.setattr(agora_fiche.FicheSiteDialog, '_lancer', lambda self, f, suite: taches.append((f, suite)))
+    monkeypatch.setattr(agora_fiche.FicheSiteDialog, '_base_agora', lambda self: None)
+    monkeypatch.setattr('src.utils.prestashop.client.lire_dossier_admin', lambda *a: '')
+
+    def _preparer(liens=()):
+        site, t = _site(liens)
+        monkeypatch.setattr(site, 'produits_existants', lambda *a, **k: [_EN_LIGNE])
+        monkeypatch.setattr(site, '_reglages_recents', dict)
+        fenetre = QWidget()
+        fiche = FicheSite(code='', nom='N', libelle='Relais', reference='R1', prix_ttc=None)
+        d = agora_fiche.FicheSiteDialog(fenetre, fiche, {}, site=site)
+        d._garde = fenetre
+        ouvertes.append(d)
+        d.montrer_une_fois_lue()
+        return d, taches
+    yield _preparer
+    for d in ouvertes:
+        d._fin_attente()
+        d.close()
+    assert QApplication.overrideCursor() is None                       # curseur d'attente toujours rendu
+
+
+def test_affichee_une_fois_complete(preparer):
+    """NON-RÉGRESSION (2026-12-23) : la fiche s'affichait vide puis se remplissait en deux
+    temps ; elle s'ouvre maintenant avec tout, caractéristiques de la fiche en ligne comprises."""
+    d, taches = preparer([(39, 1000), (42, 13)])
+    assert not d.isVisible() and d.attend_le_site
+    fonction, suite = taches.pop()
+    suite(fonction(), '')
+    assert d.isVisible() and not d.attend_le_site and taches == []     # aucune 2e lecture
+    assert d.bouton_creer.isEnabled() and d.champ_code.text() == 'C1'
+    assert d._relever().caracteristiques[39] == ['1000 W'] and d.champ_type_piece.currentText() == 'Joint'
+
+
+def test_site_lent_ou_injoignable(preparer):
+    d, taches = preparer()
+    d._fin_attente()                                                   # délai dépassé
+    assert d.isVisible()
+    taches.pop()[1](None, 'délai dépassé')
+    assert 'injoignable' in d.etat_site.text() and d.isVisible()
+    d2, taches = preparer()
+    taches.pop()[1](None, 'panne')                                     # erreur immédiate
+    assert d2.isVisible() and 'injoignable' in d2.etat_site.text()
+
+
+def test_caracteristiques_illisibles_d_avance(preparer, monkeypatch):
+    d, taches = preparer([(39, 1000)])
+
+    def panne(_ident):
+        raise ConnectionError('coupure')
+    monkeypatch.setattr(d.site, 'caracteristiques_fiche', panne)
+    fonction, suite = taches.pop()
+    suite(fonction(), '')
+    assert d.isVisible() and len(taches) == 1                          # relues au choix de la fiche
+    _executer(taches)
+    assert 'coupure' in d.panneau_carac.message.text() and d._relever().caracteristiques is None
+
+
+def test_deuxieme_clic_pendant_la_lecture(preparer):
+    from src.ui.agora_fiche import ouvrir_fiche_site
+    d, _taches = preparer()
+    d._garde._fiche_en_attente = d
+    assert ouvrir_fiche_site(d._garde) is d

@@ -131,6 +131,10 @@ def _famille(main_window, reference: str) -> List[str]:
 def ouvrir_fiche_site(main_window):
     """Prépare la fiche de la recherche en cours ; les refus (pas de recherche,
     libellé manquant…) sont signalés par les services, comme pour les boutons."""
+    from PyQt5 import sip
+    en_attente = getattr(main_window, '_fiche_en_attente', None)
+    if en_attente is not None and not sip.isdeleted(en_attente) and en_attente.attend_le_site:
+        return en_attente                       # 2e clic pendant la lecture du site : la même
     relancer = lambda: ouvrir_fiche_site(main_window)
     terme = getattr(getattr(main_window, 'search_input', None), 'text', lambda: '')()
     app_logger.info(f"[Fiche site] ouverture pour « {terme} »")
@@ -165,10 +169,9 @@ def ouvrir_fiche_site(main_window):
                                type_appareil=donnees.get('type_appareil') or '',
                                famille=_famille(main_window, reference), recherche=terme,
                                marques=donnees.get('fabricants') or [])
-    dialogue.show()
-    dialogue.raise_()
-    dialogue.activateWindow()
-    app_logger.info(f"[Fiche site] fenêtre ouverte pour {reference} (code {code or '—'})")
+    main_window._fiche_en_attente = dialogue
+    dialogue.montrer_une_fois_lue()
+    app_logger.info(f"[Fiche site] fenêtre préparée pour {reference} (code {code or '—'})")
     return dialogue
 
 
@@ -204,6 +207,34 @@ class FicheSiteDialog(QDialog):
         self.finished.connect(lambda *_: app_logger.info(f"[Fiche site] fenêtre fermée pour {fiche.reference}"))
         self._construire()
         self._charger_site()
+
+    # --- Affichage une fois le site lu ----------------------------------------------
+    # La lecture du site (environ 1 s) remplit code, prix, fabricant, types et
+    # caractéristiques : affichée avant, la fenêtre se remplissait et se décalait sous les
+    # yeux, et écrasait une saisie commencée. Site lent : elle s'ouvre quand même.
+    DELAI_AFFICHAGE_MAX = 2500                  # ms
+    lecture_en_cours = False
+    attend_le_site = False
+
+    def montrer_une_fois_lue(self):
+        """Affiche la fiche complète, dès que le site a répondu (ou après le délai)."""
+        if not self.lecture_en_cours:
+            self._montrer()
+            return
+        self.attend_le_site = True
+        QApplication.setOverrideCursor(Qt.BusyCursor)
+        QTimer.singleShot(self.DELAI_AFFICHAGE_MAX, self._fin_attente)
+
+    def _fin_attente(self):
+        if self.attend_le_site:
+            self.attend_le_site = False
+            QApplication.restoreOverrideCursor()
+            self._montrer()
+
+    def _montrer(self):
+        self.show()
+        self.raise_()
+        self.activateWindow()
 
     # --- Interface ------------------------------------------------------------------
     # Cartes blanches sur fond gris, formulaire à gauche (défilant à la taille minimale),
@@ -1076,14 +1107,41 @@ class FicheSiteDialog(QDialog):
         # Code de la fiche d'abord, puis ceux que donnerait chaque référence
         codes = [self.fiche.code] + [c for c in (code_produit(r, constructeur) for r in refs) if c]
         site, env, base, cles = self.site, self.site.client.environnement, self._base_agora(), self._cles_liaison()
+        code = self.fiche.code
 
         def lire():
             referentiels = site.referentiels()
             doublons = site.produits_existants(refs, codes=codes)
-            lies = self._fiches_liees(site, env, base, cles, doublons)
-            return referentiels, doublons + [p for p in lies if all(p.id != d.id for d in doublons)], \
-                [p.id for p in lies]
-        self._lancer(lire, self._site_lu)
+            fiches_liees = self._fiches_liees(site, env, base, cles, doublons)
+            lies = [p.id for p in fiches_liees]
+            doublons = doublons + [p for p in fiches_liees if all(p.id != d.id for d in doublons)]
+            # Caractéristiques de la fiche qui sera proposée : lues d'avance, pour que la
+            # fenêtre se remplisse en une seule fois
+            valeurs, proposee = {}, self._fiche_proposee(doublons, lies, code)
+            if proposee is not None and referentiels.caracteristiques:
+                try:
+                    valeurs[proposee.id] = site.caracteristiques_fiche(proposee.id)
+                except Exception as e:           # relues, et l'échec signalé, au choix de la fiche
+                    app_logger.warning(f"[Site] caractéristiques de la fiche n° {proposee.id} : {e}")
+            return referentiels, doublons, lies, valeurs
+        self.lecture_en_cours = True
+        self._lancer(lire, self._site_repondu)
+
+    def _site_repondu(self, resultat, erreur: str):
+        self.lecture_en_cours = False
+        try:
+            self._site_lu(resultat, erreur)
+        finally:
+            self._fin_attente()
+
+    @staticmethod
+    def _fiche_proposee(doublons, ids_lies, code: str):
+        """Fiche en ligne proposée d'office : celle liée à la main (choisie la dernière
+        fois), sinon celle du même code, sinon la seule trouvée ; None = à choisir."""
+        from src.utils.prestashop.site import cle
+        return next((p for p in doublons if p.id in ids_lies),
+                    next((p for p in doublons if cle(p.reference) == cle(code)),
+                         doublons[0] if len(doublons) == 1 else None))
 
     # --- Fiches liées à la main ------------------------------------------------------------
     base_agora = None                       # BaseAgora (tests : base temporaire)
@@ -1143,6 +1201,7 @@ class FicheSiteDialog(QDialog):
             return
         self.referentiels, self.doublons = resultat[:2]
         self.ids_lies = set(resultat[2]) if len(resultat) > 2 else set()
+        self._carac_d_avance = dict(resultat[3]) if len(resultat) > 3 else {}
         self.__dict__.pop('_fiches_en_ligne', None)     # nouvelle lecture : liens à recalculer
         r = self.referentiels
         for champ, valeurs in ((self.champ_categorie, sorted(r.categories, key=cle_tri_naturel)),
@@ -1162,13 +1221,7 @@ class FicheSiteDialog(QDialog):
         self.note_type_appareil.setVisible(absent)
         self._preparer_caracteristiques(r)
         if self.doublons:
-            # Une fiche du même code, sinon le seul doublon : proposée d'office ; plusieurs
-            # fiches sans code identique : rien d'office, la fiche est à choisir
-            from src.utils.prestashop.site import cle
-            # Une fiche liée à la main passe avant tout : c'est celle choisie la dernière fois
-            proposee = next((p for p in self.doublons if p.id in self.ids_lies),
-                            next((p for p in self.doublons if cle(p.reference) == cle(self.fiche.code)),
-                                 self.doublons[0] if len(self.doublons) == 1 else None))
+            proposee = self._fiche_proposee(self.doublons, self.ids_lies, self.fiche.code)
             # Bandeau affiché par _cible_choisie : sa consigne suit le choix de la liste
         else:
             proposee = None
@@ -1370,6 +1423,7 @@ class FicheSiteDialog(QDialog):
     # État pour la fiche à écrire : lues ou à saisir (True), lecture en cours ou ratée (False,
     # elles ne partent pas et restent telles quelles sur le site)
     carac_pretes = False
+    _carac_d_avance: dict = {}                 # n° de fiche → valeurs lues avec le site
     _carac_cible: Optional[int] = None         # fiche en ligne dont les valeurs sont affichées
     _carac_avant: Optional[dict] = None        # saisie d'une nouvelle fiche, pour y revenir
 
@@ -1413,6 +1467,10 @@ class FicheSiteDialog(QDialog):
         if self._carac_cible is None:                    # on quitte la saisie d'une nouvelle fiche
             self._carac_avant = self._valeurs_caracteristiques()
         self._carac_cible, self.carac_pretes = produit.id, False
+        d_avance = self._carac_d_avance.pop(produit.id, None)       # une fois : relues ensuite
+        if d_avance is not None:
+            self._caracteristiques_lues(produit.id, d_avance, '')
+            return
         self._figer_caracteristiques(True, "Lecture des caractéristiques de la fiche en ligne…")
         self.bouton_creer.setEnabled(False)
         site, ident = self.site, produit.id
