@@ -14,6 +14,7 @@ from src.services.export_config_service import ExportConfigService
 from src.ui.fiche_produit_service import FicheProduitService
 from src.ui.seo_service import SEOService
 from src.ui.titre_produit_service import TitreProduitService
+from src.utils.noms_pieces import ajoute_donnee_technique
 from src.utils.qt_imports import QWidget
 
 REF = "00361127"
@@ -101,6 +102,38 @@ def test_proposition(fenetre, db):
     assert seo.proposer_second_libelle(REF, "Joint de hublot") == "Soufflet de porte"  # même appareil
     assert seo.proposer_second_libelle(REF, "") == ""
     assert db.get_second_libelle(REF) == ""                                # jamais écrit d'office
+
+
+def test_donnee_technique_jamais_reprise(fenetre, db):
+    """Le code d'une autre pièce ne sort pas de sa fiche (cas S13FAA2768EZ)."""
+    db.conn.execute("INSERT INTO piece_associations (piece_id, appareil_id) "
+                    "SELECT id, 1 FROM pieces WHERE ref_piece = 'AUTRE'")
+    db.conn.execute("INSERT INTO pieces (ref_piece, description) VALUES ('TROIS', 'Joint de hublot')")
+    db.conn.execute("INSERT INTO piece_associations (piece_id, appareil_id) "
+                    "SELECT id, 1 FROM pieces WHERE ref_piece = 'TROIS'")
+    db.conn.commit()
+    seo = fenetre.seo_service
+    db.set_second_libelle(["AUTRE"], "Joint de hublot MR359- HT")
+    assert seo.proposer_second_libelle(REF, "Joint de hublot") == "Manchette"          # la table
+    db.set_second_libelle(["TROIS"], "Soufflet de porte")
+    assert seo.proposer_second_libelle(REF, "Joint de hublot") == "Soufflet de porte"  # le suivant
+    assert db.get_second_libelle("AUTRE") == "Joint de hublot MR359- HT"               # gardé
+
+
+@pytest.mark.parametrize("libelle, autre, attendu", [
+    ("Boitier de commande", "Boitier de commande MR359- HT S11C11SR52D65 SF FS", True),
+    ("Résistance de chaleur tournante", "Résistance circulaire 1600W", True),
+    ("Boitier de commande", "Boitier de pilotage HT", True),
+    ("Résistance 1600W", "Élément chauffant 2000W", True),
+    ("Résistance 1600W", "Élément chauffant 1600w", False),
+    ("Joint de hublot", "Manchette", False),
+    ("Joint de hublot", "MANCHETTE", False),
+    ("Joint de hublot", "MANCHETTE 60", True),
+    ("Pompe de vidange", "Pompe de relevage", False),
+    ("Bandeau équipé", "Bandeau de commande", False),
+])
+def test_ajoute_donnee_technique(libelle, autre, attendu):
+    assert ajoute_donnee_technique(libelle, autre) is attendu
 
 
 # ─── Répartition ────────────────────────────────────────────────────────────

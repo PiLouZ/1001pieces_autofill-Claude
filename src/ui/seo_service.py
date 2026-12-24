@@ -60,7 +60,8 @@ class SEOService:
     def proposer_second_libelle(self, reference: str, libelle: str,
                                 type_appareil: Optional[str] = None) -> str:
         """Variante automatique du libellé ('' si rien) : 2ᵉ libellé déjà donné à une
-        autre pièce de même libellé et de même appareil, sinon synonyme de la table."""
+        autre pièce de même libellé et de même appareil (sauf s'il ajoute une donnée
+        technique), sinon synonyme de la table."""
         libelle = (libelle or "").strip()
         if not libelle:
             return ""

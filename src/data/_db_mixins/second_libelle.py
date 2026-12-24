@@ -8,6 +8,7 @@ principal reste `pieces.description`.
 """
 
 from src.core.logger import app_logger
+from src.utils.noms_pieces import ajoute_donnee_technique
 
 
 class DatabaseSecondLibelleMixin:
@@ -44,7 +45,8 @@ class DatabaseSecondLibelleMixin:
     def second_libelle_connu(self, libelle: str, type_appareil: str, sauf_ref: str = '') -> str:
         """2ᵉ libellé le plus fréquent des autres pièces qui portent ce libellé et vont
         sur ce type d'appareil ('' sinon). Le type compte : la « manchette » d'un
-        lave-vaisselle n'est pas celle d'un lave-linge."""
+        lave-vaisselle n'est pas celle d'un lave-linge. Un 2ᵉ libellé qui ajoute une
+        donnée technique (code, puissance…) ne vaut que pour sa pièce : passé."""
         libelle, type_appareil = (libelle or '').strip(), (type_appareil or '').strip()
         if not libelle or not type_appareil:
             return ''
@@ -54,5 +56,5 @@ class DatabaseSecondLibelleMixin:
             "AND TRIM(COALESCE(p.second_libelle, '')) <> '' "
             "AND EXISTS (SELECT 1 FROM piece_associations pa JOIN appareils a "
             "ON a.id = pa.appareil_id WHERE pa.piece_id = p.id AND a.type = ? COLLATE NOCASE) "
-            "GROUP BY s ORDER BY n DESC, s LIMIT 1", [libelle, sauf_ref or '', type_appareil])
-        return rows[0][0] if rows else ''
+            "GROUP BY s ORDER BY n DESC, s", [libelle, sauf_ref or '', type_appareil])
+        return next((s for s, _ in rows if not ajoute_donnee_technique(libelle, s)), '')
