@@ -464,6 +464,8 @@ Rejeu sur copie : 6 944 changements écrits, 720 482 → 720 453 appareils (29 f
 
 **Import** : ~~même règle à l'import~~ **retirée le 2026-12-14**. Les références d'appareils sont gardées telles qu'importées. Le retrait dépendait de la marque connue à la lecture de la ligne : un PDF Agora (marque vide, complétée ensuite) gardait « AVEA AC56E », « Importer depuis Agora » (marque fournie) écrivait « AC56E », d'où 430 doublons sur la 900353. Le ménage de la base (`scripts/menage_marques.py`) reste disponible à la demande. En remplacement, l'import **compare** sans la marque collée (`cles_sans_marque`, `ImportManager._retrouver_sans_marque`, deux chemins) : à marque égale et candidat unique, la ligne retrouve l'appareil existant, sans réécriture.
 
+**Restauration (2026-12-24)** : les références amputées par ce ménage sont remises (`data/corrections/restauration_references.csv`, 2 865 appareils, 430 fusions ; `scripts/restaurer_references.py` : `liste`, simulation par défaut, `--ecrire` après sauvegarde). Doublon de même marque : l'appareil le plus ancien est gardé et prend le type du plus récent. Les marques renommées le restent. `scripts/menage_marques.py` refuse désormais d'écrire une liste qui touche aux références.
+
 L'autre référence n'est pas touchée : « SMEG ST995 » y sert à la recherche.
 
 ---

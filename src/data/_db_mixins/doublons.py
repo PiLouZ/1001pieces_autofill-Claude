@@ -14,15 +14,9 @@ from typing import List
 class DatabaseDoublonsMixin:
     """Fusion d'appareils doublons et suppression des pièces dupliquées."""
 
-    def fusionner_appareils(self, master_id: int, duplicate_ids: List[int]) -> bool:
-        """Fusionner des appareils doublons vers l'appareil maître, en UNE
-        transaction : pour chaque doublon, retirer ses associations déjà
-        portées par le maître (contrainte UNIQUE), transférer les autres au
-        maître, puis supprimer le doublon. Supprimer l'appareil sans avoir
-        transféré ses pièces laisserait des associations orphelines.
-
-        Returns: True si tout a été commité.
-        """
+    @staticmethod
+    def _operations_fusion(master_id: int, duplicate_ids: List[int]) -> List[tuple]:
+        """Écritures d'une fusion, à passer ensemble à `execute_write_batch`."""
         operations = []
         for duplicate_id in duplicate_ids:
             # 1. Associations que le maître a déjà (éviter les violations UNIQUE)
@@ -43,7 +37,48 @@ class DatabaseDoublonsMixin:
 
             # 3. Supprimer l'appareil doublon
             operations.append(("DELETE FROM appareils WHERE id = ?", (duplicate_id,)))
+        return operations
 
+    def restaurer_appareils(self, lignes, historique) -> bool:
+        """Références amputées remises, type repris et doublons fusionnés, en UNE
+        transaction, historique compris (restauration du 2026-12-24).
+
+        lignes : (id, ancienne réf., réf. modèle, réf. commerciale, type ou None,
+        id du doublon ou None). Une décision posée sur l'ancienne référence est
+        copiée, pas déplacée : un autre appareil peut encore la porter."""
+        operations = []
+        doublons = 0
+        for ident, ancienne, ref, com, type_, doublon in lignes:
+            operations.append((
+                "UPDATE appareils SET ref_modele = ?, commercial_ref = ?, type = COALESCE(?, type), "
+                "updated_at = CURRENT_TIMESTAMP WHERE id = ?", (ref, com, type_, ident)))
+            if ancienne != ref:
+                operations.append((
+                    "INSERT OR IGNORE INTO reference_decisions(ref_modele, decision, notes) "
+                    "SELECT ?, decision, notes FROM reference_decisions WHERE ref_modele = ?",
+                    (ref, ancienne)))
+            if doublon is not None:
+                doublons += 1
+                operations.extend(self._operations_fusion(ident, [doublon]))
+        operations.extend((
+            "INSERT INTO modifications_history (timestamp, action_type, title, details, "
+            "device_ref, field_name, old_value, new_value) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            h) for h in historique)
+        ok = self.execute_write_batch(operations)
+        if ok:
+            self._invalider_caches_apres_doublons("restauration", doublons)
+        return ok
+
+    def fusionner_appareils(self, master_id: int, duplicate_ids: List[int]) -> bool:
+        """Fusionner des appareils doublons vers l'appareil maître, en UNE
+        transaction : pour chaque doublon, retirer ses associations déjà
+        portées par le maître (contrainte UNIQUE), transférer les autres au
+        maître, puis supprimer le doublon. Supprimer l'appareil sans avoir
+        transféré ses pièces laisserait des associations orphelines.
+
+        Returns: True si tout a été commité.
+        """
+        operations = self._operations_fusion(master_id, duplicate_ids)
         ok = self.execute_write_batch(operations)
         if ok:
             # Sans cela, le rechargement qui suit la fusion resservait la page
