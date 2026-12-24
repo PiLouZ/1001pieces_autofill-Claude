@@ -9,7 +9,7 @@ Caractéristiques de la fiche PrestaShop et Cogilog (src/ui/agora_fiche.py) :
 """
 
 import html
-from typing import Callable, Dict, List
+from typing import Callable, Dict, List, Optional
 
 from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtWidgets import (QComboBox, QGridLayout, QHBoxLayout, QLabel, QMenu, QPushButton,
@@ -109,6 +109,9 @@ class PanneauCaracteristiques(QWidget):
         self._marques: List[str] = []                # marques des appareils, écrites comme sur le site
         self._marques_absentes: List[str] = []       # celles que le site n'a pas
         self._marques_recues = False
+        self.du_libelle: carac.Caracteristiques = {}             # lues dans le libellé, connues du site
+        self._libelle_absentes: carac.Caracteristiques = {}      # celles que le site n'a pas
+        self._libelle_recu = False
         pose = QVBoxLayout(self)
         pose.setContentsMargins(0, 0, 0, 0)
         pose.setSpacing(6)
@@ -223,8 +226,29 @@ class PanneauCaracteristiques(QWidget):
             if self._marques_absentes:
                 lignes.append(f"Absentes du site : {carac.abreger(self._marques_absentes, self.ABSENTES_CITEES)}")
             self._montrer_lien_marques()
+        saisies = set(map(carac.cle_valeur, self.champs[ident].valeurs()))
+        absentes = [v for v in self._libelle_absentes.get(ident, []) if carac.cle_valeur(v) not in saisies]
+        if absentes:
+            lignes.append(f"Dans le libellé, absent du site : {carac.SEPARATEUR.join(absentes)}")
         self._notes[ident].setText('\n'.join(lignes))
         self._notes[ident].setVisible(bool(lignes))
+
+    # --- Valeurs écrites dans le libellé --------------------------------------------------------
+    def proposer_du_libelle(self, lues: carac.Caracteristiques) -> None:
+        """Site lu : les champs vides reçoivent les valeurs du libellé que le site connaît, les
+        autres sont citées. Une seule fois, comme les marques."""
+        self.du_libelle, self._libelle_absentes = {}, {}
+        for ident, textes in lues.items():
+            if ident not in self.champs:
+                continue
+            for texte in textes:
+                connue = self.referentiels.valeur_connue(ident, texte)
+                liste = self.du_libelle if connue else self._libelle_absentes
+                liste.setdefault(ident, []).append(connue[0] if connue else texte)
+            if not self._libelle_recu and ident in self.du_libelle and not self.champs[ident].valeurs():
+                self.champs[ident].regler(self.du_libelle[ident])
+            self._annoter(ident)
+        self._libelle_recu = True
 
     # --- Marques des appareils compatibles ----------------------------------------------------
     def proposer_marques(self, marques: List[str]) -> None:
@@ -279,12 +303,12 @@ class PanneauCaracteristiques(QWidget):
         return {i: self.valeurs(i) for i in self.champs}
 
     def regler(self, valeurs: carac.Caracteristiques, en_ligne: bool = False,
-               marques: List[str] = ()) -> None:
+               proposees: Optional[carac.Caracteristiques] = None) -> None:
         """Remplit les champs ; `en_ligne` : valeurs lues sur la fiche à mettre à jour.
-        `marques` : proposées si la fiche n'en a aucune (elles comptent comme un ajout)."""
+        `proposees` : pour les champs que la fiche laisse vides (elles comptent comme un ajout)."""
         self._d_origine = {i: list(v) for i, v in valeurs.items()} if en_ligne else {}
         for ident, champ in self.champs.items():
-            champ.regler(valeurs.get(ident) or (list(marques) if ident == carac.MARQUE else []))
+            champ.regler(valeurs.get(ident) or (proposees or {}).get(ident) or [])
         self.disposer()
 
     # --- Affichage --------------------------------------------------------------------------
