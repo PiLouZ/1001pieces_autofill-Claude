@@ -7,6 +7,10 @@ Ménage des marques (2026-11-24) — liste figée, puis application.
   « Concord » → « Concorde ») ;
 - doublons ainsi révélés fusionnés (pièces transférées, doublon retiré).
 
+Depuis le 2026-12-24, le retrait de la marque collée est verrouillé (références
+gardées telles qu'importées, voir scripts/restaurer_references.py) : seules les
+listes de marques peuvent encore être écrites.
+
 Fermer l'application avant d'écrire : elle garde en mémoire les valeurs affichées.
 
 Usage :
@@ -84,14 +88,18 @@ def main():
 
     from src.data.database_manager import DatabaseManager
     from src.services.menage_marques_service import (
-        MenageMarquesService, SENS_ANNULER, SENS_APPLIQUER, calculer_liste, ecrire_liste, lire_liste)
+        MenageMarquesService, NATURE_MARQUE, NATURE_REFERENCE, SENS_ANNULER, SENS_APPLIQUER, calculer_liste, ecrire_liste, lire_liste)
 
     db = DatabaseManager(str(args.base))
     service = MenageMarquesService(db)
     print(f"Base  : {args.base}")
 
     if args.commande == 'liste':
-        lignes = calculer_liste(service.lire_appareils())
+        if Path(args.liste).exists():
+            print(f"{args.liste} existe déjà : choisir un autre fichier avec --liste.")
+            return 1
+        # Les références gardent leur marque : seules les marques sont alignées
+        lignes = [l for l in calculer_liste(service.lire_appareils()) if l.nature == NATURE_MARQUE]
         ecrire_liste(args.liste, lignes)
         print(f"Liste écrite : {args.liste} ({len(lignes)} lignes) — la base n'a pas été modifiée")
         _resume_liste(lignes)
@@ -103,6 +111,11 @@ def main():
         print(f"Liste illisible : {e}")
         return 1
     print(f"Liste : {args.liste} ({len(lignes)} lignes)")
+    if args.ecrire and any(l.nature == NATURE_REFERENCE for l in lignes):
+        print("REFUSÉ : cette liste touche aux références d'appareils, gardées telles "
+              "qu'importées depuis le 2026-12-14.\n"
+              "Pour remettre les références amputées : scripts/restaurer_references.py")
+        return 1
     sens = SENS_ANNULER if args.annuler else SENS_APPLIQUER
     bilan = service.preparer(lignes, sens)
     _afficher_bilan(bilan)
