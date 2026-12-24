@@ -77,8 +77,12 @@ class Referentiels:
             return None
         connue = valeurs.trouver(texte)
         if connue is None and id_car == carac.MARQUE and cle(texte):
-            # Marque : ponctuation et accents ne comptent pas (« Essentiel-B » = « Essentiel B »)
-            connue = next(((t, i) for t, i in valeurs.predefinies.items() if cle(t) == cle(texte)), None)
+            # Marque : ponctuation et accents ne comptent pas (« Essentiel-B » = « Essentiel B »),
+            # puis les marques liées (« Westinghouse » → « White-Westinghouse »)
+            from src.core.constants import AliasMarques
+            liee = next((cle(b) for a, b in AliasMarques.SITE.items() if cle(a) == cle(texte)), None)
+            connue = next(((t, i) for c in (cle(texte), liee) if c
+                           for t, i in valeurs.predefinies.items() if cle(t) == c), None)
         return connue
 
     def marques_du_site(self, marques: Optional[List[str]]) -> Tuple[List[str], List[str]]:

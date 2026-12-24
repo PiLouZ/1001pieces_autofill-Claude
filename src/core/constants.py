@@ -219,6 +219,15 @@ class AliasMarques:
     ALIAS = {
         'Glem': 'Glem Gas',        # 5 hottes K24 importées avec 4 Glem Gas (2026-11-23)
         'Concord': 'Concorde',     # même marque de lavage, écrite « CONCORDE » par le fournisseur
+        # Variantes relevées face à la liste « Marque » du site (2026-12-24)
+        'Koerting': 'Korting', 'Technoterm': 'Technotherm', 'Technolec': 'Tecnolec',
+        'Kelkina': 'Helkina', 'Arthur Martin': 'Arthur-Martin-Electrolux',
+    }
+
+    # Marques liées pour la caractéristique « Marque » du site seulement : l'appareil garde
+    # son nom en base (décision client du 2026-12-24)
+    SITE = {
+        'Westinghouse': 'White-Westinghouse',
     }
 
 

@@ -357,6 +357,15 @@ def test_marques_du_site_malgre_l_ecriture():
     assert r.valeur_connue(39, '1000-W') is None                       # tolérance propre aux marques
 
 
+def test_marques_liees():
+    r = _site()[0].referentiels()
+    assert r.marques_du_site(['Westinghouse']) == ([], ['Westinghouse'])        # liée absente aussi
+    r.caracteristiques[48].ajouter(700, 'White-Westinghouse', False)
+    assert r.marques_du_site(['Westinghouse', 'White-Westinghouse']) == (['White-Westinghouse'], [])
+    r.caracteristiques[48].ajouter(701, 'Westinghouse', False)                  # ajoutée un jour : elle prime
+    assert r.valeur_connue(48, 'WESTINGHOUSE') == ('Westinghouse', 701)
+
+
 def test_resume_abrege():
     assert carac.abreger(list('abcd'), 3) == 'a ; b ; c ; d'
     assert carac.abreger(list('abcde'), 3) == 'a ; b ; c et 2 autres'
