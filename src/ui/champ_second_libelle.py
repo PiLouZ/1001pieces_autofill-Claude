@@ -22,11 +22,16 @@ from .style_manager import StyleManager
 class ChampSecondLibelle(QWidget):
     """`bouton` se pose sur la ligne du libellé, le widget lui-même dessous."""
     ouverture_changee = pyqtSignal()
+    # Largeurs du bouton, les mêmes quel que soit son texte
+    _LARGEUR_BOUTON, _LARGEUR_ETROITE = 160, 100
 
     def __init__(self, lire: Optional[Callable[[str], str]] = None, petit: bool = False,
-                 parent=None):
-        """lire(référence) : 2ᵉ libellé déjà en base ('' sinon). petit : dans une carte."""
+                 parent=None, bouton_etroit: bool = False):
+        """lire(référence) : 2ᵉ libellé déjà en base ('' sinon). petit : dans une carte.
+        bouton_etroit : ligne sans place (cartes, référence commune), le bouton montre
+        le 2ᵉ libellé sans son titre."""
         super().__init__(parent)
+        self._etroit = petit or bouton_etroit
         self._lire = lire
         self._en_base = ''
         ligne = QHBoxLayout(self)
@@ -44,7 +49,11 @@ class ChampSecondLibelle(QWidget):
         self.champ.textChanged.connect(lambda *_: self._maj_bouton())
         ligne.addWidget(self.champ, 1)
         self.bouton = QPushButton()
-        self.bouton.setStyleSheet(StyleManager.LIEN_ACTION)
+        self.bouton.setStyleSheet(StyleManager.LIEN_A_GAUCHE)
+        # Largeur fixe : le bouton ne prend pas sa place au libellé, à sa gauche,
+        # quand le 2ᵉ libellé d'une pièce connue s'affiche
+        self.bouton.setFixedWidth(self._LARGEUR_ETROITE if self._etroit else self._LARGEUR_BOUTON)
+        self.bouton.ensurePolished()            # police du style, pour couper au bon endroit
         self.bouton.setIconSize(QSize(9, 9))
         self.bouton.setAutoDefault(False)
         self.bouton.setCursor(Qt.PointingHandCursor)
@@ -92,10 +101,13 @@ class ChampSecondLibelle(QWidget):
         ouvert, texte = not self.isHidden(), self.texte()
         self.bouton.setIcon(qta.icon('fa5s.minus' if ouvert else 'fa5s.pen' if texte else 'fa5s.plus',
                                      color='#0a58ca'))
-        # Court : le bouton prend sa place au libellé, à sa gauche
-        court = texte if len(texte) <= 16 else texte[:15].rstrip() + '…'
         self.bouton.setToolTip(f"« {texte} »\n{TOOLTIP_SECOND_LIBELLE}" if texte else TOOLTIP_SECOND_LIBELLE)
-        self.bouton.setText(f" 2ᵉ libellé : {court}" if texte and not ouvert else " 2ᵉ libellé")
+        montre = " 2ᵉ libellé"
+        if texte and not ouvert:
+            montre = f" {texte}" if self._etroit else f"{montre} : {texte}"
+        # Place du texte : sans les marges (2 x 4) ni l'icône et son espace (9 + 4)
+        self.bouton.setText(self.bouton.fontMetrics().elidedText(
+            montre, Qt.ElideRight, self.bouton.width() - 22))
 
 
 class LigneSecondLibelle(QWidget):

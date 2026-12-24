@@ -184,8 +184,10 @@ class FriseLiaisons(QWidget):
             # Remplaçante déjà en base : elle se change dans le gestionnaire de pièces
             self.lien_gestionnaire = QPushButton(
                 qta.icon('fa5s.external-link-alt', color='#0a58ca'),
-                " Modifier dans le gestionnaire de pièces…")
-            self.lien_gestionnaire.setStyleSheet(StyleManager.LIEN_ACTION)
+                " Ouvrir le gestionnaire…")
+            self.lien_gestionnaire.setStyleSheet(StyleManager.LIEN_A_GAUCHE)
+            # Il ne commande pas la largeur de sa zone : les trois colonnes restent égales
+            self.lien_gestionnaire.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
             self.lien_gestionnaire.setCursor(Qt.PointingHandCursor)
             self.lien_gestionnaire.setAutoDefault(False)
             self.lien_gestionnaire.setToolTip(
@@ -194,7 +196,7 @@ class FriseLiaisons(QWidget):
             self.lien_gestionnaire.clicked.connect(
                 lambda: self.gestionnaire_demande.emit(self._piece))
             self.lien_gestionnaire.setVisible(False)
-            contenu.addWidget(self.lien_gestionnaire, 0, Qt.AlignLeft)
+            contenu.addWidget(self.lien_gestionnaire)
         if not en_ligne:
             contenu.addStretch(1)
         self.zones[famille] = zone

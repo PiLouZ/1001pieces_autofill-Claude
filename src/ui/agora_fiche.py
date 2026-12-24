@@ -564,6 +564,7 @@ class FicheSiteDialog(QDialog):
         self.champ_prix.textChanged.connect(self._maj_ht)
         self.champ_prix.editingFinished.connect(self._calculer_prix)
         self.prix_ht = self._note()
+        self.prix_ht.setWordWrap(True)              # la note n'élargit pas « Prix » aux dépens de « Poids »
         self.champ_poids = QLineEdit(f"{f.poids:g}".replace('.', ',') if f.poids else '')
         self.champ_poids.setPlaceholderText("0,35 ou 350/1000")
         self.champ_poids.setToolTip("Poids en kg (0,35), ou un calcul : 350/1000 — "

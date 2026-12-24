@@ -18,7 +18,7 @@ groupes choisis sont écrits par l'import (`origines_declarees`).
 from typing import Callable, Dict, Optional, Tuple
 
 from PyQt5.QtWidgets import (QComboBox, QHBoxLayout, QLabel, QPushButton, QSizePolicy,
-                             QWidget)
+                             QVBoxLayout, QWidget)
 from PyQt5.QtCore import Qt
 import qtawesome as qta
 
@@ -33,6 +33,7 @@ Memoire = Callable[[str], Tuple[bool, Optional[str]]]
 Inversion = Callable[[str, str], None]
 
 _SANS_GROUPE = "Groupe ?"
+_TITRES = _TITRE_ASSOCIEE, _TITRE_PRINCIPALE = "Réf. associée :", "Réf. principale :"
 
 # Résultat de `proposer` (collage d'un bloc fournisseur, après l'ouverture)
 PROPOSEE_REMPLIE = 'remplie'            # champ vide : la proposition y est posée
@@ -60,9 +61,12 @@ class ChampReferenceAssociee(QWidget):
         # Groupes choisis ici pour des réf. de forme inconnue (réf. → groupe)
         self._groupes_choisis: Dict[str, str] = {}
         self._choix_ouvert = False          # « Associer… » cliqué
-        disposition = QHBoxLayout(self)
-        disposition.setContentsMargins(0, 0, 0, 0)
+        colonne = QVBoxLayout(self)
+        colonne.setContentsMargins(0, 0, 0, 0)
+        colonne.setSpacing(3)
+        disposition = QHBoxLayout()
         disposition.setSpacing(6)
+        colonne.addLayout(disposition)
         # Réf. de forme inconnue : « Associer… » puis le choix de son groupe
         self.lien_associer = QPushButton("Associer…")
         self.lien_associer.setStyleSheet(StyleManager.REF_ASSOCIEE_LIEN)
@@ -76,7 +80,10 @@ class ChampReferenceAssociee(QWidget):
         self.groupe_piece = self._choix_groupe(
             "Groupe de cette référence (sa forme n'est pas reconnue) : retenu à l'import")
         self.groupe_piece.currentIndexChanged.connect(self._sur_groupe_piece)
-        disposition.addWidget(self.groupe_piece)
+        # Dans une carte, les choix de groupe vont sous le champ : sur la même ligne, ils la
+        # faisaient déborder de sa colonne, qui s'élargissait (« Obsolète » coupé)
+        groupes = QHBoxLayout() if petit else disposition
+        groupes.addWidget(self.groupe_piece)
         # ⇄ : la réf. associée devient la pièce (appareils, libellé), et inversement
         self.bouton_inverser = QPushButton(qta.icon('fa5s.exchange-alt', color='#0066cc'), '')
         self.bouton_inverser.setStyleSheet(StyleManager.ICON_BUTTON)
@@ -88,22 +95,28 @@ class ChampReferenceAssociee(QWidget):
         self.bouton_inverser.clicked.connect(self.inverser)
         self.bouton_inverser.setVisible(False)
         disposition.addWidget(self.bouton_inverser)
-        self.libelle = QLabel("Réf. associée :")
+        self.libelle = QLabel(_TITRE_ASSOCIEE)
         self.libelle.setStyleSheet(StyleManager.LIBELLE_PETIT_TRANSPARENT if petit
                                    else StyleManager.TEXTE_GRAS_TRANSPARENT)
+        # Même largeur pour « associée » et « principale » : « ⇄ » ne déplace pas le champ
+        self.libelle.ensurePolished()
+        self.libelle.setMinimumWidth(max(
+            self.libelle.fontMetrics().horizontalAdvance(t) for t in _TITRES) + 2)
         disposition.addWidget(self.libelle)
         # Dépôt d'une réf glissée (tuile « Non groupées », pastille d'un autre champ)
         self.champ = RefChipsInput("Réf. jumelle", max_refs=1, accepte_depot=True)
-        # Largeur souple : `largeur` au plus, moins si la ligne manque de place
-        # (sinon la carte déborde de sa colonne et se fait couper à droite)
-        self.champ.setMaximumWidth(largeur)
+        # Largeur fixe : la même vide, rempli, ou avec le choix du groupe
+        self.champ.setFixedWidth(largeur)
         self.champ.changed.connect(self._maj_bouton)
         disposition.addWidget(self.champ)
         # Réf. associée de forme inconnue : le choix de son groupe, à sa droite
         self.groupe_associee = self._choix_groupe(
             "Groupe de la réf. associée (sa forme n'est pas reconnue) : retenu à l'import")
         self.groupe_associee.currentIndexChanged.connect(self._sur_groupe_associee)
-        disposition.addWidget(self.groupe_associee)
+        if petit:
+            groupes.addStretch(1)
+            colonne.addLayout(groupes)
+        groupes.addWidget(self.groupe_associee)
         # Juste après la référence de la pièce : le champ ne prend que sa place
         self.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Preferred)
         self.setVisible(False)
@@ -247,6 +260,11 @@ class ChampReferenceAssociee(QWidget):
         self.lien_associer.setVisible(a_declarer and not montrer_choix)
         for w in (self.libelle, self.champ):
             w.setVisible(bool(origine))
+        # « ⇄ » n'apparaît qu'une fois la réf. saisie : sa place est gardée tant que le
+        # champ est affiché, il ne le pousse pas pendant la frappe
+        politique = self.bouton_inverser.sizePolicy()
+        politique.setRetainSizeWhenHidden(self._inversion is not None and bool(origine))
+        self.bouton_inverser.setSizePolicy(politique)
         self.setVisible(True)
         if not origine:
             self.champ.set_refs([])
@@ -279,7 +297,7 @@ class ChampReferenceAssociee(QWidget):
         if not self.champ.refs():
             self._inversee = False              # plus d'associée : rien n'est inversé
         self.bouton_inverser.setVisible(self._inversion is not None and bool(self.champ.refs()))
-        self.libelle.setText("Réf. principale :" if self._inversee else "Réf. associée :")
+        self.libelle.setText(_TITRE_PRINCIPALE if self._inversee else _TITRE_ASSOCIEE)
         self._maj_groupe_associee()
 
     def _maj_groupe_associee(self):

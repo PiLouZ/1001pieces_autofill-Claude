@@ -554,7 +554,8 @@ class ImportDialog(PiecesUneSourceMixin, LiaisonsLotMixin, LiaisonsFichesMixin, 
             self.common_ref_description.textEdited.connect(self._on_common_description_changed)
             self.common_ref_input.textChanged.connect(self.common_ref_description.definir_reference)
             row_desc.addWidget(self.common_ref_description)
-            self.common_second_libelle = ChampSecondLibelle(self._lire_second_libelle())
+            self.common_second_libelle = ChampSecondLibelle(self._lire_second_libelle(),
+                                                            bouton_etroit=True)
             self.common_second_libelle.champ.textEdited.connect(self._reporter_second_commun)
             self.common_ref_input.textChanged.connect(self.common_second_libelle.definir_reference)
             row_desc.addWidget(self.common_second_libelle.bouton)
@@ -825,7 +826,7 @@ class ImportDialog(PiecesUneSourceMixin, LiaisonsLotMixin, LiaisonsFichesMixin, 
                 ref_input_edit.setStyleSheet(
                     "padding: 3px 6px; border: 2px solid #0066cc; border-radius: 4px; background: white;"
                 )
-                row1.addWidget(ref_input_edit)
+                row1.addWidget(ref_input_edit, 0, Qt.AlignTop)
                 row1.addWidget(self._champ_associee_carte(
                     file, ref_input_edit, proposee=self._associee_proposee(file)))
             else:
@@ -835,7 +836,8 @@ class ImportDialog(PiecesUneSourceMixin, LiaisonsLotMixin, LiaisonsFichesMixin, 
                     " border: 1px solid #ddd; border-radius: 4px; font-weight: bold; font-size: 11px;"
                 )
                 ref_display.setObjectName(f"ref_display_{file.path}")
-                row1.addWidget(ref_display)
+                # En haut : le choix d'un groupe, sous la réf. associée, ne l'étire pas
+                row1.addWidget(ref_display, 0, Qt.AlignTop)
                 # Proposition de la source comme pour un collage ('' sans relations_source)
                 row1.addWidget(self._champ_associee_carte(
                     file, ref_label=ref_display, proposee=self._associee_proposee(file)))
@@ -2082,7 +2084,7 @@ class ImportDialog(PiecesUneSourceMixin, LiaisonsLotMixin, LiaisonsFichesMixin, 
     def _champ_associee_carte(self, file, ref_edit=None, proposee: str = '',
                               ref_label=None) -> QWidget:
         """Réf. associée d'une carte : suit la référence de la carte."""
-        champ = ChampReferenceAssociee(self._memoire_associee(), proposee=proposee, largeur=200,
+        champ = ChampReferenceAssociee(self._memoire_associee(), proposee=proposee,
                                        petit=True,
                                        inversion=self._inversion(file, ref_edit, ref_label),
                                        garde_la_piece=(ref_edit is None
