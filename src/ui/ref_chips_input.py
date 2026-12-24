@@ -417,6 +417,13 @@ class RefChipsInput(QFrame):
                 p.setGeometry(QRect(QPoint(x, y), t))
             x += t.width() + self._ESPACE
             h_ligne = max(h_ligne, t.height())
+        # Une seule ligne sans champ de saisie (réf. unique posée) : même hauteur que vide,
+        # sinon le formulaire remonte de 2 pixels à chaque saisie
+        if y == y0 and h_ligne < self._HAUTEUR_SAISIE:
+            if appliquer:
+                for p in self._pastilles:
+                    p.move(p.x(), y + (self._HAUTEUR_SAISIE - h_ligne) // 2)
+            h_ligne = self._HAUTEUR_SAISIE
         if self._saisie_affichee():
             if x > x0 and droite - x < self._LARGEUR_MIN_SAISIE:
                 x, y, h_ligne = x0, y + h_ligne + self._ESPACE, 0

@@ -43,6 +43,7 @@ class PanneauPiece(QWidget):
     changed = pyqtSignal()                      # référence, libellé, obsolète ou liaison
     reference_changee = pyqtSignal(str)
     references_collees = pyqtSignal(list)       # plusieurs réf. collées dans « Réf. »
+    _LARGEUR_ETIQUETTE = 60                     # « Réf. » et « Libellé » alignés
 
     def __init__(self, reference: str = '', editable: bool = True, parent=None,
                  lire_second=None, lire_libelle=None, libelle_propose: str = ''):
@@ -54,11 +55,15 @@ class PanneauPiece(QWidget):
         disposition.setContentsMargins(0, 0, 0, 0)
         disposition.setSpacing(8)
 
-        # Référence, réf. associée (posée par la fenêtre), libellé, obsolète
+        # Deux lignes, comme les cartes de plusieurs fichiers : la zone « Réf. associée »
+        # apparaît et disparaît selon la référence, elle ne prend donc de place à aucun
+        # champ (« Réf. » et « Libellé » gardent leur taille pendant la saisie)
+        # Ligne 1 : référence, réf. associée (posée par la fenêtre)
         self.ligne = QHBoxLayout()
         self.ligne.setSpacing(8)
         etiquette = QLabel("Réf. :")
         etiquette.setStyleSheet(StyleManager.TEXTE_GRAS)
+        etiquette.setFixedWidth(self._LARGEUR_ETIQUETTE)
         self.ligne.addWidget(etiquette)
         self.champ_ref: Optional[QLineEdit] = None
         self.etiquette_ref: Optional[QLabel] = None
@@ -66,11 +71,10 @@ class PanneauPiece(QWidget):
             self.champ_ref = QLineEdit(reference or '')
             self.champ_ref.setPlaceholderText("Référence pièce (ex: AS6015830)")
             self.champ_ref.setStyleSheet("padding: 5px; border: 2px solid #0066cc; border-radius: 4px;")
-            self.champ_ref.setMinimumWidth(190)
-            self.champ_ref.setMaximumWidth(260)
+            self.champ_ref.setFixedWidth(240)
             self.champ_ref.textChanged.connect(self._sur_reference)
             self.champ_ref.textEdited.connect(self._sur_saisie)
-            self.ligne.addWidget(self.champ_ref, 1)
+            self.ligne.addWidget(self.champ_ref)
         else:
             self.etiquette_ref = QLabel(f"→ Réf. : {reference or '—'}")
             self.etiquette_ref.setStyleSheet(
@@ -79,24 +83,30 @@ class PanneauPiece(QWidget):
             self.ligne.addWidget(self.etiquette_ref)
             etiquette.setVisible(False)
         self._place_associee = self.ligne.count()
+        self.ligne.addStretch(1)
+        disposition.addLayout(self.ligne)
+
+        # Ligne 2 : libellé, 2ᵉ libellé, obsolète
+        ligne_libelle = QHBoxLayout()
+        ligne_libelle.setSpacing(8)
         etiquette = QLabel("Libellé :")
         etiquette.setStyleSheet(StyleManager.TEXTE_GRAS)
-        self.ligne.addWidget(etiquette)
+        etiquette.setFixedWidth(self._LARGEUR_ETIQUETTE)
+        ligne_libelle.addWidget(etiquette)
         self.champ_libelle = ChampLibelle(lire_libelle, libelle_propose)
         self.champ_libelle.setPlaceholderText("Description optionnelle")
-        self.champ_libelle.setMinimumWidth(140)
         self.champ_libelle.textChanged.connect(self._maj_frise)
-        self.ligne.addWidget(self.champ_libelle, 2)
+        ligne_libelle.addWidget(self.champ_libelle, 1)
         self.second_libelle = ChampSecondLibelle(lire_second)
-        self.ligne.addWidget(self.second_libelle.bouton)
+        ligne_libelle.addWidget(self.second_libelle.bouton)
         self.case_obsolete = QCheckBox("Obsolète")
         self.case_obsolete.setToolTip(
             "Cochez si cette pièce est obsolète (plus fabriquée).\n"
             "Elle restera visible mais sera marquée Obsolète.")
         self.case_obsolete.setStyleSheet(StyleManager.TEXTE_ERREUR_SOMBRE)
         self.case_obsolete.toggled.connect(self._maj_frise)
-        self.ligne.addWidget(self.case_obsolete)
-        disposition.addLayout(self.ligne)
+        ligne_libelle.addWidget(self.case_obsolete)
+        disposition.addLayout(ligne_libelle)
         disposition.addWidget(self.second_libelle)
         self.second_libelle.definir_reference(self.reference())
 

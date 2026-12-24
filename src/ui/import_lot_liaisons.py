@@ -97,7 +97,8 @@ class LiaisonsLotMixin:
         alerte.setStyleSheet(StyleManager.CONTENU_SANS_CADRE.replace('QWidget', 'QLabel'))
         alerte.setToolTip("Cette pièce est dans une contradiction : voir l'alerte à droite.")
         alerte.setVisible(False)
-        ligne_ref.insertWidget(0, alerte)
+        # Après la réf. et sa jumelle, dans la place du nom de fichier : rien ne bouge
+        ligne_ref.insertWidget(ligne_ref.count() - 1, alerte)
         chips, _ = self._remplacee_par_inputs[-1]
         self._cartes_lot[file.path] = {
             'file': file, 'carte': carte, 'alerte': alerte, 'libelle': libelle,

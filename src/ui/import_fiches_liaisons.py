@@ -65,6 +65,9 @@ class LiaisonsFichesMixin:
             alerte.setPixmap(qta.icon('fa5s.exclamation-triangle', color='#c0392b').pixmap(14, 14))
             alerte.setStyleSheet(StyleManager.CONTENU_SANS_CADRE.replace('QWidget', 'QLabel'))
             alerte.setToolTip("Cette fiche est dans une contradiction : voir l'alerte en bas.")
+            politique = alerte.sizePolicy()
+            politique.setRetainSizeWhenHidden(True)     # le libellé garde sa largeur
+            alerte.setSizePolicy(politique)
             alerte.setVisible(False)
             ligne.insertWidget(1, alerte)
         self._fiches_suivies[file.path] = suivie
