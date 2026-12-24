@@ -4,6 +4,80 @@ Toutes les modifications notables de ce projet seront documentées dans ce fichi
 
 ---
 
+## [3.120.0] - 2026-12-24 (PR #257 à #269)
+
+Caractéristiques du site dans la Fiche 1001pieces, préremplies (marques, puissance,
+tension, dimensions), liaisons en frise à l'import et base jamais écrasée sans alerte,
+2ᵉ libellé des pièces, description modifiable dans l'aperçu.
+
+### Application toujours en clair, même quand macOS est en sombre (PR #257)
+- `src/utils/apparence_claire.py` : apparence claire demandée à macOS pour cette seule
+  application (`NSAppearance`, par ctypes), juste après la `QApplication`. Sans effet
+  hors macOS.
+
+### Aperçus de fiche avec la mise en forme de 1001pieces.com (PR #258)
+- Carte Description, Aperçu d'export et onglet Fiche de la configuration des exports ;
+  « CSS de l'aperçu » modifiable. Le HTML copié ou envoyé ne change pas.
+
+### Fiche 1001pieces : description modifiable dans l'aperçu (PR #259)
+- Le code reste la source : chaque retouche est reportée dans le HTML
+  (`src/utils/correspondance_html.py`), le HTML de Qt n'est jamais lu.
+- `src/ui/apercu_modifiable.py` : lignes, collage en texte simple, annuler et rétablir ;
+  HTML mal formé = lecture seule. « Modifier » devient « Code HTML ».
+
+### Import : plusieurs pièces pour les mêmes appareils, liaisons en frise (PR #260)
+- **Ajouter une pièce** (collage, un seul fichier) : `ImportConfiguration.pieces_supplementaires`.
+- Frise des liaisons (`src/ui/frise_liaisons.py`) avec celles déjà en base ; contradictions
+  bloquées (`src/services/liaisons_import.py`).
+
+### Import de plusieurs fichiers : frise de la pièce choisie (PR #261)
+- Bascule « Groupes / Pièce choisie » (`src/ui/import_lot_liaisons.py`).
+- `conflits_avec_base` : une remplaçante enregistrée différente, ou une boucle fermée par
+  la base, bloque l'import au lieu d'être écrasée sans alerte.
+
+### Fiches du site : frise sur chaque carte, base jamais écrasée (PR #262)
+- La base est gardée quand la fiche la contredit, et c'est dit ; un ajout à la main ou deux
+  fiches contradictoires bloquent l'import. Règle commune au contrôle et à l'écriture :
+  `FicheAImporter.liens_a_ecrire`.
+
+### Fiche variée toute seule et 2ᵉ libellé des pièces (PR #263)
+- Nom et méta title : le libellé ; titre de la description et méta description : le 2ᵉ
+  libellé, sinon celui d'une pièce semblable, sinon un synonyme (onglet « Pièces » de la
+  configuration des exports).
+- Base : colonne `pieces.second_libelle`, ajoutée au démarrage si elle manque. Saisie dans
+  la fiche, le gestionnaire et l'import.
+
+### Import : libellé d'une pièce déjà connue prérempli (PR #264)
+- PDF, CSV, collages, pièces ajoutées et référence commune ; écrit seulement s'il est
+  modifié. La désignation d'Agora ne remplace plus un libellé connu.
+
+### Import : libellé plus large ; fiche : 2ᵉ libellé discret (PR #265)
+- « Réf. associée » réduite à la taille d'une référence ; 2ᵉ libellé sur une ligne grise
+  sous le nom, ouverte d'un clic (`LigneSecondLibelle`).
+
+### Fiche 1001pieces : caractéristiques du site (PR #266)
+- Carte « Caractéristiques » : 15 caractéristiques (ID 39 à 49, 11, 21, 22 et 30), plusieurs
+  valeurs possibles, envoyées à la création et par un bloc de la mise à jour. Les anciennes
+  du site ne sont ni affichées ni modifiées.
+- La fiche s'ouvre une fois le site lu, déjà remplie (2,5 s au plus).
+- Ajouter une valeur aux listes du site demande le droit d'ajout sur
+  `product_feature_values`, pas encore donné à la clé : non essayé sur le vrai site.
+
+### Fiche : marques préremplies, variantes de marques réunies (PR #267)
+- « Marque » reçoit les marques des appareils compatibles connues du site ; lien « Ajouter
+  les marques manquantes » pour une fiche qui en a déjà.
+- `AliasMarques` : Koerting, Technoterm, Technolec, Kelkina et Arthur Martin réunies à leur
+  marque ; base : 23 appareils corrigés (`data/corrections/menage_marques_variantes.csv`).
+
+### Champs : largeur fixe pendant la saisie (PR #268)
+- Import, cartes, frise et fiche : les champs ne changent plus de taille ni de place quand
+  un bouton, une note ou une alerte apparaît.
+
+### Fiche : puissance, tension et dimensions préremplies depuis le libellé (PR #269)
+- `src/utils/prestashop/lecture_libelle.py` : « Résistance 2000W L25cm » = 2000 W et 25 cm.
+  Champs vides et valeurs de la liste du site seulement ; les autres sont citées.
+- Diamètre et longueur repris seulement s'ils sont annoncés (Ø, L, « longueur »).
+
 ## [3.119.0] - 2026-12-18 (PR #247 à #255)
 
 Types et marques des appareils appris sur la base à partir des fichiers MySpace (import
