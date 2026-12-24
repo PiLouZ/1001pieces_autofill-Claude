@@ -17,7 +17,7 @@ Légende : ⬜ À faire · 🔄 En cours · ✅ Terminé · ⚠️ Bloqué
 | 4 | Perf | `load_data()` + `count_data()` séquentiels | Moyen | Moyen | ⬜ |
 | 5 | Perf | Requêtes LIKE `%terme%` sans index | Élevé | Moyen | ✅ |
 | 6 | Perf | Pas de virtual scrolling (fetchMore) | Élevé | Moyen | ✅ |
-| 7 | UX | Message "aucun résultat" | Faible | Moyen | ⬜ |
+| 7 | UX | Message "aucun résultat" | Faible | Moyen | ✅ |
 | 8 | UX | Masquer la pagination si inutile | Faible | Faible | ⬜ |
 | 9 | UX | Notification filtre incomplets désactivé | Faible | Faible | ⬜ |
 | 10 | UX | Raccourcis clavier non documentés | Faible | Faible | ✅ |
@@ -135,7 +135,7 @@ Implémenter `canFetchMore()` + `fetchMore()` sur `AppareillsTableModel`. Charge
 
 ---
 
-### 7 — Message "aucun résultat" ⬜
+### 7 — Message "aucun résultat" ✅
 
 **Catégorie** : UX
 **Effort** : Faible · **Impact** : Moyen
@@ -204,4 +204,4 @@ Option B : panneau d'aide `?` listant tous les raccourcis disponibles
 
 ---
 
-*Dernière mise à jour : 2026-03-23*
+*Dernière mise à jour : 2026-12-24*

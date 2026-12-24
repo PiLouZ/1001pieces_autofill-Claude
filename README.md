@@ -46,7 +46,7 @@ Détail dans le guide d'utilisation, section « Installer l'application sur un a
 
 ### Recherche
 - **Recherche sur les références pièces** (`SEARCH_PIECES_ONLY = True`), recherche exacte, opérateurs `&&` (ET) et `||` (OU)
-- **Index FTS5 trigram** construit à la demande (menu Gestion → Index de recherche FTS5)
+- **Index FTS5 trigram** construit à la demande (menu Outils → Index de recherche FTS5)
 - **Bannières de supersession** — « ancienne réf. : A → B (courante) » et « REF remplace : A, B », avec bascule pour inclure ou exclure les références liées
 - **Filtres Type / Marque** avec liste complète et remise à zéro
 
@@ -108,7 +108,7 @@ Sous Windows : Ctrl à la place de Cmd. Liste complète dans le guide d'utilisat
 ├── src/
 │   ├── core/       # config.py (VERSION, flags), constants.py, logger.py, import_manager.py
 │   ├── data/       # database_manager.py (+ _db_mixins/), modèle de table, validation, extraction PDF
-│   ├── services/   # ~40 services métier (héritent de BaseService) : sauvegarde, import,
+│   ├── services/   # ~40 services métier (BaseService pour les nouveaux) : sauvegarde, import,
 │   │               # recherche, suggestions, exports, sauvegardes/restauration, historique…
 │   ├── ui/         # fenêtre principale, contrôleur de tableau, gestionnaire de pièces,
 │   │               # fenêtres de revue, configuration des exports, titres, menus de gabarits…
@@ -145,4 +145,4 @@ Config.SEARCH_PIECES_ONLY = True   # Recherche uniquement sur les refs pièces (
 Config.FOREIGN_KEYS = True         # Clés étrangères SQLite
 ```
 
-Construction de l'index FTS5 : menu **Gestion → Index de recherche FTS5 → Construire l'index**.
+Construction de l'index FTS5 : menu **Outils → Index de recherche FTS5 → Construire l'index**.
