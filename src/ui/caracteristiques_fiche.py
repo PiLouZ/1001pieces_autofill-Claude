@@ -82,7 +82,7 @@ class ChampValeurs(QWidget):
     def _change(self, *_):
         self.bouton_plus.setEnabled(bool(self.combo.currentText().strip()))
         self.liste.setText("Aussi : " + ' · '.join(
-            f"{html.escape(v)} <a href=\"{i}\">retirer</a>" for i, v in enumerate(self.en_plus)))
+            f"{html.escape(v)}&nbsp;<a href=\"{i}\">retirer</a>" for i, v in enumerate(self.en_plus)))
         self.liste.setVisible(bool(self.en_plus))
         self.modifie.emit()
 
@@ -91,6 +91,7 @@ class PanneauCaracteristiques(QWidget):
     """Grille des caractéristiques, remplie une fois le site lu (`regler_referentiels`)."""
 
     COLONNES = 2
+    MARQUES_RESUME, ABSENTES_CITEES = 3, 8       # au-delà : « et N autres »
 
     def __init__(self, creer_combo: Callable, remplacer_valeurs: Callable, parent=None):
         """`creer_combo(valeurs, courant)` et `remplacer_valeurs(combo, valeurs)` : listes à
@@ -105,6 +106,9 @@ class PanneauCaracteristiques(QWidget):
         self._notes: Dict[int, QLabel] = {}
         self._demandees = set()                      # ajoutées par « Ajouter… »
         self._type_piece = ''
+        self._marques: List[str] = []                # marques des appareils, écrites comme sur le site
+        self._marques_absentes: List[str] = []       # celles que le site n'a pas
+        self._marques_recues = False
         pose = QVBoxLayout(self)
         pose.setContentsMargins(0, 0, 0, 0)
         pose.setSpacing(6)
@@ -134,6 +138,12 @@ class PanneauCaracteristiques(QWidget):
         self.bouton_ajouter.setAutoDefault(False)
         self.bouton_ajouter.setStyleSheet(StyleManager.LIEN_ACTION)
         self.bouton_ajouter.clicked.connect(self._menu_ajouter)
+        # Sous le champ Marque : complète une fiche qui n'a pas toutes les marques
+        self.bouton_marques = QPushButton(self.corps)
+        self.bouton_marques.setAutoDefault(False)
+        self.bouton_marques.setStyleSheet(StyleManager.LIEN_ACTION)
+        self.bouton_marques.setVisible(False)
+        self.bouton_marques.clicked.connect(self._ajouter_marques)
         self.signaler('')
         self.replier(True)
 
@@ -145,8 +155,8 @@ class PanneauCaracteristiques(QWidget):
         self._resumer()
 
     def _resumer(self) -> None:
-        """Repliée : « Marque : Bosch · Puissance : 1000 W »."""
-        remplies = [f"{self.titres[i].text()} : {carac.SEPARATEUR.join(c.valeurs())}"
+        """Repliée : « Marque : Bosch · Puissance : 1000 W », les longues listes abrégées."""
+        remplies = [f"{self.titres[i].text()} : {carac.abreger(c.valeurs(), self.MARQUES_RESUME)}"
                     for i, c in self.champs.items() if c.valeurs()]
         self.resume.setText(' · '.join(remplies) or "Aucune caractéristique renseignée")
         self.resume.setVisible(self.replie and not self.message.text())
@@ -196,6 +206,8 @@ class PanneauCaracteristiques(QWidget):
             etiquette.setVisible(False)
         for w in (titre, champ, note, erreur):
             pose.addWidget(w)
+        if ident == carac.MARQUE:
+            pose.addWidget(self.bouton_marques, 0, Qt.AlignLeft)
         pose.addStretch(1)
         self.champs[ident], self.blocs[ident], self.titres[ident] = champ, bloc, titre
         self._notes[ident], self.erreurs[id(combo)] = note, erreur
@@ -206,8 +218,45 @@ class PanneauCaracteristiques(QWidget):
         self._resumer()
         r = self.referentiels
         nouvelles = r is not None and r.peut_creer_valeurs and self.a_creer(ident)
-        self._notes[ident].setText("Nouvelle valeur : sera ajoutée à la liste du site" if nouvelles else '')
-        self._notes[ident].setVisible(bool(nouvelles))
+        lignes = ["Nouvelle valeur : sera ajoutée à la liste du site"] if nouvelles else []
+        if ident == carac.MARQUE:
+            if self._marques_absentes:
+                lignes.append(f"Absentes du site : {carac.abreger(self._marques_absentes, self.ABSENTES_CITEES)}")
+            self._montrer_lien_marques()
+        self._notes[ident].setText('\n'.join(lignes))
+        self._notes[ident].setVisible(bool(lignes))
+
+    # --- Marques des appareils compatibles ----------------------------------------------------
+    def proposer_marques(self, marques: List[str]) -> None:
+        """Site lu : le champ Marque, s'il est vide, reçoit les marques des appareils que le
+        site connaît. Une seule fois : une nouvelle lecture ne remet pas une marque retirée."""
+        champ = self.champs.get(carac.MARQUE)
+        if champ is None:
+            return
+        self._marques, self._marques_absentes = self.referentiels.marques_du_site(marques)
+        self._notes[carac.MARQUE].setToolTip(carac.SEPARATEUR.join(self._marques_absentes))
+        if not self._marques_recues and self._marques and not champ.valeurs():
+            champ.regler(self._marques)
+        self._marques_recues = True
+        self._annoter(carac.MARQUE)
+
+    def marques_manquantes(self) -> List[str]:
+        """Marques des appareils, connues du site, qui ne sont pas dans le champ."""
+        if carac.MARQUE not in self.champs:
+            return []
+        presentes = set(self.valeurs(carac.MARQUE))
+        return [m for m in self._marques if m not in presentes]
+
+    def _montrer_lien_marques(self) -> None:
+        manquantes = self.marques_manquantes() if self._marques else []
+        n = len(manquantes)
+        self.bouton_marques.setText(f"Ajouter les marques manquantes ({n})" if n > 1
+                                    else "Ajouter la marque manquante")
+        self.bouton_marques.setToolTip(f"Marques des appareils compatibles : {carac.SEPARATEUR.join(manquantes)}")
+        self.bouton_marques.setVisible(bool(manquantes))
+
+    def _ajouter_marques(self) -> None:
+        self.champs[carac.MARQUE].regler(self.valeurs(carac.MARQUE) + self.marques_manquantes())
 
     def a_creer(self, ident: int) -> List[str]:
         """Valeurs du champ qui ne sont ni dans la liste du site, ni déjà sur la fiche."""
@@ -229,11 +278,13 @@ class PanneauCaracteristiques(QWidget):
     def toutes(self) -> carac.Caracteristiques:
         return {i: self.valeurs(i) for i in self.champs}
 
-    def regler(self, valeurs: carac.Caracteristiques, en_ligne: bool = False) -> None:
-        """Remplit les champs ; `en_ligne` : valeurs lues sur la fiche à mettre à jour."""
+    def regler(self, valeurs: carac.Caracteristiques, en_ligne: bool = False,
+               marques: List[str] = ()) -> None:
+        """Remplit les champs ; `en_ligne` : valeurs lues sur la fiche à mettre à jour.
+        `marques` : proposées si la fiche n'en a aucune (elles comptent comme un ajout)."""
         self._d_origine = {i: list(v) for i, v in valeurs.items()} if en_ligne else {}
         for ident, champ in self.champs.items():
-            champ.regler(valeurs.get(ident) or [])
+            champ.regler(valeurs.get(ident) or (list(marques) if ident == carac.MARQUE else []))
         self.disposer()
 
     # --- Affichage --------------------------------------------------------------------------

@@ -1432,6 +1432,7 @@ class FicheSiteDialog(QDialog):
             if not champ.property('suivi'):
                 champ.setProperty('suivi', True)
                 champ.combo.currentTextChanged.connect(lambda *_, c=champ.combo: self._demarquer(c))
+        self.panneau_carac.proposer_marques(self.marques)
         self.carte_caracteristiques.setVisible(bool(self.panneau_carac.champs))
         self._type_piece_modifie()
         self.carac_pretes = True
@@ -1447,13 +1448,14 @@ class FicheSiteDialog(QDialog):
                 **self.panneau_carac.toutes()}
 
     def _afficher_caracteristiques(self, valeurs: dict, en_ligne: bool):
+        from src.utils.prestashop.caracteristiques import MARQUE
         from src.utils.prestashop.site import CARACTERISTIQUE_TYPE_APPAREIL, CARACTERISTIQUE_TYPE_PIECE
         avant = self._carac_avant or {}
         for champ, ident in ((self.types_piece, CARACTERISTIQUE_TYPE_PIECE),
                              (self.types_appareil, CARACTERISTIQUE_TYPE_APPAREIL)):
-            # Fiche en ligne sans type : celui de l'outil est proposé
+            # Fiche en ligne sans type (ou sans marque) : la proposition de l'outil est gardée
             champ.regler(valeurs.get(ident) or avant.get(ident) or [])
-        self.panneau_carac.regler(valeurs, en_ligne)
+        self.panneau_carac.regler(valeurs, en_ligne, marques=avant.get(MARQUE) or [])
         self._proposer_type_piece()
 
     def _reprendre_caracteristiques(self, produit):
@@ -1501,6 +1503,7 @@ class FicheSiteDialog(QDialog):
         for champ in [self.types_piece, self.types_appareil, *self.panneau_carac.champs.values()]:
             champ.setEnabled(not fige)
         self.panneau_carac.bouton_ajouter.setEnabled(not fige)
+        self.panneau_carac.bouton_marques.setEnabled(not fige)
 
     def _proposer_type_piece(self):
         if self.referentiels is None or self.types_piece.valeurs():

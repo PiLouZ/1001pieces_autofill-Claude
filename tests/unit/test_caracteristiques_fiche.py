@@ -18,6 +18,7 @@ _VALEURS = [(366, 42, 'Relais', 0), (12, 42, 'Pompe', 0), (13, 42, 'Joint', 0), 
             (3596, 47, 'Réfrigérateur', 0), (3597, 47, 'Lave-linge', 0), (18, 11, 'Carte de puissance', 0),
             (1000, 39, '1000 W', 0), (1100, 39, '1100 W', 0), (231, 40, '230 V', 1), (232, 40, '230 V', 1),
             (451, 45, 'Vidange', 0), (900, 46, 'HK602X', 1), (481, 48, 'Bosch', 0), (482, 48, 'Neff', 0),
+            (483, 48, 'Essentiel B', 0), (484, 48, 'Rosières', 0), (485, 48, 'Siemens', 0),
             (71, 25, 'Led', 0)]
 
 
@@ -194,12 +195,13 @@ def ouvrir(qapp, monkeypatch):
     monkeypatch.setattr(agora_fiche.FicheSiteDialog, '_lancer', lambda self, f, suite: taches.append((f, suite)))
     monkeypatch.setattr('src.utils.prestashop.client.lire_dossier_admin', lambda *a: '')
 
-    def _ouvrir(liens=(), peut_creer=False, doublons=(), libelle='Relais'):
+    def _ouvrir(liens=(), peut_creer=False, doublons=(), libelle='Relais', marques=()):
         site, t = _site(liens, peut_creer)
         fenetre = QWidget()
         fiche = FicheSite(code='C1', nom='N', libelle=libelle, reference='R1', prix_ttc=10.0,
                           categorie='Divers', description='<p>x</p>')
-        d = agora_fiche.FicheSiteDialog(fenetre, fiche, {}, site=site, type_appareil='Réfrigérateur')
+        d = agora_fiche.FicheSiteDialog(fenetre, fiche, {}, site=site, type_appareil='Réfrigérateur',
+                                        marques=list(marques))
         d._garde = fenetre
         d.show()
         r = site.referentiels()
@@ -345,6 +347,78 @@ def test_repliee_a_l_ouverture_avec_un_resume(ouvrir):
     p.bouton_replier.click()
     assert p.corps.isVisible() and p.champs[39].isVisible() and not p.resume.isVisible()
     assert p.bouton_replier.text() == 'Masquer'
+
+
+# --- Marques des appareils compatibles ---------------------------------------------------------
+def test_marques_du_site_malgre_l_ecriture():
+    r = _site()[0].referentiels()
+    assert r.marques_du_site(['Essentiel-B', 'BOSCH', 'Miele', 'rosieres', 'Bosch', '海尔', '']) == (
+        ['Essentiel B', 'Bosch', 'Rosières'], ['Miele', '海尔'])
+    assert r.valeur_connue(39, '1000-W') is None                       # tolérance propre aux marques
+
+
+def test_resume_abrege():
+    assert carac.abreger(list('abcd'), 3) == 'a ; b ; c ; d'
+    assert carac.abreger(list('abcde'), 3) == 'a ; b ; c et 2 autres'
+
+
+def test_marques_preremplies_a_la_creation(ouvrir):
+    d, _t, _taches = ouvrir(marques=['Siemens', 'Essentiel-B', 'Miele', 'Bosch', 'multi-marques'])
+    p = d.panneau_carac
+    p.replier(False)
+    f = d._relever()
+    assert f.caracteristiques[48] == ['Siemens', 'Essentiel B', 'Bosch']
+    assert p._notes[48].isVisible() and p._notes[48].text() == 'Absentes du site : Miele'
+    assert not p.bouton_marques.isVisible()                            # rien ne manque
+    assert not [c for c, _m in d._fautes_caracteristiques(d.referentiels)]    # Miele ne bloque pas l'envoi
+
+
+def test_marques_absentes_jamais_creees(ouvrir):
+    d, _t, _taches = ouvrir(marques=['Bosch', 'Miele'], peut_creer=True)
+    assert d._relever().caracteristiques[48] == ['Bosch'] and d.panneau_carac.a_creer(48) == []
+
+
+def test_sans_marque_le_champ_reste_vide(ouvrir):
+    d, _t, _taches = ouvrir(marques=['multi-marques'])
+    p = d.panneau_carac
+    p.replier(False)
+    assert d._relever().caracteristiques[48] == []
+    assert not p._notes[48].isVisible() and not p.bouton_marques.isVisible()
+
+
+def test_marque_retiree_pas_remise_par_une_nouvelle_lecture(ouvrir):
+    d, _t, _taches = ouvrir(marques=['Bosch', 'Neff'])
+    d.panneau_carac.champs[48].regler([])
+    d._site_lu((d.referentiels, []), '')
+    assert d._relever().caracteristiques[48] == []
+    d.panneau_carac.replier(False)
+    assert d.panneau_carac.bouton_marques.text() == 'Ajouter les marques manquantes (2)'
+
+
+def test_fiche_en_ligne_sans_marque_completee(ouvrir):
+    d, _t, taches = ouvrir([(39, 1000)], doublons=[_EN_LIGNE], marques=['Bosch', 'Neff'])
+    assert not d.panneau_carac.bouton_marques.isEnabled()              # lecture en cours
+    _executer(taches)
+    f = d._relever()
+    assert f.caracteristiques[48] == ['Bosch', 'Neff'] and f.caracteristiques[39] == ['1000 W']
+    bloc = next(b for b in d.site.comparer_fiche(7, f) if b.cle == 'caracteristiques')
+    assert bloc.different and 'Marque' not in bloc.avant and 'Marque : Bosch ; Neff' in bloc.apres
+
+
+def test_fiche_en_ligne_avec_marque_gardee_puis_completee(ouvrir):
+    d, _t, taches = ouvrir([(48, 482)], doublons=[_EN_LIGNE], marques=['Bosch', 'Neff', 'Siemens'])
+    _executer(taches)
+    p = d.panneau_carac
+    p.replier(False)
+    f = d._relever()
+    assert f.caracteristiques[48] == ['Neff']
+    bloc = next(b for b in d.site.comparer_fiche(7, f) if b.cle == 'caracteristiques')
+    assert not bloc.different or 'Marque : Neff' in bloc.apres
+    assert p.bouton_marques.isVisible() and p.bouton_marques.text() == 'Ajouter les marques manquantes (2)'
+    p.bouton_marques.click()
+    assert d._relever().caracteristiques[48] == ['Neff', 'Bosch', 'Siemens'] and not p.bouton_marques.isVisible()
+    d.choix_cible.setCurrentIndex(d.choix_cible.findData(d.CIBLE_NOUVELLE))
+    assert d._relever().caracteristiques[48] == ['Bosch', 'Neff', 'Siemens']
 
 
 def test_depliee_quand_un_champ_est_a_corriger(ouvrir):

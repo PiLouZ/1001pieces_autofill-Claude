@@ -18,13 +18,13 @@ from typing import Dict, Iterable, List, Optional, Tuple
 
 TYPE_PIECE, TYPE_APPAREIL = 42, 47
 TYPE_CARTE, TYPE_FILTRE, TYPE_POMPE = 11, 44, 45
-VUE_ECLATEE = 46
+VUE_ECLATEE, MARQUE = 46, 48
 
 # Numéro → nom de repli (celui du site fait foi), dans l'ordre d'affichage
 GEREES: Dict[int, str] = {
     TYPE_PIECE: "Type de pièce", TYPE_APPAREIL: "Type d'appareil",
     TYPE_CARTE: "Carte électronique", TYPE_FILTRE: "Type de filtre", TYPE_POMPE: "Type de pompe",
-    48: "Marque", 49: "Pièce d'origine",
+    MARQUE: "Marque", 49: "Pièce d'origine",
     39: "Puissance", 40: "Tension", 41: "Capacité", 43: "Diamètre", 22: "Longueur",
     21: "Forme", 30: "Position", VUE_ECLATEE: "Vue éclatée",
 }
@@ -70,6 +70,13 @@ class ValeursCaracteristique:
             for t in self.textes.values():
                 vues.setdefault(cle_valeur(t), t)
         return list(vues.values())
+
+
+def abreger(textes: List[str], maximum: int) -> str:
+    """« Bosch ; Siemens ; Neff et 9 autres » ; jamais « et 1 autre », aussi long que son nom."""
+    if len(textes) <= maximum + 1:
+        return SEPARATEUR.join(textes)
+    return f"{SEPARATEUR.join(textes[:maximum])} et {len(textes) - maximum} autres"
 
 
 def texte_valeur(valeurs: Optional[ValeursCaracteristique], ident: int) -> str:
