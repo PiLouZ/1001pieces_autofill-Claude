@@ -8,9 +8,10 @@ partagent deux libellés (décision client 2026-12-23) :
 
 L'autre est choisi tout seul : le 2ᵉ libellé de la pièce (`pieces.second_libelle`)
 s'il est rempli, sinon une variante automatique (`libelle_auto`, calculée par
-SEOService) : 2ᵉ libellé d'une pièce de même libellé, ou synonyme de la table
-ci-dessous (onglet « Pièces » de la configuration des exports). Sans rien de tout
-cela, le libellé partout, comme avant.
+SEOService) : 2ᵉ libellé d'une pièce de même libellé, s'il ne dit rien de propre à
+cette pièce (`ajoute_donnee_technique`), ou synonyme de la table ci-dessous
+(onglet « Pièces » de la configuration des exports). Sans rien de tout cela, le
+libellé partout, comme avant.
 
 La variante part en ligne sans relecture : l'expression est remplacée par son
 autre nom, les adjectifs accordés, et `proposer` s'abstient au moindre doute
@@ -172,6 +173,21 @@ def avec_second_libelle(donnees: Dict[str, Any]) -> Dict[str, Any]:
     autre = ((donnees.get('second_libelle') or '').strip()
              or (donnees.get('libelle_auto') or '').strip())
     return {**donnees, 'description': autre} if autre else donnees
+
+
+def ajoute_donnee_technique(libelle: str, autre: str) -> bool:
+    """`autre` contient-il un chiffre, un code ou un sigle absent de `libelle` ?
+
+    « Manchette » nomme autrement tout « Joint de hublot » ; « Boitier de commande
+    MR359 » ou « Résistance circulaire 1600W » décrivent une seule pièce : les donner
+    à une autre inventerait une information. Un texte tout en capitales n'a pas de
+    sigle reconnaissable : seuls ses chiffres comptent."""
+    connus = set(re.findall(r"\w+", plier(libelle or "")))
+    autre = unicodedata.normalize("NFC", autre or "")
+    tout_en_capitales = autre.isupper()
+    return any(plier(mot) not in connus
+               and (any(c.isdigit() for c in mot) or (mot.isupper() and not tout_en_capitales))
+               for mot in re.findall(r"\w+", autre))
 
 
 def _genre(nom: str) -> Optional[str]:
