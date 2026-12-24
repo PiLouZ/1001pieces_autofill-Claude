@@ -430,6 +430,54 @@ def test_fiche_en_ligne_avec_marque_gardee_puis_completee(ouvrir):
     assert d._relever().caracteristiques[48] == ['Bosch', 'Neff', 'Siemens']
 
 
+# --- Valeurs écrites dans le libellé -----------------------------------------------------------
+def test_libelle_preremplit_les_champs(ouvrir):
+    d, _t, _taches = ouvrir(libelle='Relais 1000/1100W 250V')
+    p = d.panneau_carac
+    p.replier(False)
+    f = d._relever()
+    assert f.caracteristiques[39] == ['1000 W', '1100 W'] and f.caracteristiques[40] == []
+    assert p._notes[40].isVisible() and p._notes[40].text() == 'Dans le libellé, absent du site : 250 V'
+    assert not p._notes[39].isVisible()
+    assert not d._fautes_caracteristiques(d.referentiels)              # 250 V ne bloque pas l'envoi
+
+
+def test_valeur_du_libelle_jamais_creee_d_office(ouvrir):
+    d, _t, _taches = ouvrir(libelle='Relais 1234W', peut_creer=True)
+    p = d.panneau_carac
+    assert d._relever().caracteristiques[39] == [] and '1234 W' in p._notes[39].text()
+    p.champs[39].combo.setEditText('1234W')                            # saisie : plus « absente », mais nouvelle
+    assert p._notes[39].text() == 'Nouvelle valeur : sera ajoutée à la liste du site'
+
+
+def test_valeur_du_libelle_retiree_pas_remise(ouvrir):
+    d, _t, taches = ouvrir([(48, 481)], doublons=[_EN_LIGNE], libelle='Relais 1000W')
+    _executer(taches)
+    d.choix_cible.setCurrentIndex(d.choix_cible.findData(d.CIBLE_NOUVELLE))
+    assert d._relever().caracteristiques[39] == ['1000 W']
+    d.panneau_carac.champs[39].regler([])
+    d._site_lu((d.referentiels, []), '')
+    assert d._relever().caracteristiques[39] == []
+    d._reprendre_caracteristiques(_EN_LIGNE)
+    _executer(taches)
+    assert d._relever().caracteristiques[39] == []
+
+
+def test_fiche_en_ligne_completee_par_le_libelle(ouvrir):
+    d, _t, taches = ouvrir([(48, 481)], doublons=[_EN_LIGNE], libelle='Relais 1000W')
+    _executer(taches)
+    f = d._relever()
+    assert f.caracteristiques[39] == ['1000 W'] and f.caracteristiques[48] == ['Bosch']
+    bloc = next(b for b in d.site.comparer_fiche(7, f) if b.cle == 'caracteristiques')
+    assert 'Puissance' not in bloc.avant and 'Puissance : 1000 W' in bloc.apres
+
+
+def test_fiche_en_ligne_garde_ses_valeurs(ouvrir):
+    d, _t, taches = ouvrir([(39, 1100)], doublons=[_EN_LIGNE], libelle='Relais 1000W')
+    _executer(taches)
+    assert d._relever().caracteristiques[39] == ['1100 W']
+
+
 def test_depliee_quand_un_champ_est_a_corriger(ouvrir):
     d, _t, _taches = ouvrir()
     assert d.panneau_carac.resume.text() == 'Aucune caractéristique renseignée'

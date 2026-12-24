@@ -1434,6 +1434,9 @@ class FicheSiteDialog(QDialog):
                 champ.setProperty('suivi', True)
                 champ.combo.currentTextChanged.connect(lambda *_, c=champ.combo: self._demarquer(c))
         self.panneau_carac.proposer_marques(self.marques)
+        from src.utils.prestashop.lecture_libelle import caracteristiques_du_libelle
+        self.panneau_carac.proposer_du_libelle(
+            caracteristiques_du_libelle([self.fiche.libelle, self._second_libelle]))
         self.carte_caracteristiques.setVisible(bool(self.panneau_carac.champs))
         self._type_piece_modifie()
         self.carac_pretes = True
@@ -1454,9 +1457,12 @@ class FicheSiteDialog(QDialog):
         avant = self._carac_avant or {}
         for champ, ident in ((self.types_piece, CARACTERISTIQUE_TYPE_PIECE),
                              (self.types_appareil, CARACTERISTIQUE_TYPE_APPAREIL)):
-            # Fiche en ligne sans type (ou sans marque) : la proposition de l'outil est gardée
+            # Fiche en ligne sans type : la proposition de l'outil est gardée
             champ.regler(valeurs.get(ident) or avant.get(ident) or [])
-        self.panneau_carac.regler(valeurs, en_ligne, marques=avant.get(MARQUE) or [])
+        # De même sans marque, ou sans une valeur lue dans le libellé (sauf si elle a été retirée)
+        proposees = {i: [v for v in avant.get(i) or [] if v in lues]
+                     for i, lues in self.panneau_carac.du_libelle.items()}
+        self.panneau_carac.regler(valeurs, en_ligne, {**proposees, MARQUE: avant.get(MARQUE) or []})
         self._proposer_type_piece()
 
     def _reprendre_caracteristiques(self, produit):

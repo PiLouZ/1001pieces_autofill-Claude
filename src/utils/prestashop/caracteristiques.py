@@ -19,13 +19,15 @@ from typing import Dict, Iterable, List, Optional, Tuple
 TYPE_PIECE, TYPE_APPAREIL = 42, 47
 TYPE_CARTE, TYPE_FILTRE, TYPE_POMPE = 11, 44, 45
 VUE_ECLATEE, MARQUE = 46, 48
+PUISSANCE, TENSION, CAPACITE, DIAMETRE, LONGUEUR = 39, 40, 41, 43, 22
 
 # Numéro → nom de repli (celui du site fait foi), dans l'ordre d'affichage
 GEREES: Dict[int, str] = {
     TYPE_PIECE: "Type de pièce", TYPE_APPAREIL: "Type d'appareil",
     TYPE_CARTE: "Carte électronique", TYPE_FILTRE: "Type de filtre", TYPE_POMPE: "Type de pompe",
     MARQUE: "Marque", 49: "Pièce d'origine",
-    39: "Puissance", 40: "Tension", 41: "Capacité", 43: "Diamètre", 22: "Longueur",
+    PUISSANCE: "Puissance", TENSION: "Tension", CAPACITE: "Capacité", DIAMETRE: "Diamètre",
+    LONGUEUR: "Longueur",
     21: "Forme", 30: "Position", VUE_ECLATEE: "Vue éclatée",
 }
 # Sous-types : affichés quand le type de pièce contient ce mot, sinon par « Ajouter… »
