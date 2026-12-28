@@ -5,8 +5,7 @@ Réplique le comportement clavier de CustomTableWidget(QTableWidget) et expose
 des méthodes de compatibilité QTableWidget pour que les services non encore
 migrés (Phase 4) continuent à fonctionner sans modification.
 
-Phase 2 de la migration QTableWidget → QTableView.
-Production : non activé tant que Config.USE_TABLE_VIEW = False.
+C'est le tableau principal de l'application (migration terminée en v3.17.0).
 """
 
 from PyQt5.QtWidgets import QTableView, QApplication, QTableWidgetItem, QAbstractItemView, QHeaderView
@@ -628,8 +627,7 @@ class CustomTableView(QTableView):
 
     def visualItemRect(self, item):
         """Compat QTableWidget.visualItemRect() — stub, retourne QRect invalide.
-        Le code qui en dépend (drag handle) a déjà une branche USE_TABLE_VIEW
-        qui utilise visualRect(model_index) directement.
+        La poignée de glisser utilise visualRect(model_index) directement.
         """
         from PyQt5.QtCore import QRect
         return QRect()

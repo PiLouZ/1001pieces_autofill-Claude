@@ -4058,8 +4058,7 @@ class MainWindow(QMainWindow):
         self._safe_copy_selected_data(selected)
 
     def _refresh_application(self):
-        """Rafraîchir l'application - CORRECTION: utiliser la même logique que F5"""
-        # Utiliser la même logique que F5 (raccourci clavier) pour cohérence
+        """Rafraîchir le tableau (F5, Cmd+R, menu Affichage) : recherche et filtres gardés"""
         search_term = self.advanced_search_service.get_current_search_term_with_fallback(self)
         self.table_controller.load_data(search_term)
         self.statusbar.showMessage("Application rafraîchie", Config.STATUS_MESSAGE_TIMEOUT)

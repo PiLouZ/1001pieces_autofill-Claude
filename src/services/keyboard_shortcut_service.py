@@ -53,7 +53,8 @@ class KeyboardShortcutService(BaseService):
         # Cmd+N, Cmd+F, Cmd+Maj+L, F5 et F12 sont des raccourcis de menu
         # (ToolbarService, lot B de la revue UX) : une entrée de menu passe avant
         # keyPressEvent, les garder ici n'aurait plus d'effet. Leurs actions
-        # restent ci-dessous, lancées par executer().
+        # restent ci-dessous, lancées par executer() ; sauf F5, qui appelle
+        # directement MainWindow._refresh_application.
         self.shortcut_actions = {
             Qt.Key.Key_Z: ("undo", "Annuler"),
             Qt.Key.Key_Y: ("redo", "Refaire"),
@@ -193,7 +194,6 @@ class KeyboardShortcutService(BaseService):
             "smart_navigate_down": lambda: self._handle_navigation_shortcut('down'),
             "navigate_top": lambda: self._handle_extreme_navigation('top'),
             "navigate_bottom": lambda: self._handle_extreme_navigation('bottom'),
-            "refresh": self._handle_refresh_shortcut,
             "log_viewer": "_open_log_viewer",
             "clear_search": self._handle_clear_search_shortcut,
             "edit_piece_label": lambda: self.parent_window.piece_management_service.completer_libelle_recherche(),
@@ -268,28 +268,6 @@ class KeyboardShortcutService(BaseService):
                     app_logger.debug(f" Navigation hybride: aucune cellule vide → navigation extrême {extreme_direction}")
                 else:
                     app_logger.debug(f"[OK] Navigation hybride: cellule vide trouvée en direction {direction}")
-
-    @safe_operation("_handle_refresh_shortcut")
-    def _handle_refresh_shortcut(self):
-        """Traiter le raccourci F5 (Actualiser) - Phase 2d: Migration async pilote"""
-        if self.parent_window:
-            # Utiliser la recherche parsée actuelle
-            advanced_search_service = getattr(self.parent_window, 'advanced_search_service', None)
-            table_controller = getattr(self.parent_window, 'table_controller', None)
-
-            if advanced_search_service and table_controller:
-                search_term = advanced_search_service.get_current_search_term_with_fallback(self.parent_window)
-
-                # Phase 2d: Migration pilote avec flag A/B testing
-                from ..core.config import Config
-                if Config.USE_ASYNC_LOAD_DATA:
-                    # NOUVEAU: Version async (Phase 2d test pilote)
-                    app_logger.debug(" F5 refresh: utilisation load_data_async()")
-                    table_controller.load_data_async(search_term)
-                else:
-                    # ORIGINAL: Version sync (stable, fallback)
-                    app_logger.debug(" F5 refresh: utilisation load_data() sync")
-                    table_controller.load_data(search_term)
 
     @safe_operation("_handle_clear_search_shortcut")
     def _handle_clear_search_shortcut(self):

@@ -228,14 +228,10 @@ class TestKeyboardShortcutService:
     def test_handle_f5_refresh_shortcut(self, shortcut_service, mock_key_event):
         """Test du raccourci F5 (actualiser)"""
         event = mock_key_event(Qt.Key.Key_F5)
-        # F5 et Cmd+R : menu Affichage › Rafraîchir ; l'action du service reste appelable
+        # F5 et Cmd+R : menu Affichage › Rafraîchir, sans passer par le service
+        # (contrôlé sur une vraie fenêtre dans test_filtres_lecture_unique.py)
         assert shortcut_service.handle_key_press_event(event) is False
-        result = shortcut_service.executer("refresh")
-
-        assert result is True
-        shortcut_service.parent_window.advanced_search_service.get_current_search_term_with_fallback.assert_called_once()
-        # Config.USE_ASYNC_LOAD_DATA=True → load_data_async() est appelé
-        shortcut_service.parent_window.table_controller.load_data_async.assert_called_once()
+        shortcut_service.parent_window.table_controller.load_data.assert_not_called()
 
     def test_handle_f12_log_viewer_shortcut(self, shortcut_service, mock_key_event):
         """Test du raccourci F12 (visualiseur de logs)"""

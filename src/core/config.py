@@ -95,9 +95,6 @@ class Config:
     # pour revenir en arrière, sans migration.
     FOREIGN_KEYS = True
 
-    # Feature Flags - Phase 2 Async Operations
-    USE_ASYNC_LOAD_DATA = True  # Phase 2d: Migration pilote load_data_async() - TEST A/B ACTIVÉ
-
     # Feature Flags - Phase 5 Search Optimization
     SEARCH_PIECES_ONLY = True  # Phase 5: Recherche principale → pièces uniquement (désactivé = comportement actuel)
 
