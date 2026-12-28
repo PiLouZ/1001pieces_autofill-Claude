@@ -231,7 +231,7 @@ class TestAllEquiv:
         succ = panel.groups_zone.add_group(KIND_SUCCESSION)
         succ.courante_input.setText("B3")
         _move(panel, "B1", succ)          # B1 dans une lignée → non concerné
-        box = panel.groups_zone.add_all_to_new_equivalence()
+        box = panel.groups_zone.grouper_en_equivalence()
         assert box is not None and box.kind == KIND_EQUIVALENCE
         # réservoir vidé, lignée (membre B1) préservée. B3 = courante par son nom
         # mais reste un chip non groupé du réservoir → inclus dans « non groupées ».
@@ -239,14 +239,44 @@ class TestAllEquiv:
         assert sorted(box.members.refs()) == ["B2", "B3", "S1", "S2"]   # pas B1 (membre de lignée)
         assert succ.members.refs() == ["B1"]
         # décochage : retire le groupe auto, réfs de retour au réservoir
-        panel.groups_zone.remove_auto_equivalence_group(box)
+        panel.groups_zone.defaire_equivalence_auto(box)
         assert sorted(panel.groups_zone.reservoir.refs()) == ["B2", "B3", "S1", "S2"]
 
     def test_toutes_equivalentes_reservoir_vide(self, qapp):
         panel = _panel(qapp, refs=[("B1", "b1")])
         box = panel.groups_zone.add_group(KIND_SUCCESSION)
         _move(panel, "B1", box)
-        assert panel.groups_zone.add_all_to_new_equivalence() is None
+        assert panel.groups_zone.grouper_en_equivalence() is None
+
+    def test_remplit_le_groupe_vide_de_l_ouverture(self, qapp):
+        """Pas de « Groupe 2 » quand le Groupe 1 est vide ; décocher le vide
+        sans le retirer, et on peut recommencer."""
+        panel = _panel(qapp)             # gardé : sans référence, Qt détruit la zone
+        z = panel.groups_zone
+        groupe1, = z._equiv_boxes
+        for _ in range(2):
+            assert z.grouper_en_equivalence() is groupe1
+            assert z._equiv_boxes == [groupe1]
+            assert sorted(groupe1.members.refs()) == ["B1", "B2", "B3", "S1", "S2"]
+            z.defaire_equivalence_auto(groupe1)
+            assert z._equiv_boxes == [groupe1] and groupe1.members.refs() == []
+            assert sorted(z.reservoir.refs()) == ["B1", "B2", "B3", "S1", "S2"]
+
+    @pytest.mark.parametrize('commence', ['ref', 'case'])
+    def test_groupe_commence_jamais_complete(self, qapp, commence):
+        """Groupe déjà commencé : un nouveau est créé, puis retiré au décochage."""
+        panel = _panel(qapp)
+        z = panel.groups_zone
+        groupe1, = z._equiv_boxes
+        if commence == 'ref':
+            _move(panel, "B1", groupe1)
+        else:
+            groupe1.cross_check.setChecked(True)
+        avant = groupe1.members.refs()
+        box = z.grouper_en_equivalence()
+        assert z._equiv_boxes == [groupe1, box] and groupe1.members.refs() == avant
+        z.defaire_equivalence_auto(box)
+        assert z._equiv_boxes == [groupe1] and groupe1.members.refs() == avant
 
 
 class TestPreseed:

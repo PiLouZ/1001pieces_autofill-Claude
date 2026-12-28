@@ -499,20 +499,74 @@ class ImportDialog(PiecesUneSourceMixin, LiaisonsLotMixin, LiaisonsFichesMixin, 
         
         # Section référence commune (pour multi-fichiers)
         if self.import_config.import_type == ImportType.MULTI_FILE:
-            ref_group = QGroupBox("Référence commune optionnelle")
+            ref_group = QGroupBox("Commun à tous les fichiers")
             ref_layout = QVBoxLayout()
             ref_layout.setSpacing(6)
 
-            # Ligne 1 : Référence (largeur fixe) + icône info
-            row_ref = QHBoxLayout()
-            row_ref.setSpacing(6)
-            ref_lbl = QLabel("Référence :")
-            ref_lbl.setStyleSheet(StyleManager.TEXTE_GRAS)
-            ref_lbl.setFixedWidth(90)
-            row_ref.addWidget(ref_lbl)
+            def _ligne(titre):
+                """Ligne du bloc : titre de largeur fixe, les contenus sont alignés."""
+                ligne = QHBoxLayout()
+                ligne.setSpacing(8)
+                etiquette = QLabel(titre)
+                etiquette.setStyleSheet(StyleManager.TEXTE_GRAS)
+                etiquette.setFixedWidth(100)
+                ligne.addWidget(etiquette)
+                ref_layout.addLayout(ligne)
+                return ligne
+
+            # Libellé d'abord : il sert à chaque import, la référence commune rarement
+            row_desc = _ligne("Libellé :")
+            self.common_ref_description = ChampLibelle(self._lire_libelle())
+            self.common_ref_description.setPlaceholderText("Ex : Pompe de vidange")
+            self.common_ref_description.textEdited.connect(self._on_common_description_changed)
+            row_desc.addWidget(self.common_ref_description)
+            self.common_second_libelle = ChampSecondLibelle(self._lire_second_libelle(),
+                                                            bouton_etroit=True)
+            self.common_second_libelle.champ.textEdited.connect(self._reporter_second_commun)
+            row_desc.addWidget(self.common_second_libelle.bouton)
+            self.common_second_libelle.findChild(QLabel).setFixedWidth(100)  # aligné sur le bloc
+            ref_layout.addWidget(self.common_second_libelle)
+
+            row_appliquer = _ligne("")
+            self.apply_to_individual_checkbox = QCheckBox("Appliquer à chaque pièce")
+            self.apply_to_individual_checkbox.setChecked(True)
+            self.apply_to_individual_checkbox.setStyleSheet("font-size: 11px;")
+            self.apply_to_individual_checkbox.setToolTip(
+                "Reprend ce libellé (et son 2ᵉ libellé) dans le champ Libellé\n"
+                "de chaque fichier"
+            )
+            self.apply_to_individual_checkbox.stateChanged.connect(self._on_apply_to_individual_changed)
+            row_appliquer.addWidget(self.apply_to_individual_checkbox)
+            row_appliquer.addStretch(1)
+
+            # Cases « tout appliquer »
+            row_cocher = _ligne("Cocher :")
+            self._apply_all_equiv_checkbox = QCheckBox("Toutes équivalentes")
+            self._apply_all_equiv_checkbox.setStyleSheet("font-size: 11px; color: #6A1B9A;")
+            self._apply_all_equiv_checkbox.setToolTip(
+                "Regroupe les références encore non groupées comme équivalentes entre elles\n"
+                "(remplit un groupe dans la zone « Relations entre références »)."
+            )
+            self._apply_all_equiv_checkbox.stateChanged.connect(self._on_apply_all_equiv_changed)
+            row_cocher.addWidget(self._apply_all_equiv_checkbox)
+            row_cocher.addSpacing(12)
+
+            self._apply_all_obs_checkbox = QCheckBox("Toutes obsolètes")
+            self._apply_all_obs_checkbox.setStyleSheet("font-size: 11px; color: #c0392b;")
+            self._apply_all_obs_checkbox.setToolTip(
+                "Cocher toutes les références importées comme obsolètes"
+            )
+            self._apply_all_obs_checkbox.stateChanged.connect(self._on_apply_all_obs_changed)
+            row_cocher.addWidget(self._apply_all_obs_checkbox)
+            row_cocher.addStretch(1)
+
+            # Référence commune : facultative, donc en dernier
+            row_ref = _ligne("Réf. commune :")
             self.common_ref_input = QLineEdit()
             self.common_ref_input.setPlaceholderText("GAUxxxxxx")
             self.common_ref_input.setFixedWidth(170)  # ~20 caractères
+            self.common_ref_input.textChanged.connect(self.common_ref_description.definir_reference)
+            self.common_ref_input.textChanged.connect(self.common_second_libelle.definir_reference)
             row_ref.addWidget(self.common_ref_input)
             try:
                 row_ref.addWidget(self._make_info_button(
@@ -521,56 +575,10 @@ class ImportDialog(PiecesUneSourceMixin, LiaisonsLotMixin, LiaisonsFichesMixin, 
                     "comme toute autre référence de pièce."))
             except Exception as exc:
                 app_logger.debug(f"Bouton d'information (référence commune) non ajouté : {exc}")
+            optionnelle = QLabel("optionnelle")
+            optionnelle.setStyleSheet(StyleManager.TEXTE_GRIS_MOYEN)
+            row_ref.addWidget(optionnelle)
             row_ref.addStretch(1)
-
-            # Cases « tout appliquer » alignées à droite de la ligne Référence
-            self._apply_all_equiv_checkbox = QCheckBox("Toutes équivalentes")
-            self._apply_all_equiv_checkbox.setStyleSheet("font-size: 11px; color: #6A1B9A;")
-            self._apply_all_equiv_checkbox.setToolTip(
-                "Regroupe les références encore non groupées comme équivalentes entre elles\n"
-                "(génère le groupe correspondant dans la zone « Relations entre références »)."
-            )
-            self._apply_all_equiv_checkbox.stateChanged.connect(self._on_apply_all_equiv_changed)
-            row_ref.addWidget(self._apply_all_equiv_checkbox)
-
-            self._apply_all_obs_checkbox = QCheckBox("Toutes obsolètes")
-            self._apply_all_obs_checkbox.setStyleSheet("font-size: 11px; color: #c0392b;")
-            self._apply_all_obs_checkbox.setToolTip(
-                "Cocher toutes les références importées comme obsolètes"
-            )
-            self._apply_all_obs_checkbox.stateChanged.connect(self._on_apply_all_obs_changed)
-            row_ref.addWidget(self._apply_all_obs_checkbox)
-            ref_layout.addLayout(row_ref)
-
-            # Ligne 2 : Description + case « Appliquer libellé »
-            row_desc = QHBoxLayout()
-            row_desc.setSpacing(8)
-            desc_lbl2 = QLabel("Description :")
-            desc_lbl2.setStyleSheet(StyleManager.TEXTE_GRAS)
-            desc_lbl2.setFixedWidth(90)
-            row_desc.addWidget(desc_lbl2)
-            self.common_ref_description = ChampLibelle(self._lire_libelle())
-            self.common_ref_description.setPlaceholderText("Ex : Lot pièces lave-vaisselle mars 2024")
-            self.common_ref_description.textEdited.connect(self._on_common_description_changed)
-            self.common_ref_input.textChanged.connect(self.common_ref_description.definir_reference)
-            row_desc.addWidget(self.common_ref_description)
-            self.common_second_libelle = ChampSecondLibelle(self._lire_second_libelle(),
-                                                            bouton_etroit=True)
-            self.common_second_libelle.champ.textEdited.connect(self._reporter_second_commun)
-            self.common_ref_input.textChanged.connect(self.common_second_libelle.definir_reference)
-            row_desc.addWidget(self.common_second_libelle.bouton)
-
-            self.apply_to_individual_checkbox = QCheckBox("Appliquer libellé")
-            self.apply_to_individual_checkbox.setChecked(True)
-            self.apply_to_individual_checkbox.setStyleSheet("font-size: 11px;")
-            self.apply_to_individual_checkbox.setToolTip(
-                "Duplique automatiquement cette description (et son 2ᵉ libellé) dans tous les\n"
-                "champs libellé individuels"
-            )
-            self.apply_to_individual_checkbox.stateChanged.connect(self._on_apply_to_individual_changed)
-            row_desc.addWidget(self.apply_to_individual_checkbox)
-            ref_layout.addLayout(row_desc)
-            ref_layout.addWidget(self.common_second_libelle)
 
             ref_group.setLayout(ref_layout)
             # Lot de fiches du site : chaque fiche a sa pièce, pas de réf. commune
@@ -714,6 +722,9 @@ class ImportDialog(PiecesUneSourceMixin, LiaisonsLotMixin, LiaisonsFichesMixin, 
             # (sinon le champ Description pousse la poignée et étrique les 2 sous-colonnes).
             if rel_group is not None:
                 left_col.setMaximumWidth(580)
+                if not self._fiches_lot:
+                    # Place des cartes de fichiers : en dessous, elles sont coupées à droite
+                    left_col.setMinimumWidth(560)
             left_layout = QVBoxLayout(left_col)
             left_layout.setContentsMargins(0, 0, 0, 0)  # l'espace vers la zone Relations est la poignée (8 px)
             left_layout.setSpacing(6)
@@ -1451,14 +1462,14 @@ class ImportDialog(PiecesUneSourceMixin, LiaisonsLotMixin, LiaisonsFichesMixin, 
                 second.reinitialiser()
     
     def _on_apply_all_equiv_changed(self, state):
-        """« Toutes équivalentes » : génère (ou retire) un groupe d'équivalence
+        """« Toutes équivalentes » : remplit (ou défait) un groupe d'équivalence
         regroupant les références encore *non groupées* (réservoir), sans toucher
         aux lignées/groupes déjà constitués."""
         zone = getattr(self, '_relations_groups_zone', None)
         if zone is None:
             return
         if state == Qt.Checked:
-            self._auto_equiv_box = zone.add_all_to_new_equivalence()
+            self._auto_equiv_box = zone.grouper_en_equivalence()
             if self._auto_equiv_box is None:
                 # Réservoir vide → la coche n'a produit aucun groupe : la décocher
                 # plutôt que la laisser cochée sans effet (no-op silencieux).
@@ -1468,7 +1479,7 @@ class ImportDialog(PiecesUneSourceMixin, LiaisonsLotMixin, LiaisonsFichesMixin, 
         else:
             box = getattr(self, '_auto_equiv_box', None)
             if box is not None:
-                zone.remove_auto_equivalence_group(box)
+                zone.defaire_equivalence_auto(box)
             self._auto_equiv_box = None
         self._update_apply_all_equiv_state()
 
@@ -1488,7 +1499,7 @@ class ImportDialog(PiecesUneSourceMixin, LiaisonsLotMixin, LiaisonsFichesMixin, 
         if active:
             cb.setToolTip(
                 "Regroupe les références encore non groupées comme équivalentes entre elles\n"
-                "(génère le groupe correspondant dans la zone « Relations entre références »).")
+                "(remplit un groupe dans la zone « Relations entre références »).")
         else:
             cb.setToolTip(
                 "Aucune référence dans « Non groupées » : cette case n'aurait aucun effet.\n"
@@ -2057,7 +2068,7 @@ class ImportDialog(PiecesUneSourceMixin, LiaisonsLotMixin, LiaisonsFichesMixin, 
         return champ
 
     def _reporter_second_commun(self, *_):
-        """« Appliquer libellé » : le 2ᵉ libellé commun SAISI va aussi dans chaque carte
+        """« Appliquer à chaque pièce » : le 2ᵉ libellé commun SAISI va aussi dans chaque carte
         (celui que la référence commune a déjà en base reste le sien)."""
         if self.apply_to_individual_checkbox.isChecked():
             for _, champ in self._champs_seconds:

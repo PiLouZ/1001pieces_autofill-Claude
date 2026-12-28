@@ -639,6 +639,7 @@ class GroupsZone(QWidget):
         # derive()/apply_relations() (aucun member ni courante).
         self.add_group(KIND_SUCCESSION)
         self.add_group(KIND_EQUIVALENCE)
+        self._groupe_auto_cree = False   # groupe de « Toutes équivalentes » créé par la case
         self._update_recap()
 
     def _build_group_column(self, title, color, btn_text, on_add, extra_widget=None):
@@ -705,25 +706,36 @@ class GroupsZone(QWidget):
         self.changed.emit()
         return box
 
-    def add_all_to_new_equivalence(self):
-        """Crée un groupe d'équivalence regroupant les réfs encore *non groupées*
-        (réservoir) et les y déplace. Les lignées/groupes déjà constitués sont
-        laissés intacts. Retourne la boîte créée (ou None si réservoir vide)."""
+    def grouper_en_equivalence(self):
+        """Réunit les réfs encore *non groupées* (réservoir) dans un groupe
+        d'équivalence : le premier groupe vide (celui de l'ouverture), sinon un
+        nouveau. Un groupe déjà commencé (réfs, ou case « Équivalent aux lignées
+        cochées ») n'est jamais complété d'office.
+        Retourne le groupe rempli (ou None si réservoir vide)."""
         refs = self.reservoir.refs()
         if not refs:
             return None
-        box = self.add_group(KIND_EQUIVALENCE)
+        box = next((b for b in self._equiv_boxes
+                    if not b.members.refs() and not b.cross_check.isChecked()), None)
+        self._groupe_auto_cree = box is None
+        if box is None:
+            box = self.add_group(KIND_EQUIVALENCE)
         self.reservoir.clear()
         for r in refs:
             box.members.addItem(QListWidgetItem(r))
         self.changed.emit()
         return box
 
-    def remove_auto_equivalence_group(self, box):
-        """Retire le groupe d'équivalence auto (case « Toutes équivalentes »
-        décochée), ses membres retournent au réservoir."""
-        if box is not None and box in self._equiv_boxes:
+    def defaire_equivalence_auto(self, box):
+        """Case « Toutes équivalentes » décochée : les membres retournent au
+        réservoir. Le groupe n'est retiré que si la case l'avait créé ; celui qui
+        existait avant est seulement vidé, il reste une zone de dépôt."""
+        if box is None or box not in self._equiv_boxes:
+            return
+        if self._groupe_auto_cree:
             self._remove_box(box)
+        else:
+            self._empty_box(box)
 
     def ajouter_refs(self, box, refs):
         """Ajoute au cadre `box` des réfs tapées dans son champ de saisie.
