@@ -76,10 +76,10 @@ l'application exportée, contient quelques PDF et un CSV d'exemple.</div>
 <h3>Barre d'outils</h3>
 <table>
   <tr><th>Élément</th><th>Contenu</th></tr>
-  <tr><td><b>Annuler / Rétablir</b></td><td>Icônes : dernière modification du tableau. Pas de bouton Sauvegarder : chaque modification est enregistrée aussitôt (« Sauvegardé » s'affiche un instant en bas à droite) ; Cmd+S reste dans le menu Fichier</td></tr>
+  <tr><td><b>Annuler / Rétablir</b></td><td>Icônes : dernière modification du tableau. Pas de bouton Sauvegarder : chaque modification est enregistrée aussitôt (« Sauvegardé » s'affiche un instant en bas à droite) ; Cmd+S reste dans le menu Fichier Après un tri ou un changement de page, l'appareil concerné est retrouvé ; s'il n'est pas affiché, la modification est faite sans rien changer à l'écran.</td></tr>
   <tr><td><b>Importer</b> · <b>Agora</b> · <b>EveryParts</b></td><td>Import d'un fichier PDF ou CSV (Cmd+O) ; import depuis Agora, logo Agora (Cmd+Maj+A) ; compatibilités EveryParts par l'API, logo EveryParts (Cmd+Maj+E ; même fenêtre que Site → Compatibilités EveryParts (API)…)</td></tr>
   <tr><td><b>Pièces</b> · <b>Guide</b></td><td>Gestionnaire des pièces détachées ; ce guide</td></tr>
-  <tr><td><b>Compléter</b> (à droite, vert)</td><td>Visible tant qu'il reste des lignes incomplètes. Un clic remplit d'office Type et Marque repris d'une même référence déjà renseignée (majuscules et minuscules ignorées), puis surligne des propositions à valider d'après des références proches ; un seul compte rendu dans l'historique</td></tr>
+  <tr><td><b>Compléter</b> (à droite, vert)</td><td>Visible tant qu'il reste des lignes incomplètes. Un clic remplit d'office Type et Marque repris d'une même référence déjà renseignée (majuscules et minuscules ignorées), puis surligne des propositions à valider d'après des références proches ; un seul compte rendu dans l'historique La recherche en cours est gardée.</td></tr>
   <tr><td><b>N doublons · Nettoyer</b> (à droite, orange)</td><td>Visible seulement quand des doublons attendent d'être traités ; un clic ouvre le nettoyage</td></tr>
 </table>
 <p>Tout le reste est dans la <b>barre de menus</b> (en haut de l'écran sur Mac, en haut de la fenêtre sur Windows) :</p>
@@ -120,7 +120,7 @@ l'application exportée, contient quelques PDF et un CSV d'exemple.</div>
   <li><b>2ᵉ libellé d'une pièce</b> : autre façon de la nommer, pour le titre de la description et la méta description. Laissé vide, l'outil varie tout seul : il reprend le 2ᵉ libellé d'une pièce de même libellé et de même appareil, sauf s'il ajoute un chiffre, un code ou un sigle (« MR359 », « 1600W ») propre à cette pièce, sinon un synonyme de l'onglet Pièces ; il apparaît sur la petite ligne grise <b>2ᵉ libellé</b>, sous le nom de la <b>Fiche 1001pieces</b>. Cliquez sur cette ligne et écrivez pour le remplacer (Entrée la replie) : les textes suivent la frappe, et le 2ᵉ libellé est enregistré pour la pièce quand vous quittez le champ. Un texte retouché à la main n'est jamais refait. Pour ne rien varier, saisissez le même libellé. « Appliquer aussi ce libellé », dans <b>Modifier la pièce</b>, le reporte sur les références liées.</li>
   <li><b>Libellé à l'import</b> : si la pièce est déjà connue, son libellé est affiché d'office. Laissé tel quel ou vidé, celui de la base est gardé ; modifié, il le remplace. Il suit la référence tant que vous n'avez rien tapé. Avec plusieurs fichiers, le libellé du bloc <b>Commun à tous les fichiers</b> est repris sur chaque carte quand « Appliquer à chaque pièce » est coché ; videz-le ou décochez la case, et chaque carte retrouve le libellé de sa pièce. La désignation d'Agora ne sert qu'aux pièces sans libellé.</li>
   <li><b>2ᵉ libellé à l'import</b> : le bouton <b>+ 2ᵉ libellé</b>, à droite de chaque libellé, ouvre sa zone de saisie, repliée au départ. Si la pièce en a déjà un, le bouton le montre ; il est gardé tant que vous n'y touchez pas. Avec plusieurs fichiers, celui du bloc commun est repris sur chaque carte quand « Appliquer à chaque pièce » est coché.</li>
-  <li><b>Commun à tous les fichiers</b> (import de plusieurs fichiers) : le libellé, puis <b>Toutes équivalentes</b> et <b>Toutes obsolètes</b>, et enfin la <b>Réf. commune</b>, optionnelle, associée à tous les appareils importés. « Toutes équivalentes » place les références non groupées dans le premier groupe d'équivalence vide, ou dans un nouveau si tous sont commencés ; la décocher les rend à « Non groupées ».</li>
+  <li><b>Commun à tous les fichiers</b> (import de plusieurs fichiers) : le libellé, puis <b>Toutes équivalentes</b> et <b>Toutes obsolètes</b>, et enfin la <b>Réf. commune</b>, optionnelle, associée à tous les appareils importés. « Toutes équivalentes » place les références non groupées dans le premier groupe d'équivalence vide, ou dans un nouveau si tous sont commencés ; la décocher les rend à « Non groupées ». Une référence qui a une <b>Remplacée par</b> reste obsolète, même si vous décochez « Toutes obsolètes ».</li>
   <li><b>Configuration des exports, onglet Pièces</b> : les autres noms des pièces, qui font varier la fiche. Chaque ligne donne une expression du libellé, ses autres noms (le premier qui convient est pris), les appareils concernés (vide = tous) et deux cases : <b>Varier la fiche</b> pour la description et la méta description, <b>Méta title</b> pour l'ajouter entre parenthèses quand le titre est court. Les adjectifs sont accordés ; quand l'accord n'est pas sûr, le libellé reste tel quel. Accents et majuscules sont ignorés. <b>Essayer un libellé</b> montre le résultat avant d'enregistrer.</li>
 </ul>
 
@@ -272,8 +272,8 @@ l'application exportée, contient quelques PDF et un CSV d'exemple.</div>
   <li><b>Raccourcis</b> : <b>⌘1</b>, <b>⌘2</b>, <b>⌘3</b> placent le curseur dans la saisie de « Équivalences », « Remplace », « Remplacée par » ; <b>⌘F</b> dans la recherche ; <b>Échap</b> efface une saisie en cours.</li>
   <li>Retirer une pièce de son groupe d'équivalence défait aussi sa paire de références associées. Avec plusieurs pièces sélectionnées, <b>Retirer du groupe</b> les retire toutes (la confirmation les liste).</li>
   <li>Filtres en haut : orphelines, fantômes, sans libellé, obsolètes, remplacées, remplaçantes, équivalentes, libellés incohérents, <b>jumelle à renseigner</b> (pièces Whirlpool, Indesit ou Beko, hors fantômes, sans réf. associée ni réponse « Aucune » — pour les traiter à la suite).</li>
-  <li><b>Modifier la pièce</b> : la case « Appliquer aussi ce libellé » recopie le libellé sur toute la famille (anciennes et nouvelles références, équivalentes). Les libellés qui seront remplacés sont affichés en orange ; la fenêtre s'agrandit pour tout montrer.</li>
-  <li><b>Cmd+Clic</b> pour sélectionner plusieurs pièces et appliquer une action groupée.</li>
+  <li><b>Modifier la pièce</b> : la case « Appliquer aussi ce libellé » recopie le libellé sur toute la famille (anciennes et nouvelles références, équivalentes). Les libellés qui seront remplacés sont affichés en orange ; la fenêtre s'agrandit pour tout montrer. Si la référence est vide, invalide ou déjà prise, la fenêtre reste ouverte avec ce que vous avez tapé.</li>
+  <li><b>Cmd+Clic</b> pour sélectionner plusieurs pièces et appliquer une action groupée. <b>Exporter la sélection (N)</b> exporte les N pièces, même celles que la recherche ou le filtre en cours cache.</li>
 </ul>
 
 <hr/>
@@ -353,7 +353,7 @@ l'application exportée, contient quelques PDF et un CSV d'exemple.</div>
   <tr><td class="key">Cmd+N</td><td>Ajouter une nouvelle ligne, visible en tête même pendant une recherche ; si la référence filtrée ne trouve rien, l'appareil est créé avec elle</td></tr>
   <tr><td class="key">Cmd+Z</td><td>Annuler la dernière action</td></tr>
   <tr><td class="key">Cmd+Maj+Z / Cmd+Y</td><td>Rétablir l'action annulée</td></tr>
-  <tr><td class="key">Cmd+C</td><td>Copier la sélection (collable dans Excel)</td></tr>
+  <tr><td class="key">Cmd+C</td><td>Copier la sélection (collable dans Excel) : seulement les cellules sélectionnées, même éparses (Cmd+clic) ; une case non sélectionnée entre deux colonnes reste vide</td></tr>
   <tr><td class="key">Cmd+V</td><td>Coller depuis le presse-papiers</td></tr>
   <tr><td class="key">Cmd+S</td><td>Enregistrer tout de suite ce qui serait en attente (chaque modification l'est déjà aussitôt)</td></tr>
   <tr><td class="key">Cmd+D</td><td>Valeurs existantes de la colonne ; sur plusieurs lignes sélectionnées (Type, Fabricant), une valeur pour toutes</td></tr>
@@ -380,7 +380,7 @@ l'application exportée, contient quelques PDF et un CSV d'exemple.</div>
   <tr><td class="key">Cmd+F</td><td>Aller à la recherche</td></tr>
   <tr><td class="key">Échap</td><td>Effacer la recherche ; une 2e fois (recherche vide), vider les filtres de colonne</td></tr>
   <tr><td class="key">Cmd+Alt+F</td><td>Aller aux filtres de colonne (affichés s'ils étaient masqués), dans celui de la colonne sélectionnée</td></tr>
-  <tr><td class="key">F5 / Cmd+R</td><td>Actualiser l'affichage</td></tr>
+  <tr><td class="key">F5 / Cmd+R</td><td>Actualiser l'affichage (F5 aussi dans le gestionnaire de pièces)</td></tr>
   <tr><td class="key">Cmd+E</td><td>Exporter en CSV (comme le bouton Exporter CSV)</td></tr>
   <tr><td class="key">Cmd+I</td><td>Fiche 1001pieces de la pièce recherchée</td></tr>
   <tr><td class="key">Cmd+Maj+E</td><td>Compatibilités EveryParts par l'API (comme le bouton EveryParts)</td></tr>
@@ -396,6 +396,13 @@ l'application exportée, contient quelques PDF et un CSV d'exemple.</div>
 <h2>Nouveautés depuis la version 3.78</h2>
 <h3>En préparation</h3>
 <ul>
+  <li><b>Filtrer ou chercher depuis une page éloignée</b> : le tableau repart de la première page des résultats, aussi quand un filtre est retiré. F5, un tri ou <b>Compléter</b> gardent la page en cours. Avant, le tableau pouvait annoncer des appareils sans montrer une seule ligne.</li>
+  <li><b>Compléter ou supprimer des appareils pendant une recherche</b> : le tableau reste sur la recherche et à la même page, au lieu de revenir à toute la base.</li>
+  <li><b>Annuler et Rétablir après un tri ou un changement de page</b> : la valeur revient sur le bon appareil. Avant, l'écran la montrait sur un autre jusqu'au prochain rechargement ; la base, elle, était juste.</li>
+  <li><b>Copier des cellules éparses</b> : <b>Cmd+C</b> ne prend que les cellules sélectionnées au Cmd+clic, et non plus toutes celles d'entre deux.</li>
+  <li><b>Largeurs de colonnes gardées</b> : revenir sur la fenêtre principale après une modification faite ailleurs, ou nettoyer les données, ne les change plus.</li>
+  <li><b>Gestionnaire de pièces</b> : <b>Exporter la sélection (N)</b> exporte bien les N pièces, même cachées par la recherche en cours ; <b>Modifier la pièce</b> garde votre saisie si la référence est refusée ; <b>F5</b> actualise la liste.</li>
+  <li><b>Import de plusieurs fichiers</b> : décocher « Toutes obsolètes » ne décoche plus une référence remplacée, obsolète d'office. Dans l'aperçu d'un fichier, les titres <b>Col1</b>, <b>Col2</b>… sont au-dessus de leurs colonnes.</li>
   <li><b>Tableau : plus rien ne passe sous la colonne « Pièces »</b> : <b>Autre référence</b>, <b>Catégorie</b> et <b>Notes</b> s'arrêtent juste avant elle, au lieu d'être coupées. La bande de la colonne cachée derrière, visible à droite quand toutes les lignes tiennent à l'écran, a disparu. Chaque filtre reste au-dessus de sa colonne, aussi quand <b>Catégorie</b> ou <b>Notes</b> est affichée.</li>
   <li><b>Affichage → Colonnes : les filtres repliés le restent</b> : <b>Appliquer</b> ne les déplie plus.</li>
   <li><b>Colonnes affichées : le choix est retenu</b> : <b>Catégorie</b> et <b>Notes</b>, cochées dans <b>Affichage → Colonnes</b>, restent affichées au lancement suivant. Avant, la case restait cochée mais la colonne disparaissait.</li>

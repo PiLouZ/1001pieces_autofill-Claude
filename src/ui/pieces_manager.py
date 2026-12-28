@@ -337,6 +337,7 @@ class PiecesManagerWindow(QDialog):
         refresh_btn.setToolTip("Actualiser (F5)")
         refresh_btn.setStyleSheet(StyleManager.REFRESH_BUTTON)
         refresh_btn.clicked.connect(self._load_pieces_data)
+        QShortcut(QKeySequence("F5"), self, activated=refresh_btn.click)
         search_layout.addWidget(refresh_btn)
 
         new_piece_btn = QPushButton("+ Nouvelle pièce")
@@ -2742,13 +2743,14 @@ class PiecesManagerWindow(QDialog):
 
     @handle_ui_errors(log_prefix="Erreur export sélection pièces", show_message=True)
     def _export_selected_pieces(self, checked=False):
-        """Exporter uniquement les pièces sélectionnées"""
+        """Exporter toutes les pièces sélectionnées, y compris celles que la recherche
+        ou le filtre en cours cache : le bouton annonce leur nombre total."""
 
         selected_refs = set(self._get_selected_refs())
         if not selected_refs:
             return
 
-        rows = [row for row in self._get_filtered_data() if row[0] in selected_refs]
+        rows = [row for row in self.all_pieces_data if row[0] in selected_refs]
 
         # Rappel à la validation (boîte modale non bloquante, jamais de boucle imbriquée)
         @handle_ui_errors(log_prefix='Erreur export sélection pièces', show_message=True)
@@ -2885,16 +2887,18 @@ class PiecesManagerWindow(QDialog):
             second_libelle=second_avant,
             proposer_second=(lambda lib: seo.proposer_second_libelle(current_ref, lib)) if seo else None)
 
-        def _on_accepted():
+        def _sauvegarder():
+            # La fenêtre reste ouverte, saisie intacte, tant que rien n'est enregistré :
+            # les messages s'ouvrent donc sur elle
             new_ref, new_desc, propagate = dialog.get_values()
             new_second = dialog.second_libelle()
 
             if not new_ref:
-                QMessageBox.warning(self, "Erreur", "La référence ne peut pas être vide.")
+                QMessageBox.warning(dialog, "Erreur", "La référence ne peut pas être vide.")
                 return
 
             if any(char in new_ref for char in ['||', '&&']):
-                QMessageBox.warning(self, "Erreur",
+                QMessageBox.warning(dialog, "Erreur",
                                     "La référence ne peut pas contenir les caractères '||' ou '&&'.")
                 return
 
@@ -2902,10 +2906,11 @@ class PiecesManagerWindow(QDialog):
                 # Suite de la validation, directe ou après « Oui » (boîte non bloquante)
                 if not self.db_manager.rename_piece_catalog(current_ref, new_ref, new_desc):
                     QMessageBox.warning(
-                        self, "Référence existante",
+                        dialog, "Référence existante",
                         f"La référence '{new_ref}' existe déjà. Veuillez choisir une référence différente."
                     )
                     return
+                dialog.fermer_apres_sauvegarde()
 
                 # Le 2ᵉ libellé suit le libellé sur les références liées, s'il est rempli :
                 # vide, il n'efface jamais le leur
@@ -2939,7 +2944,7 @@ class PiecesManagerWindow(QDialog):
             if not new_desc.strip() and (current_desc or '').strip():
                 cibles = 1 + (len(refs_liees) if (propagate and refs_liees) else 0)
                 demander_oui_non(
-                    self, "Effacer le libellé",
+                    dialog, "Effacer le libellé",
                     f"Le libellé « {current_desc} » va être effacé "
                     f"de {pluralize(cibles, 'pièce')}.\nContinuer ?",
                     _enregistrer, defaut=None,
@@ -2948,7 +2953,7 @@ class PiecesManagerWindow(QDialog):
 
             _enregistrer()
 
-        dialog.accepted.connect(_on_accepted)
+        dialog.sauvegarde_demandee.connect(_sauvegarder)
         dialog.show()
 
     @handle_ui_errors(log_prefix="Erreur modification pièce", show_message=True)
@@ -3089,7 +3094,13 @@ def _formulaire_piece(ref: str = "", libelle: str = ""):
 
 
 class PieceEditDialog(QDialog):
-    """Dialogue d'édition d'une pièce"""
+    """Dialogue d'édition d'une pièce.
+
+    « Sauvegarder » ne ferme pas la fenêtre : l'appelant contrôle et enregistre
+    (sauvegarde_demandee), puis appelle fermer_apres_sauvegarde(). Une référence
+    refusée laisse ainsi la saisie à l'écran."""
+
+    sauvegarde_demandee = pyqtSignal()
 
     LARGEUR = 560
     
@@ -3193,6 +3204,12 @@ class PieceEditDialog(QDialog):
         libelle = self.desc_input.text().strip()
         self.proposition_second.proposer(
             self._proposer_second(libelle) if self._proposer_second and libelle else '')
+
+    def accept(self):
+        self.sauvegarde_demandee.emit()
+
+    def fermer_apres_sauvegarde(self):
+        super().accept()
 
     def second_libelle(self) -> str:
         return " ".join(self.second_input.text().split())

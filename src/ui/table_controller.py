@@ -880,14 +880,6 @@ class TableController:
             self.current_sort_order = Qt.AscendingOrder
             self.previous_search_term = search_term
 
-        # Calculer les paramètres de pagination
-        if self.page_size == -1:  # "Tout" sélectionné
-            limit = None
-            offset = None
-        else:
-            limit = self.page_size
-            offset = (self.current_page - 1) * self.page_size
-
         # Obtenir les filtres de colonnes
         column_filters = self._live_column_filters()
 
@@ -906,6 +898,7 @@ class TableController:
             raise
         ids_epingles = self._ids_epingles_pour(search_term, column_filters, incomplete_filter)
         self._filtres_dernier_chargement = dict(column_filters)
+        self._premiere_page_si_perimetre_change(search_term, column_filters, incomplete_filter)
 
         # Compter le total avec le terme unifié
         self.total_rows = self.db_manager.count_data(effective_search_term, column_filters,
@@ -915,10 +908,15 @@ class TableController:
         if self.page_size == -1:  # Mode "Tout"
             self.total_pages = 1
             self.current_page = 1
+            limit = offset = None
         else:
             self.total_pages = max(1, (self.total_rows + self.page_size - 1) // self.page_size)
             if self.current_page > self.total_pages:
                 self.current_page = self.total_pages
+            # Une fois la page ramenée dans les bornes : calculé avant, un filtre posé
+            # depuis une page éloignée lisait au-delà du résultat (tableau vide)
+            limit = self.page_size
+            offset = (self.current_page - 1) * self.page_size
 
         # Convertir l'enum Qt en string attendue par db_manager ("ASC"/"DESC")
         sort_order_str = "ASC" if self.current_sort_order == Qt.AscendingOrder else "DESC"
@@ -1285,6 +1283,9 @@ class TableController:
 
         # Synchroniser avec NavigationService si disponible
         if self.navigation_service:
+            # Page ramenée par load_data : sinon le champ de page et « Précédent »
+            # repartaient de l'ancienne
+            self.navigation_service.current_page = self.current_page
             self.navigation_service.update_total_rows(self.total_rows)
     
     def _next_page(self):
@@ -1737,6 +1738,20 @@ class TableController:
         # d'identifiants du filtre, pas ce que l'utilisateur a demandé à voir
         return (str(terme), tuple(sorted((column_filters or {}).items())),
                 genre_du_filtre(incomplete_filter))
+
+    def _premiere_page_si_perimetre_change(self, search_term, column_filters,
+                                           incomplete_filter) -> None:
+        """Revenir à la page 1 quand la recherche, un filtre ou une case des bandeaux
+        a changé depuis le dernier chargement ; sinon garder la page (F5, retour sur
+        la fenêtre, Compléter, tri…). Seul endroit de cette règle : tous les chemins
+        passent par load_data. NavigationService suit (_update_pagination_controls)."""
+        perimetre = (self._contexte_affichage(search_term, column_filters, incomplete_filter),
+                     bool(self._extend_search_active), bool(self._supersession_bypass),
+                     bool(self._supersession_expand), bool(self._equivalence_expand))
+        precedent = getattr(self, '_perimetre_charge', None)
+        if precedent is not None and perimetre != precedent:
+            self.current_page = 1
+        self._perimetre_charge = perimetre
 
     def _ids_epingles_pour(self, search_term, column_filters, incomplete_filter) -> list:
         """Appareils épinglés valables pour ce chargement. Ils ne valent que pour

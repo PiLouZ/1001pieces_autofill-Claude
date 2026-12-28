@@ -1669,12 +1669,15 @@ class MainWindow(QMainWindow):
         """
         model = self.table_controller.model
         if model:
+            # set_field_value : écrit aussi une ligne chargée mais pas encore révélée
+            # par le défilement, que setData refuse
             model.blockSignals(True)
-            model.setData(model.index(row, col), value)
+            model.set_field_value(row, col, value)
             model.blockSignals(False)
             # Notifier la vue manuellement (dataChanged était bloqué)
             idx = model.index(row, col)
-            model.dataChanged.emit(idx, idx, [Qt.DisplayRole])
+            if idx.isValid():
+                model.dataChanged.emit(idx, idx, [Qt.DisplayRole])
 
     # ────────────────────────────────────────────────────────────────────────
 
@@ -2119,11 +2122,18 @@ class MainWindow(QMainWindow):
                 self._apply_redo_action(sous_action)
 
     def _apply_undo_redo_cell(self, row: int, col: int, value: str, db_id, db_updater) -> None:
-        """Tronc commun undo/redo : écriture silencieuse + mise à jour DB + UI."""
-        self._set_cell_value_in_table(row, col, value)
+        """Tronc commun undo/redo : écriture silencieuse + mise à jour DB + UI.
+
+        `row` date de la saisie : après un tri, une recherche ou un changement de
+        page, un autre appareil occupe cette ligne. On retrouve donc l'appareil par
+        son id ; s'il n'est plus affiché, seule la base change."""
+        if db_id:
+            row = self.table_controller.find_row_by_db_id(db_id)
+        if row is not None:
+            self._set_cell_value_in_table(row, col, value)
+            self.previous_values[(row, col)] = value
         if db_id:
             db_updater(db_id, col, value)
-        self.previous_values[(row, col)] = value
         self._update_toolbar_states()
         self._update_incomplete_button_visibility()
         if hasattr(self, 'duplicate_indicator_service'):
@@ -2204,8 +2214,8 @@ class MainWindow(QMainWindow):
         if self.table_controller.model:
             self.table_controller.model.blockSignals(False)
 
-        # Recharger les données pour refléter les changements
-        self.table_controller.load_data()
+        # Recharger les données pour refléter les changements (recherche en cours gardée)
+        self.table_controller.load_data(self.table_controller.current_search_term)
 
         # Rafraîchir le compteur de lignes incomplètes : la complétion a écrit
         # Type/Marque directement en base (update_device_info), donc le décompte
@@ -2940,9 +2950,6 @@ class MainWindow(QMainWindow):
         # Forcer la mise à jour de l'interface
         self.table.viewport().update()
         self.table.update()
-
-        # Redimensionner les colonnes
-        self.table.resizeColumnsToContents()
 
         # Mettre à jour le compteur
         self.user_interaction_service.update_counter()
@@ -4053,13 +4060,16 @@ class MainWindow(QMainWindow):
 
 
     @handle_ui_operation_errors(return_value=None, log_prefix="Erreur copie de données")
-    def _safe_copy_selected_data(self, selected):
-        """Copier les données sélectionnées vers le presse-papier"""
-        clipboard_data = []
-        for r in range(selected[0].topRow(), selected[0].bottomRow() + 1):
-            row_data = [self._get_cell_text(r, c)
-                        for c in range(selected[0].leftColumn(), selected[0].rightColumn() + 1)]
-            clipboard_data.append("\t".join(row_data))
+    def _safe_copy_selected_data(self, cellules):
+        """Copier les cellules sélectionnées {(ligne, colonne)} vers le presse-papier.
+
+        Plusieurs blocs (Cmd+clic) : seulement les lignes et les colonnes touchées
+        par la sélection, une case non sélectionnée restant vide, pour que chaque
+        valeur garde sa colonne dans un tableur."""
+        colonnes = sorted({c for _, c in cellules})
+        clipboard_data = [
+            "\t".join(self._get_cell_text(r, c) if (r, c) in cellules else "" for c in colonnes)
+            for r in sorted({r for r, _ in cellules})]
 
         clipboard_string = "\n".join(clipboard_data)
         QApplication.clipboard().setText(clipboard_string)
@@ -4071,12 +4081,15 @@ class MainWindow(QMainWindow):
 
     def _handle_copy(self):
         """Gestion de la copie des données sélectionnées"""
-        selected = self.table.selectedRanges()
-        if not selected:
+        # Pas selectedRanges() : il rend le rectangle qui englobe tous les blocs
+        selection = self.table.selectionModel()
+        cellules = ({(idx.row(), idx.column()) for idx in selection.selectedIndexes()}
+                    if selection is not None else set())
+        if not cellules:
             QMessageBox.information(self, "Copie", "Aucune cellule sélectionnée")
             return
 
-        self._safe_copy_selected_data(selected)
+        self._safe_copy_selected_data(cellules)
 
     def _refresh_application(self):
         """Rafraîchir le tableau (F5, Cmd+R, menu Affichage) : recherche et filtres gardés"""

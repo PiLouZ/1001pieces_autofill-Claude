@@ -1507,9 +1507,15 @@ class ImportDialog(PiecesUneSourceMixin, LiaisonsLotMixin, LiaisonsFichesMixin, 
                 "directement dans la zone « Relations entre références ».")
 
     def _on_apply_all_obs_changed(self, state):
-        """Coche/décoche toutes les cases 'Obsolète' individuelles."""
+        """Coche/décoche toutes les cases 'Obsolète' individuelles.
+
+        Une case verrouillée (réf. remplacée, obsolète d'office) reste cochée : le
+        choix est retenu pour le moment où sa remplaçante serait retirée."""
         for check, _ in getattr(self, '_obsolete_checkboxes', []):
-            check.setChecked(state == Qt.Checked)
+            if check.isEnabled():
+                check.setChecked(state == Qt.Checked)
+            else:
+                check.setProperty("etat_avant_remplacement", state == Qt.Checked)
 
     # ── Synchro combo rapide « Destination Description » ↔ Colonne 3 du mapping ──
     _QUICK_THIRD_FIELDS = ['ignore', 'other_ref', 'notes']   # index combo rapide → valeur FIELD_CHOICES
@@ -2603,7 +2609,7 @@ class ImportDialog(PiecesUneSourceMixin, LiaisonsLotMixin, LiaisonsFichesMixin, 
 
         if sample_data_preview:
             n_preview = len(sample_data_preview[0]) if sample_data_preview else 0
-            header_line = "".join(f"Col{i+1:<15} " for i in range(n_preview))
+            header_line = "".join(f"{f'Col{i+1}':<15} " for i in range(n_preview))
             lines = [header_line, f"{'='*60}"]
             for row in sample_data_preview:
                 line = ""

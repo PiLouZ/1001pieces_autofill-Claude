@@ -125,3 +125,16 @@ class TestResultatIdentique:
         assert not dlg.preview_text.isHidden()
         assert 'Col1' in dlg.preview_text.toPlainText()
         dlg.close()
+
+
+class TestTitresDeLApercu:
+
+    def test_titres_alignes_sur_leurs_colonnes(self, qapp):
+        """« Col1 Col2 » étaient décalés de 3 caractères par colonne (vu au lot 5)."""
+        dlg = _dialogue(qapp, [_fichier_csv('a')])
+        dlg._analyze_formats_and_preview()
+        titres, _, premiere = dlg.preview_text.toPlainText().split('\n')[:3]
+        assert titres.split() == ['Col1', 'Col2', 'Col3', 'Col4']
+        assert ([titres.index(f'Col{n}') for n in range(1, 5)]
+                == [premiere.index(f'v{c}') for c in range(4)])
+        dlg.close()
