@@ -58,6 +58,11 @@ def _poids(texte: str) -> Optional[float]:
     return (round(valeur, 3) or None) if valeur is not None and valeur > 0 else None
 
 
+def _kilos(valeur: Optional[float]) -> str:
+    """Poids en kg pour le champ de saisie (« 0,35 »), '' sans poids."""
+    return f"{valeur:g}".replace('.', ',') if valeur else ''
+
+
 def _euros(valeur: float) -> str:
     return f"{valeur:.2f}".replace('.', ',')
 
@@ -197,6 +202,7 @@ class FicheSiteDialog(QDialog):
         self.ids_lies = set()               # liées lors d'une mise à jour précédente
         self.ids_choisis = set()            # choisies à la main dans cette fenêtre
         self._prix_propose = fiche.prix_ttc  # prix d'Agora (ou saisi) à l'ouverture, pour comparer
+        self._poids_ean_repris = {}          # champ → (texte d'avant, texte repris du site)
         # Description : celle du gabarit, et si elle a été retouchée à la main depuis
         self._description_gabarit = fiche.description
         self._description_retouchee = False
@@ -565,7 +571,7 @@ class FicheSiteDialog(QDialog):
         self.champ_prix.editingFinished.connect(self._calculer_prix)
         self.prix_ht = self._note()
         self.prix_ht.setWordWrap(True)              # la note n'élargit pas « Prix » aux dépens de « Poids »
-        self.champ_poids = QLineEdit(f"{f.poids:g}".replace('.', ',') if f.poids else '')
+        self.champ_poids = QLineEdit(_kilos(f.poids))
         self.champ_poids.setPlaceholderText("0,35 ou 350/1000")
         self.champ_poids.setToolTip("Poids en kg (0,35), ou un calcul : 350/1000 — "
                                     "le résultat remplace le calcul avec Entrée ou en quittant le champ")
@@ -576,6 +582,8 @@ class FicheSiteDialog(QDialog):
         self.champ_ean.setMinimumWidth(self.champ_ean.fontMetrics().horizontalAdvance('0' * 13) + 24)
         self.champ_ean.setPlaceholderText("facultatif")
         self.champ_ean.setToolTip("Code EAN (8 ou 13 chiffres, ou UPC 12 chiffres), clé de contrôle vérifiée")
+        self.note_ean = self._note()                # EAN en ligne invalide, donc pas repris
+        self.note_ean.setWordWrap(True)
         self.champ_meta_title = QLineEdit(f.meta_title)
         self.champ_meta_description = TexteMeta(f.meta_description)
         self.compteur_meta_title = JaugeLongueur(LONGUEURS_META['title'])
@@ -621,7 +629,7 @@ class FicheSiteDialog(QDialog):
         g = self._grille()
         g.addWidget(self._champ("Prix TTC (€)", self.champ_prix, self.prix_ht), 0, 0, Qt.AlignTop)
         g.addWidget(self._champ("Poids (kg)", self.champ_poids), 0, 1, Qt.AlignTop)
-        g.addWidget(self._champ("Code EAN", self.champ_ean), 0, 2, Qt.AlignTop)
+        g.addWidget(self._champ("Code EAN", self.champ_ean, self.note_ean), 0, 2, Qt.AlignTop)
         for c in range(3):
             g.setColumnStretch(c, 1)
         pose.addLayout(g)
@@ -1077,7 +1085,7 @@ class FicheSiteDialog(QDialog):
         texte = self.champ_poids.text()
         poids = _poids(texte)
         if poids and est_un_calcul(texte):
-            self.champ_poids.setText(f"{poids:g}".replace('.', ','))
+            self.champ_poids.setText(_kilos(poids))
 
     def _calculer_prix(self):
         """Le résultat remplace le calcul (Entrée ou sortie du champ)."""
@@ -1310,7 +1318,7 @@ class FicheSiteDialog(QDialog):
 
     def _fiche_cherchee(self, produit):
         """Fiche choisie dans la recherche : ajoutée à la liste du bandeau et choisie pour
-        la mise à jour (code, prix et fabricant repris du site, comme une fiche trouvée)."""
+        la mise à jour (code, prix, fabricant, poids et EAN repris du site, comme une fiche trouvée)."""
         self.ids_choisis.add(produit.id)
         self.__dict__.pop('_fiches_en_ligne', None)         # liens et mention à recalculer
         if all(p.id != produit.id for p in self.doublons):
@@ -1328,6 +1336,7 @@ class FicheSiteDialog(QDialog):
             self._reprendre_code_du_site(self.cible_maj)
             self._reprendre_prix_du_site(self.cible_maj)
             self._reprendre_fabricant_du_site(self.cible_maj)
+            self._reprendre_poids_ean_du_site(self.cible_maj)
             self.bouton_creer.setText(f"Mettre à jour la fiche n° {self.cible_maj.id} ({env})")
             self.apercu_statut.setText("Fiche déjà en ligne : mise à jour bloc par bloc, "
                                        "activation, images et stock inchangés")
@@ -1335,6 +1344,7 @@ class FicheSiteDialog(QDialog):
             self._rendre_code_d_origine()
             self._rendre_prix_d_origine()
             self._rendre_fabricant_d_origine()
+            self._rendre_poids_ean_d_origine()
             self._rendre_caracteristiques()
             if valeur == self.CIBLE_A_CHOISIR:
                 self.bouton_creer.setText("Choisissez la fiche à mettre à jour")
@@ -1416,6 +1426,37 @@ class FicheSiteDialog(QDialog):
             return
         self.champ_fabricant.setEditText(self._fabricant_d_origine)
         self._fabricant_repris = None
+
+    def _reprendre_poids_ean_du_site(self, produit):
+        """Fiche déjà en ligne : son poids et son EAN remplissent leur champ, sauf s'ils sont
+        vides. Les valeurs reprises d'une autre fiche sont d'abord rendues : l'EAN d'une
+        fiche ne doit jamais partir sur une autre. Un EAN en ligne invalide n'est pas repris
+        (il bloquerait la mise à jour) : une note le signale."""
+        self._rendre_poids_ean_d_origine()
+        faute = erreur_ean(produit.ean)
+        if faute:
+            self.note_ean.setText("EAN du site invalide")      # une seule ligne : la carte ne bouge pas
+            self.note_ean.setToolTip(f"{html.escape(produit.ean)} non repris : {faute}. "
+                                     "Sans saisie, il reste tel quel sur le site.")
+        poids = _kilos(round(produit.poids, 3)) if produit.poids else ''
+        for champ, valeur in ((self.champ_poids, poids), (self.champ_ean, '' if faute else produit.ean)):
+            avant = champ.text().strip()
+            if not valeur or valeur == avant:
+                continue
+            self._poids_ean_repris[champ] = (avant, valeur)
+            champ.setText(valeur)
+            nom = 'poids' if champ is self.champ_poids else 'EAN'
+            app_logger.info(f"[Site] {nom} repris de la fiche n° {produit.id} : {avant or '—'} → {valeur}")
+
+    def _rendre_poids_ean_d_origine(self):
+        """Le poids et l'EAN d'avant la reprise reviennent, sauf s'ils ont été modifiés à la
+        main depuis."""
+        for champ, (avant, repris) in self._poids_ean_repris.items():
+            if champ.text().strip() == repris:
+                champ.setText(avant)
+        self._poids_ean_repris.clear()
+        self.note_ean.setText('')
+        self.note_ean.setToolTip('')
 
     # --- Caractéristiques ---------------------------------------------------------------------
     # État pour la fiche à écrire : lues ou à saisir (True), lecture en cours ou ratée (False,

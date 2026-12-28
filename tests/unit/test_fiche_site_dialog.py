@@ -476,6 +476,64 @@ def test_prix_nul_sur_le_site_garde_agora(qapp, monkeypatch):
     d.close()
 
 
+# --- Poids et EAN repris du site ------------------------------------------------------------
+def _choisir(d, ident):
+    d.choix_cible.setCurrentIndex(d.choix_cible.findData(ident))
+
+
+def _produit(ident, reference, **champs):
+    from src.utils.prestashop.site import ProduitSite
+    return ProduitSite(ident, reference, True, 'A', 10.0, **champs)
+
+
+def test_poids_et_ean_repris_de_la_fiche_en_ligne(qapp, monkeypatch):
+    d = _dialogue_prix(monkeypatch, [_produit(13022, 'NOTS136AA2768EZ', poids=0.35, ean='4006381333931'),
+                                     _produit(13013, 'NOTS136AA1871EZ')])
+    assert d.champ_poids.text() == '' and d.champ_ean.text() == ''      # rien choisi
+    _choisir(d, 13022)
+    assert d.champ_poids.text() == '0,35' and d.champ_ean.text() == '4006381333931'
+    f = d._relever()
+    assert f.poids == 0.35 and f.ean == '4006381333931'
+    _choisir(d, 13013)                          # fiche sans poids ni EAN : rien de l'autre fiche
+    assert d.champ_poids.text() == '' and d.champ_ean.text() == ''
+    _choisir(d, 13022)
+    _choisir(d, 0)                              # nouvelle fiche
+    assert d.champ_poids.text() == '' and d.champ_ean.text() == ''
+    d.close()
+
+
+def test_poids_et_ean_modifies_a_la_main_gardes(qapp, monkeypatch):
+    d = _dialogue_prix(monkeypatch, [_produit(77, 'S13FAA2768EZ', poids=1.2, ean='4006381333931')])
+    assert d.champ_poids.text() == '1,2'        # même code : proposée et reprise
+    d.champ_poids.setText('0,5')
+    d.champ_ean.setText('96385074')
+    _choisir(d, 0)
+    assert d.champ_poids.text() == '0,5' and d.champ_ean.text() == '96385074'
+    d.close()
+
+
+def test_ean_du_site_invalide_signale_sans_bloquer(qapp, monkeypatch):
+    d = _dialogue_prix(monkeypatch, [_produit(77, 'S13FAA2768EZ', poids=0.35, ean='4006381333932')])
+    assert d.champ_ean.text() == '' and d.champ_poids.text() == '0,35'
+    assert d.note_ean.text() == 'EAN du site invalide'
+    assert '4006381333932' in d.note_ean.toolTip() and 'clé' in d.note_ean.toolTip()
+    d._verifier(d._relever(), pour_maj=True)
+    assert not d.champ_ean.property('a_corriger')
+    _choisir(d, 0)
+    assert d.note_ean.text() == '' and d.note_ean.toolTip() == ''
+    d.close()
+
+
+def test_poids_du_site_au_gramme_reste_identique():
+    """Le site garde 6 décimales, le champ 3 : la reprise ne crée pas de fausse différence."""
+    from src.ui.agora_fiche import _kilos, _poids
+    from src.utils.prestashop.site import comparer
+    for brut in ('0.350400', '0.350500', '12.345678', '0.000400'):
+        f = FicheSite(code='X1', nom='N', libelle='L', reference='R', prix_ttc=12.0,
+                      poids=_poids(_kilos(round(float(brut), 3))))
+        assert not {b.cle: b for b in comparer({'weight': brut}, f, '')}['poids'].different
+
+
 def _dialogue_fabricant(monkeypatch, produits, fabricant='Beko'):
     from PyQt5.QtWidgets import QWidget
     from src.ui import agora_fiche
