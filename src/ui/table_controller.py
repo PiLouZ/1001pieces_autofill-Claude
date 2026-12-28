@@ -898,6 +898,7 @@ class TableController:
             raise
         ids_epingles = self._ids_epingles_pour(search_term, column_filters, incomplete_filter)
         self._filtres_dernier_chargement = dict(column_filters)
+        self._premiere_page_si_perimetre_change(search_term, column_filters, incomplete_filter)
 
         # Compter le total avec le terme unifié
         self.total_rows = self.db_manager.count_data(effective_search_term, column_filters,
@@ -1737,6 +1738,20 @@ class TableController:
         # d'identifiants du filtre, pas ce que l'utilisateur a demandé à voir
         return (str(terme), tuple(sorted((column_filters or {}).items())),
                 genre_du_filtre(incomplete_filter))
+
+    def _premiere_page_si_perimetre_change(self, search_term, column_filters,
+                                           incomplete_filter) -> None:
+        """Revenir à la page 1 quand la recherche, un filtre ou une case des bandeaux
+        a changé depuis le dernier chargement ; sinon garder la page (F5, retour sur
+        la fenêtre, Compléter, tri…). Seul endroit de cette règle : tous les chemins
+        passent par load_data. NavigationService suit (_update_pagination_controls)."""
+        perimetre = (self._contexte_affichage(search_term, column_filters, incomplete_filter),
+                     bool(self._extend_search_active), bool(self._supersession_bypass),
+                     bool(self._supersession_expand), bool(self._equivalence_expand))
+        precedent = getattr(self, '_perimetre_charge', None)
+        if precedent is not None and perimetre != precedent:
+            self.current_page = 1
+        self._perimetre_charge = perimetre
 
     def _ids_epingles_pour(self, search_term, column_filters, incomplete_filter) -> list:
         """Appareils épinglés valables pour ce chargement. Ils ne valent que pour

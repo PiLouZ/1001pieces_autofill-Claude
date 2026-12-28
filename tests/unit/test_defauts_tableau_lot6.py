@@ -100,9 +100,9 @@ attendre()
 res['page_6'] = etat()
 filtrer_type('Four')
 res['filtre'] = etat()
-nav.previous_page()
+nav.next_page()
 attendre()
-res['filtre_precedent'] = etat()
+res['filtre_suivant'] = etat()
 
 repartir()
 nav.go_to_page(6)
@@ -208,14 +208,14 @@ def res():
 def test_filtre_depuis_une_page_eloignee_affiche_ses_lignes(res):
     assert (res['page_6']['page'], res['page_6']['lignes']) == (6, 50)
     f = res['filtre']
-    assert (f['total'], f['pages'], f['page']) == (150, 3, 3)
+    assert (f['total'], f['pages'], f['page']) == (150, 3, 1)
     assert f['lignes'] == 50
 
 
-def test_le_champ_de_page_suit_la_page_ramenee(res):
-    assert res['filtre']['champ_page'] == '3'
-    # « Précédent » repart de la page affichée, pas de l'ancienne
-    assert (res['filtre_precedent']['page'], res['filtre_precedent']['lignes']) == (2, 50)
+def test_le_champ_de_page_suit_la_page_affichee(res):
+    assert res['filtre']['champ_page'] == '1'
+    # « Suivant » repart de la page affichée, pas de l'ancienne
+    assert (res['filtre_suivant']['page'], res['filtre_suivant']['lignes']) == (2, 50)
 
 
 def test_recherche_par_piece_depuis_une_page_eloignee(res):
