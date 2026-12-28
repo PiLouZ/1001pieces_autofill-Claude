@@ -3361,13 +3361,12 @@ class MainWindow(QMainWindow):
         self.app_export_service.open_dialog()
 
     def _apply_column_visibility(self):
-        """Appliquer la visibilité des colonnes au tableau"""
+        """Appliquer la visibilité des colonnes au tableau.
+
+        Les filtres n'existent que pour les colonnes obligatoires : rien à y changer
+        (les afficher ici dépliait la rangée repliée par l'entonnoir)."""
         for col_idx, visible in self.visible_columns.items():
             self.table.setColumnHidden(col_idx, not visible)
-            # Masquer aussi les filtres correspondants via TableController
-            if hasattr(self, 'table_controller') and hasattr(self.table_controller, 'filter_widgets'):
-                if col_idx in self.table_controller.filter_widgets:
-                    self.table_controller.filter_widgets[col_idx].setVisible(visible)
     
     def _configure_columns(self):
         """Ouvrir la boîte de dialogue de configuration des colonnes"""

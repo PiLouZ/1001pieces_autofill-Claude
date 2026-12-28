@@ -487,3 +487,18 @@ def test_export_en_echec_fenetre_fermee_note_l_erreur(export, qtbot):
         "Export EveryParts des fiches reprises impossible : OSError : disque plein")
     assert b.annule is True
     _vide(qtbot)
+
+
+@pytest.mark.parametrize('erreur, attendu', [
+    (None, "Export EveryParts des fiches reprises : "),
+    (OSError("disque plein"), "Export EveryParts des fiches reprises impossible : OSError : disque plein")])
+def test_export_fini_juste_avant_la_fermeture_garde_sa_note(export, qtbot, erreur, attendu):
+    """Fin émise par le fil, pas encore reçue par la fenêtre quand elle se ferme."""
+    d, service, mod = export
+    noter = d.main_window.user_interaction_service.add_to_history
+    service.exporter.side_effect = erreur or (lambda *a, **k: _resultat())
+    d.exporter()
+    assert d._export.wait(5000)         # fil fini, aucun événement traité ici
+    d.close()
+    _vide(qtbot)
+    assert noter.call_count == 1 and noter.call_args[0][0].startswith(attendu)
