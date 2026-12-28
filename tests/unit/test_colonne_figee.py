@@ -49,6 +49,8 @@ def _remplir(v, n, qtbot):
     m.setRowCount(0)
     for i in range(n):
         m.appendRow([QStandardItem(f"{i}-{c}") for c in range(4)])
+    # Qt place l'ascenseur un peu après : attendre l'état, pas une durée (machine chargée)
+    qtbot.waitUntil(lambda: v.verticalScrollBar().isVisible() == (n == 100), timeout=3000)
     qtbot.wait(20)
 
 
