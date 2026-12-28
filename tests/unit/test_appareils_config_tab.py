@@ -2,7 +2,7 @@
 
 import pytest
 
-from src.utils.qt_imports import QSettings, Qt
+from src.utils.qt_imports import Qt
 from src.utils.appellations_appareils import CONFIG_PAR_DEFAUT
 
 
@@ -13,8 +13,7 @@ def dialogue(qapp, tmp_path, monkeypatch):
     monkeypatch.setattr(module.ExportConfigService, '_resolve_config_path',
                         staticmethod(lambda: str(tmp_path / 'export_config.json')))
     ini = str(tmp_path / 'reglages.ini')
-    monkeypatch.setattr(ExportConfigDialog, '_reglages',
-                        staticmethod(lambda: QSettings(ini, QSettings.IniFormat)))
+    monkeypatch.setenv('AUTOFILL_REGLAGES_INI', ini)
     d = ExportConfigDialog(module.ExportConfigService())
     yield d
     d.deleteLater()
@@ -112,8 +111,7 @@ def test_migration_four_combine_survit_a_l_enregistrement(qapp, tmp_path, monkey
     monkeypatch.setattr(module.ExportConfigService, '_resolve_config_path',
                         staticmethod(lambda: str(chemin)))
     ini = str(tmp_path / 'reglages.ini')
-    monkeypatch.setattr(ExportConfigDialog, '_reglages',
-                        staticmethod(lambda: QSettings(ini, QSettings.IniFormat)))
+    monkeypatch.setenv('AUTOFILL_REGLAGES_INI', ini)
     d = ExportConfigDialog(module.ExportConfigService())
     try:
         onglet = d.appareils_tab

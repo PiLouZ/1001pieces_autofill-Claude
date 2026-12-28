@@ -22,7 +22,6 @@ from ..utils.qt_imports import (
     QTextBrowser,
     QIcon,
     Qt,
-    QSettings,
     QEvent,
     QSizePolicy,
     QFrame,
@@ -92,6 +91,7 @@ from ..services.table_fill_service import TableFillService
 
 import qtawesome as qta
 from src.utils.pluriel import accorder, forme
+from src.utils.reglages import reglages_application
 
 
 class StatusLabel(QWidget):
@@ -325,8 +325,6 @@ class MainWindow(QMainWindow):
     
     def _init_app_state(self):
         """Initialiser l'état de l'application"""
-        self.settings = QSettings("DeviceManager", "MainApp")
-        
         # Variables d'état
         self.previous_values = {}  # Tracker des valeurs précédentes (drag handle)
         self.drag_overlay_active = False  # État du drag&drop overlay
@@ -338,13 +336,14 @@ class MainWindow(QMainWindow):
             
     def _init_column_visibility(self):
         """Initialiser la configuration de visibilité des colonnes"""
-        self.settings = QSettings("1001pieces", "autofill")
+        self.settings = reglages_application()
         
         # Charger les préférences de colonnes ou utiliser les valeurs par défaut
         self.visible_columns = {}
         for col in Config.COLUMN_CONFIG:
-            saved_state = self.settings.value(f"column_{col['index']}_visible", col['visible'])
-            self.visible_columns[col['index']] = saved_state if isinstance(saved_state, bool) else col['visible']
+            # type=bool : un fichier .ini rend « true » / « false » en texte
+            self.visible_columns[col['index']] = col['mandatory'] or self.settings.value(
+                f"column_{col['index']}_visible", col['visible'], type=bool)
 
 
         # PHASE 2.3: Recherche gérée par AdvancedSearchService

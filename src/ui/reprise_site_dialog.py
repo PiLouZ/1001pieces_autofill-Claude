@@ -21,12 +21,11 @@ des PDF. Cette fenêtre ne garde que ce qui est propre au massif :
 Non bloquant : show() + callbacks, jamais exec_() (conventions du projet).
 """
 
-import os
 import threading
 from pathlib import Path
 from typing import Callable, Optional
 
-from PyQt5.QtCore import QSettings, Qt, QThread, pyqtSignal
+from PyQt5.QtCore import Qt, QThread, pyqtSignal
 from PyQt5.QtWidgets import (
     QDialog, QHBoxLayout, QLabel, QLineEdit, QProgressBar, QPushButton, QSpinBox, QVBoxLayout,
 )
@@ -39,20 +38,12 @@ from src.services.reprise_site_service import (
 from src.utils.boites import choisir_fichier_a_ouvrir
 from .style_manager import StyleManager
 from src.utils.pluriel import accorder
+from src.utils.reglages import reglages_application
 
 _DOSSIER_DEFAUT = Path(__file__).resolve().parents[2] / 'data' / 'reprise_site'
 _CLE_PRODUITS = 'reprise_site/export_produits'
 _CLE_COMPAT = 'reprise_site/export_compatibilites'
 _CLE_TAILLE = 'reprise_site/taille_lot'
-
-
-def _reglages() -> QSettings:
-    """Réglages de la fenêtre, avec ceux de l'application (pas le domaine par défaut
-    de Qt, partagé avec tout programme lancé par le même Python, tests compris)."""
-    fichier = os.environ.get('AUTOFILL_REGLAGES_INI')    # tests : fichier à part
-    if fichier:
-        return QSettings(fichier, QSettings.IniFormat)
-    return QSettings("1001pieces", "autofill")
 
 
 class _Tache(QThread):
@@ -141,7 +132,7 @@ class RepriseSiteDialog(QDialog):
         lot.addWidget(QLabel("Fiches par lot :"))
         self.taille = QSpinBox()
         self.taille.setRange(1, 2000)
-        self.taille.setValue(int(_reglages().value(_CLE_TAILLE, 100) or 100))
+        self.taille.setValue(int(reglages_application().value(_CLE_TAILLE, 100) or 100))
         lot.addWidget(self.taille)
         self.bouton_analyser = QPushButton(qta.icon('fa5s.search', color='white'), "Lire le lot suivant")
         self.bouton_analyser.setStyleSheet(StyleManager.PRIMARY_ACTION_BUTTON)
@@ -215,7 +206,7 @@ class RepriseSiteDialog(QDialog):
     # Exports et avancement
     # =========================================================================
     def _charger_chemins(self):
-        reglages = _reglages()
+        reglages = reglages_application()
         etat = self.service.etat() or {}
         for champ, cle, colonne, nom in (
                 (self.champ_produits, _CLE_PRODUITS, 'chemin_produits', 'produits.csv'),
@@ -242,7 +233,7 @@ class RepriseSiteDialog(QDialog):
             self._message("L'export des compatibilités est introuvable.", erreur=True)
             return
         signature, statut = self.service.examiner_export(produits, compat)
-        reglages = _reglages()
+        reglages = reglages_application()
         reglages.setValue(_CLE_PRODUITS, produits)
         reglages.setValue(_CLE_COMPAT, compat)
         self._signature = signature
@@ -328,7 +319,7 @@ class RepriseSiteDialog(QDialog):
             if self.service.signature is None:
                 return
         taille = self.taille.value()
-        _reglages().setValue(_CLE_TAILLE, taille)
+        reglages_application().setValue(_CLE_TAILLE, taille)
         self._lancer(lambda prog, annule: self.service.analyser_lot_suivant(taille, prog, annule),
                      self._lot_analyse, "Lecture du lot…")
 

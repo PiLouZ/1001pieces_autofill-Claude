@@ -1195,10 +1195,12 @@ class TableController:
 
     @handle_table_operations_errors(log_prefix="Erreur application visibilité colonnes")
     def _apply_column_visibility(self):
-        """Appliquer la visibilité des colonnes selon la configuration"""
+        """Appliquer les colonnes choisies par l'utilisateur (Affichage → Colonnes),
+        ou celles par défaut si la fenêtre n'en a pas de mémorisées"""
+        choisies = getattr(self.parent_window, 'visible_columns', None) or {}
         for col_config in Config.COLUMN_CONFIG:
             col_idx = col_config["index"]
-            is_visible = col_config["visible"]
+            is_visible = choisies.get(col_idx, col_config["visible"])
             if col_idx < self.table.columnCount():
                 if is_visible:
                     self.table.showColumn(col_idx)

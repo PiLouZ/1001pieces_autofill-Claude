@@ -11,7 +11,7 @@ import pytest
 from src.services.export_config_service import DEFAULT_CONFIG, ExportConfigService
 from src.utils.noms_pieces import (CONFIG_PAR_DEFAUT, NomsPieces, avec_second_libelle,
                                    nettoyer_config, plier)
-from src.utils.qt_imports import QSettings, Qt
+from src.utils.qt_imports import Qt
 from src.utils.seo_generator import SEOGenerator
 
 
@@ -167,8 +167,7 @@ def test_meta_title_suit_la_config():
 def dialogue(qapp, tmp_path, monkeypatch, chemin):
     from src.ui.export_config_dialog import ExportConfigDialog
     ini = str(tmp_path / 'reglages.ini')
-    monkeypatch.setattr(ExportConfigDialog, '_reglages',
-                        staticmethod(lambda: QSettings(ini, QSettings.IniFormat)))
+    monkeypatch.setenv('AUTOFILL_REGLAGES_INI', ini)
     d = ExportConfigDialog(ExportConfigService())
     yield d
     d.deleteLater()

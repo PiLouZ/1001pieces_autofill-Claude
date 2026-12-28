@@ -16,7 +16,7 @@ import html
 import os
 from typing import Callable, List, Optional
 
-from PyQt5.QtCore import QSettings, QThread, QTimer, QUrl, Qt, pyqtSignal
+from PyQt5.QtCore import QThread, QTimer, QUrl, Qt, pyqtSignal
 from PyQt5.QtGui import QDesktopServices, QKeySequence
 from PyQt5.QtWidgets import (
     QApplication, QComboBox, QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
@@ -32,6 +32,7 @@ from src.utils.agora.fiche import (FABRICANTS_SITE, CategoriesSite, FicheSite,
 from src.utils.agora.stockage import BaseAgora
 from src.utils.calcul import est_un_calcul, evaluer, prix_saisi as _prix
 from src.utils.ouverture_modale import ouvrir_modal
+from src.utils.reglages import reglages_application
 from src.utils.text_utils import cle_tri_naturel
 from .apercu_modifiable import ApercuModifiable
 from .champ_modele_html import ZoneDescriptionHtml
@@ -249,15 +250,8 @@ class FicheSiteDialog(QDialog):
     CLE_RECENTS_TITRE = "fiche_site/recents/gabarit_nom"
     CLE_RECENTS_FICHE = "fiche_site/recents/gabarit_description"
 
-    @staticmethod
-    def _reglages() -> QSettings:
-        fichier = os.environ.get('AUTOFILL_REGLAGES_INI')    # tests : fichier à part
-        if fichier:
-            return QSettings(fichier, QSettings.IniFormat)
-        return QSettings("1001pieces", "autofill")
-
     def _restaurer_disposition(self):
-        reglages = self._reglages()
+        reglages = reglages_application()
         geometrie = reglages.value(self.CLE_GEOMETRIE)
         if not (geometrie and self.restoreGeometry(geometrie)):
             largeur, hauteur = self.TAILLE_DEFAUT
@@ -272,7 +266,7 @@ class FicheSiteDialog(QDialog):
 
     def closeEvent(self, event):
         try:
-            reglages = self._reglages()
+            reglages = reglages_application()
             reglages.setValue(self.CLE_GEOMETRIE, self.saveGeometry())
             reglages.setValue(self.CLE_SEPARATEUR, self.separateur.saveState())
         except Exception as e:                   # jamais bloquant
@@ -815,7 +809,7 @@ class FicheSiteDialog(QDialog):
     def _choix_gabarit(self, noms, defaut, rappel, cle_recents, nom_accessible) -> BoutonGabarit:
         """Gabarit par défaut en tête (étoile), puis les autres par ordre alphanumérique
         (comme la fenêtre d'aperçu Fiche complète) ; filtre et récents (BoutonGabarit)."""
-        choix = BoutonGabarit(noms, defaut, self._reglages, cle_recents, nom_accessible)
+        choix = BoutonGabarit(noms, defaut, reglages_application, cle_recents, nom_accessible)
         choix.currentTextChanged.connect(lambda *_: rappel())
         return choix
 
