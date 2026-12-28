@@ -310,6 +310,48 @@ class TestDialogue(_AideDialogue):
         chips.remove_ref("C00904139")
         assert obs.isChecked() and obs.isEnabled()
 
+    # « Toutes obsolètes » et les cases verrouillées (défaut vu au lot 5, 2026-12-28)
+
+    def _etats(self, dlg):
+        return {f.suggested_reference: (c.isChecked(), c.isEnabled())
+                for c, f in dlg._obsolete_checkboxes}
+
+    def _obsoletes_a_l_import(self, dlg):
+        cartes = dlg._cartes_relations({f.path: f.suggested_reference
+                                        for f in dlg.import_config.files})
+        apply_relations([], cartes, db := FakeDB())
+        return set(db.obsoletes)
+
+    def test_tout_decocher_laisse_les_cases_verrouillees(self, qapp, test_db_manager):
+        dlg = self._dialog(test_db_manager)
+        self._champ(dlg, "2808540500").add_refs(["C00904139"])
+        dlg._apply_all_obs_checkbox.setChecked(True)
+        assert set(self._etats(dlg).values()) == {(True, True), (True, False)}
+        dlg._apply_all_obs_checkbox.setChecked(False)
+        assert self._etats(dlg) == {"2808540500": (True, False),
+                                    "2808530300": (False, True), "2808540300": (False, True)}
+        # L'import marque la réf. remplacée dans tous les cas : seule la case mentait
+        assert self._obsoletes_a_l_import(dlg) == {"2808540500"}
+
+    def test_toutes_obsoletes_vaut_aussi_une_fois_la_remplacante_retiree(self, qapp, test_db_manager):
+        dlg = self._dialog(test_db_manager)
+        chips = self._champ(dlg, "2808540500")
+        chips.add_refs(["C00904139"])
+        dlg._apply_all_obs_checkbox.setChecked(True)
+        chips.remove_ref("C00904139")
+        assert self._etats(dlg)["2808540500"] == (True, True)
+        assert self._obsoletes_a_l_import(dlg) == set(LOT)
+
+    def test_tout_decocher_vaut_aussi_une_fois_la_remplacante_retiree(self, qapp, test_db_manager):
+        dlg = self._dialog(test_db_manager)
+        chips = self._champ(dlg, "2808540500")
+        dlg._apply_all_obs_checkbox.setChecked(True)
+        chips.add_refs(["C00904139"])
+        dlg._apply_all_obs_checkbox.setChecked(False)
+        chips.remove_ref("C00904139")
+        assert self._etats(dlg)["2808540500"] == (False, True)
+        assert self._obsoletes_a_l_import(dlg) == set()
+
     def test_une_seule_remplacante(self, qapp, test_db_manager):
         dlg = self._dialog(test_db_manager)
         chips = self._champ(dlg, "2808540500")
