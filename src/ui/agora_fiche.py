@@ -16,7 +16,7 @@ import html
 import os
 from typing import Callable, List, Optional
 
-from PyQt5.QtCore import QThread, QTimer, QUrl, Qt, pyqtSignal
+from PyQt5.QtCore import QTimer, QUrl, Qt
 from PyQt5.QtGui import QDesktopServices, QKeySequence
 from PyQt5.QtWidgets import (
     QApplication, QComboBox, QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
@@ -43,6 +43,7 @@ from .combo_recherche import ComboFiltreColonne
 from .fiche_site_widgets import LONGUEURS_META, JaugeLongueur, TexteMeta
 from .champ_second_libelle import LigneSecondLibelle
 from .style_manager import StyleManager
+from .tache_fond import TacheFond, lancer
 from src.utils.pluriel import accorder
 from .user_interaction_service import (ETIQUETTE_EVERYPARTS, ETIQUETTE_MIS_A_JOUR,
                                        ligne_etiquetee)
@@ -75,32 +76,18 @@ def _depuis_le_cache(base: BaseAgora, reference: str) -> dict:
             'prix_ttc': p.vente, 'regle_prix': p.regle}
 
 
-class TacheFond(QThread):
-    """Une fonction hors du thread principal (appels au site)."""
-    termine = pyqtSignal(object, str)          # résultat, erreur
+class TacheSite(TacheFond):
+    """Appel au site : le message de l'erreur seul, sans son type."""
 
-    def __init__(self, fonction: Callable, parent=None):
-        super().__init__(parent)
-        self.fonction = fonction
-
-    def run(self):
-        try:
-            resultat, erreur = self.fonction(), ''
-        except Exception as e:
-            app_logger.warning(f"[Site] {type(e).__name__} : {e}")
-            resultat, erreur = None, str(e) or type(e).__name__
-        self.termine.emit(resultat, erreur)
+    def texte_erreur(self, e: Exception) -> str:
+        app_logger.warning(f"[Site] {type(e).__name__} : {e}")
+        return str(e) or type(e).__name__
 
 
-# Tâches en cours, gardées ici et sans parent : fermer la fenêtre pendant un appel ne
-# détruit pas le thread (« QThread: Destroyed while thread is still running » arrête
-# l'application) ; la suite n'est pas appelée si la fenêtre n'existe plus.
-_TACHES = set()
-
-
-def lancer_tache(fonction: Callable, suite: Callable, fenetre=None) -> TacheFond:
+def lancer_tache(fonction: Callable, suite: Callable, fenetre=None) -> TacheSite:
+    """`suite(résultat, erreur)` à la fin, sauf si `fenetre` n'existe plus."""
     from PyQt5 import sip
-    tache = TacheFond(fonction)
+    tache = TacheSite(fonction)
 
     def _suite(resultat, erreur):
         if fenetre is not None and sip.isdeleted(fenetre):
@@ -111,10 +98,7 @@ def lancer_tache(fonction: Callable, suite: Callable, fenetre=None) -> TacheFond
             app_logger.error("[Site] suite d'une tâche en échec", exc_info=True)
 
     tache.termine.connect(_suite)
-    tache.finished.connect(lambda: _TACHES.discard(tache))
-    _TACHES.add(tache)
-    tache.start()
-    return tache
+    return lancer(tache)
 
 
 def _famille(main_window, reference: str) -> List[str]:

@@ -42,6 +42,7 @@ from src.utils.agora.myspace import (COMMANDABLE, CONSTRUCTEURS, GENRES, SANS_FI
 from src.utils.agora.stockage import BaseAgora, cle_ref
 from src.utils.calcul import prix_saisi as _prix
 from .style_manager import StyleManager
+from .tache_fond import lancer
 
 
 def _euros(valeur) -> str:
@@ -335,15 +336,10 @@ class SaisieAgora(QDialog):
     def _lancer_myspace(self, fichiers: list):
         self.bouton_myspace.setEnabled(False)
         self.bouton_apprendre.setEnabled(False)
-        from .agora_fiche import _TACHES
-        # Sans parent, gardé dans _TACHES : fermer la fenêtre pendant le chargement ne
-        # détruit pas le thread en cours (arrêt de l'application)
         self._thread = ChargementMySpace(self.base, fichiers, chemin_appareils=self._chemin_appareils())
-        _TACHES.add(self._thread)
-        self._thread.finished.connect(lambda t=self._thread: _TACHES.discard(t))
         self._thread.etape.connect(self._etape_myspace)
         self._thread.termine.connect(self._myspace_charge)
-        self._thread.start()
+        lancer(self._thread)
 
     def _etape_myspace(self, message: str):
         self.bandeau_myspace.setText(f"Chargement : {message}")
@@ -518,13 +514,10 @@ class SaisieAgora(QDialog):
         self.bouton_agora.setEnabled(False)
         self.bouton_chercher.setEnabled(False)
         self.zone_agora.setText(f"Interrogation d'Agora ({ref_appareils})…")
-        from .agora_fiche import _TACHES
         self._thread = AppelAgora(self.client, self.constructeur,
                                   None if self.info_lue else self.ref_agora, ref_appareils)
-        _TACHES.add(self._thread)
-        self._thread.finished.connect(lambda t=self._thread: _TACHES.discard(t))
         self._thread.termine.connect(self._agora_repond)
-        self._thread.start()
+        lancer(self._thread)
 
     def _marques_connues(self) -> Dict[str, str]:
         if self._marques is None:

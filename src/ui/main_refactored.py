@@ -2759,6 +2759,8 @@ class MainWindow(QMainWindow):
 
     def _update_incomplete_button_visibility(self):
         """Mettre à jour la visibilité du bouton incomplètes selon les données"""
+        if getattr(self, '_shutdown_done', False):
+            return None          # appel différé (100 ms) arrivé après la fermeture de la base
         return self._safe_update_incomplete_button_visibility()
 
     @handle_ui_operation_errors(return_value=None, log_prefix="Erreur mise à jour bouton incomplètes")
@@ -4150,9 +4152,25 @@ class MainWindow(QMainWindow):
         if hasattr(self, 'grouped_history_service'):
             self._safe_cleanup_grouped_history()
 
+        # Après le flush, qui peut encore en relancer : plus aucun minuteur
+        self._arreter_minuteurs()
+
         # 2. Fermer la base de données (checkpoint WAL + optimize, idempotent)
         if hasattr(self, 'db_manager') and self.db_manager is not None:
             self.db_manager.close()
+
+    def _arreter_minuteurs(self):
+        """Minuteurs qui lisent la base (recherche, filtres, compteurs) : arrêtés avant
+        sa fermeture, et muets si un appel différé les relance ensuite."""
+        for porteur, nom in (('table_controller', 'column_filter_timer'),
+                             ('table_controller', 'search_timer'),
+                             ('advanced_search_service', 'search_timer'),
+                             ('incomplete_button_service', '_update_timer'),
+                             ('duplicate_indicator_service', '_update_timer')):
+            minuteur = getattr(getattr(self, porteur, None), nom, None)
+            if minuteur is not None:
+                minuteur.stop()
+                minuteur.blockSignals(True)
 
     # Méthodes SEO - Phase 2.15: Délégation vers SEOService
     def _generate_meta_title(self):

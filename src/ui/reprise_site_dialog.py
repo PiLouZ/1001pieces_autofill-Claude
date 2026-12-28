@@ -21,22 +21,21 @@ des PDF. Cette fenêtre ne garde que ce qui est propre au massif :
 Non bloquant : show() + callbacks, jamais exec_() (conventions du projet).
 """
 
-import threading
 from pathlib import Path
 from typing import Callable, Optional
 
-from PyQt5.QtCore import Qt, QThread, pyqtSignal
+from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import (
     QDialog, QHBoxLayout, QLabel, QLineEdit, QProgressBar, QPushButton, QSpinBox, QVBoxLayout,
 )
 import qtawesome as qta
 
-from src.core.logger import app_logger
 from src.services.reprise_site_service import (
     EXPORT_DIFFERENT, EXPORT_IDENTIQUE, RepriseSiteService,
 )
 from src.utils.boites import choisir_fichier_a_ouvrir
 from .style_manager import StyleManager
+from .tache_fond import TacheAnnulable, lancer
 from src.utils.pluriel import accorder
 from src.utils.reglages import reglages_application
 
@@ -44,26 +43,6 @@ _DOSSIER_DEFAUT = Path(__file__).resolve().parents[2] / 'data' / 'reprise_site'
 _CLE_PRODUITS = 'reprise_site/export_produits'
 _CLE_COMPAT = 'reprise_site/export_compatibilites'
 _CLE_TAILLE = 'reprise_site/taille_lot'
-
-
-class _Tache(QThread):
-    """Exécute `fonction(progression, annule)` hors du thread principal."""
-    progression = pyqtSignal(int, int, str)
-    termine = pyqtSignal(object, str)       # résultat, erreur
-
-    def __init__(self, fonction: Callable, parent=None):
-        super().__init__(parent)
-        self.fonction = fonction
-        self.arret = threading.Event()
-
-    def run(self):
-        try:
-            resultat = self.fonction(lambda i, n, t: self.progression.emit(i, n, t),
-                                     self.arret.is_set)
-            self.termine.emit(resultat, '')
-        except Exception as e:
-            app_logger.error(f"[Reprise site] tâche interrompue : {type(e).__name__} : {e}")
-            self.termine.emit(None, f"{type(e).__name__} : {e}")
 
 
 class RepriseSiteDialog(QDialog):
@@ -82,7 +61,7 @@ class RepriseSiteDialog(QDialog):
         self.lot = None
         self.plan = None
         self.cartes = []
-        self._tache: Optional[_Tache] = None
+        self._tache: Optional[TacheAnnulable] = None
         self._signature = None
         self._import_en_cours = False
         self._construire()
@@ -284,13 +263,13 @@ class RepriseSiteDialog(QDialog):
     # Lecture d'un lot (thread), puis fenêtre d'import
     # =========================================================================
     def _lancer(self, fonction, fin, texte: str):
-        self._tache = _Tache(fonction, self)
+        self._tache = TacheAnnulable(fonction, journal="[Reprise site] tâche interrompue :")
         self._tache.progression.connect(self._progresser)
         self._tache.termine.connect(lambda r, e: self._tache_terminee(fin, r, e))
         self.texte_progression.setText(texte)
         self.progression.setRange(0, 0)
         self._activer()
-        self._tache.start()
+        lancer(self._tache)
 
     def _progresser(self, i: int, n: int, texte: str):
         if n:
@@ -406,13 +385,12 @@ class RepriseSiteDialog(QDialog):
             # Lecture en cours : arrêt demandé, le thread survit à la fenêtre jusqu'à sa fin
             t.arret.set()
             t.termine.disconnect()
-            t.setParent(None)
             service = self.service
-            _EN_COURS.add(t)
-            t.finished.connect(lambda: (_EN_COURS.discard(t), service.fermer()))
+            # lambda : PyQt ne retient pas l'objet d'une méthode, et la fenêtre qui
+            # détient le service aura disparu
+            t.finished.connect(lambda: service.fermer())
+            if t.isFinished():          # finie à l'instant : `finished` est déjà passé
+                service.fermer()
         elif not self._import_en_cours:
             self.service.fermer()
         super().closeEvent(event)
-
-
-_EN_COURS = set()

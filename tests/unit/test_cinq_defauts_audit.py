@@ -202,6 +202,7 @@ def test_fermer_pendant_l_export_ne_fige_ni_ne_plante(qapp, qtbot):
     from PyQt5 import sip
     from src.services.export_fiches_reprises_service import ResultatExport
     import src.ui.export_fiches_reprises_dialog as mod
+    from src.ui.tache_fond import _VIVANTES
 
     demarre, liberer, fil = threading.Event(), threading.Event(), []
 
@@ -232,4 +233,4 @@ def test_fermer_pendant_l_export_ne_fige_ni_ne_plante(qapp, qtbot):
     liberer.set()
     qtbot.waitUntil(lambda: bool(fil), timeout=5000)
     assert 'interrompu' in fil[0][0] and fil[0][1] is threading.main_thread()
-    qtbot.waitUntil(lambda: tache not in mod._EN_COURS, timeout=5000)
+    qtbot.waitUntil(lambda: tache not in _VIVANTES, timeout=5000)
