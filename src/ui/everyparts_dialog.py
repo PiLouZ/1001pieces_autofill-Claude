@@ -974,13 +974,15 @@ class EveryPartsDialog(QDialog):
         arret = threading.Event()
         _CHARGEMENT['arret'] = arret
         app_logger.info("[EveryParts] chargement complet du référentiel")
-        tache = self._lancer(lambda avancer: charger_complet(base, client_compte(base), quota, avancer,
-                                                             arret.is_set),
-                             self._complet_fini, garder=False)
-        _CHARGEMENT['tache'] = tache
-        _CHARGEMENT['dernier'] = (0, 0, "Chargement complet du référentiel…")
-        tache.progression.connect(lambda i, n, t: _CHARGEMENT.__setitem__('dernier', (i, n, t)))
-        tache.finished.connect(lambda: _CHARGEMENT.update(tache=None, arret=None))
+
+        def ecouter(tache):
+            _CHARGEMENT['tache'] = tache
+            _CHARGEMENT['dernier'] = (0, 0, "Chargement complet du référentiel…")
+            tache.progression.connect(lambda i, n, t: _CHARGEMENT.__setitem__('dernier', (i, n, t)))
+            tache.finished.connect(lambda: _CHARGEMENT.update(tache=None, arret=None))
+        self._lancer(lambda avancer: charger_complet(base, client_compte(base), quota, avancer,
+                                                     arret.is_set),
+                     self._complet_fini, garder=False, ecouter=ecouter)
         self._activer()                         # le reste de la fenêtre reste utilisable en lecture
 
     def interrompre(self):
@@ -1251,14 +1253,18 @@ class EveryPartsDialog(QDialog):
         tache.termine.connect(_fin)
 
     def _lancer(self, fonction: Callable, suite: Optional[Callable], garder: bool = True,
-                nature: str = '') -> _Tache:
+                nature: str = '', ecouter: Optional[Callable] = None) -> _Tache:
         """`garder` : tâche qui écrit, une seule à la fois, suivie hors de la fenêtre
-        (`everyparts_suivi`) ; sinon (chargement complet) suivie par cette fenêtre."""
+        (`everyparts_suivi`) ; sinon (chargement complet) suivie par cette fenêtre.
+        `ecouter(tache)` : connexions de plus, posées AVANT le démarrage (une tâche rapide
+        émet ses premiers signaux avant que cette méthode ne rende la main)."""
         tache = _Tache(fonction)
         if garder:
             suivi().demarrer(tache, nature, self.etat.text(), self._fin_tache(suite))
         else:
             self._progresser(0, 0, self.etat.text())
             self._suivre(tache, suite)
+        if ecouter is not None:
+            ecouter(tache)
         self._activer()
         return lancer(tache)

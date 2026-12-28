@@ -303,6 +303,35 @@ def test_everyparts_chargement_complet_arrete_fenetre_fermee(everyparts, qtbot, 
     _vide(qtbot)
 
 
+def test_everyparts_chargement_complet_ecoute_avant_de_demarrer(everyparts, qtbot, monkeypatch):
+    """Tâche plus rapide que la fenêtre : sa première page n'est pas perdue."""
+    from src.ui import everyparts_dialog as mod
+    b, origine = Barriere(), mod.lancer
+
+    def charger(_base, _client, _quota, avancer, _annule):
+        avancer(3, 9, "page 3")
+        b()
+        return Mock(resume=lambda _complet: "Référentiel chargé")
+
+    def lancer_vite(tache):
+        origine(tache)
+        assert b.demarre.wait(5)              # la page est annoncée avant de rendre la main
+        return tache
+    monkeypatch.setattr(mod, 'charger_complet', charger)
+    monkeypatch.setattr(mod, 'client_compte', lambda _b: None)
+    monkeypatch.setattr(mod, 'lancer', lancer_vite)
+    d = everyparts()
+    d.chargement_complet()
+    d.chargement_complet()
+    try:
+        qtbot.waitUntil(lambda: mod._CHARGEMENT['dernier'] == (3, 9, "page 3"), timeout=3000)
+    finally:
+        b.liberer.set()                       # un échec ici ne bloque pas les tests suivants
+        _vide(qtbot)
+    qtbot.waitUntil(lambda: mod._CHARGEMENT['tache'] is None, timeout=5000)
+    d.close()
+
+
 # ── Reprise du site ──────────────────────────────────────────────────────────
 
 @pytest.fixture
@@ -326,9 +355,10 @@ def test_reprise_progression_fin_erreur_et_arret(reprise, qtbot):
 
     class AnalyseAnnulee(Exception):
         pass
-    vus = []
+    vus, a_l_ecoute = [], threading.Event()   # la tâche attend que le test écoute sa progression
 
     def lire(taille, progression, annule):
+        assert a_l_ecoute.wait(5)
         progression(2, 4, "fiche 2")
         vus.append(annule())
     service.analyser_lot_suivant.side_effect = lire
@@ -336,6 +366,7 @@ def test_reprise_progression_fin_erreur_et_arret(reprise, qtbot):
     tache = d._tache
     textes = []
     tache.progression.connect(lambda i, n, t: textes.append((i, n, t, d.progression.value())))
+    a_l_ecoute.set()
     assert not d.bouton_analyser.isEnabled() and d.bouton_annuler.isEnabled()
     qtbot.waitUntil(lambda: d._tache is None, timeout=5000)
     assert vus == [False] and textes == [(2, 4, "fiche 2", 2)]
