@@ -26,7 +26,6 @@ class TestDatabaseOperationsService:
         parent.user_interaction_service = Mock()
         parent.table_fill_service = Mock()
         parent.cell_editing_service = Mock()
-        parent.cache_service = Mock()
 
         # Mock des attributs UI
         parent.modified_cells = set()
@@ -92,7 +91,6 @@ class TestDatabaseOperationsService:
         database_service.db_manager.add_device.assert_called_once_with(device_data)
         # Le tableau montre le nouvel appareil, épinglé même hors de la recherche
         database_service.parent_window.table_controller.afficher_appareil_ajoute.assert_called_once_with(123)
-        database_service.cache_service.invalidate_all.assert_called_once()
         database_service.user_interaction_service.add_to_history.assert_called_once()
 
     def test_add_new_device_sans_service_interaction(self, database_service):
@@ -203,8 +201,6 @@ class TestDatabaseOperationsService:
         # Vérifications
         assert success
         database_service.db_manager.update_multiple_cells_batch.assert_called_once_with(updates_by_db_id)
-        database_service.cache_service.suspend_invalidation.assert_called_once()
-        database_service.cache_service.resume_invalidation.assert_called_once_with(force_invalidate=True)
         assert len(database_service.modified_cells) == 0
 
     def test_save_cells_batch_in_progress(self, database_service):
@@ -291,7 +287,6 @@ class TestDatabaseOperationsService:
         assert deleted_count == 3
         assert database_service.db_manager.delete_appareil.call_count == 3
         database_service.parent_window.table_controller.load_data.assert_called_once()
-        database_service.cache_service.invalidate_all.assert_called_once()
         database_service.user_interaction_service.show_success.assert_called_once()
 
     def test_delete_selected_devices_cancelled(self, database_service):
@@ -440,3 +435,47 @@ class TestDatabaseOperationsService:
         assert result == 0
 
         # Pas d'exception attendue
+
+
+@pytest.mark.unit
+@pytest.mark.database
+class TestCacheDeRechercheVide:
+    """Le service ne gère pas le cache de recherche : DatabaseManager le vide lui-même.
+
+    Vrai DatabaseManager exprès : un Mock accepterait n'importe quel appel de cache,
+    même vers un service qui n'existe pas.
+    """
+
+    @pytest.fixture
+    def service(self, test_db_manager, qapp):
+        parent = Mock()
+        parent.db_manager = test_db_manager
+        parent.modified_cells = set()
+        service = DatabaseOperationsService(parent_window=parent)
+        service.initialize_services()
+        return service
+
+    @staticmethod
+    def _remplir_cache(db_manager):
+        db_manager.search_cache.cache['temoin'] = ['perime']
+
+    def test_ajout_modification_suppression(self, service, test_db_manager):
+        self._remplir_cache(test_db_manager)
+        device_id = service.add_new_device()   # ligne vide (Cmd+N)
+        assert device_id
+        assert 'temoin' not in test_db_manager.search_cache.cache
+
+        self._remplir_cache(test_db_manager)
+        assert service.save_cells_batch({device_id: {'type': 'Four'}})
+        assert 'temoin' not in test_db_manager.search_cache.cache
+        assert not service.save_in_progress
+
+        self._remplir_cache(test_db_manager)
+        with patch.object(service, '_get_selected_device_ids', return_value=[device_id]):
+            with patch.object(service, '_confirm_deletion', side_effect=lambda n, sur_oui: sur_oui()):
+                assert service.delete_selected_devices() == 1
+        assert 'temoin' not in test_db_manager.search_cache.cache
+
+    def test_services_requis_tous_presents_dans_la_fenetre(self, service):
+        """Un service requis que la fenêtre ne crée pas = un avertissement à chaque lancement."""
+        assert service._required_services == ['db_manager']
