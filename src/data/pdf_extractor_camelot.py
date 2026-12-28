@@ -71,7 +71,7 @@ class CamelotPDFExtractor:
                 raise PDFExtractionError(f"Erreur lors de l'extraction: {e}")
 
     def _count_pdf_pages(self, pdf_path: Path) -> int:
-        """Compter le nombre de pages d'un PDF via pdfminer (déjà une dépendance de Camelot)"""
+        """Compter le nombre de pages d'un PDF via pdfminer (déclaré dans requirements.txt : Camelot 2 ne l'apporte plus)"""
         try:
             from pdfminer.pdfpage import PDFPage
             with open(pdf_path, 'rb') as f:

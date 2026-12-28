@@ -122,6 +122,16 @@ class TestDependances:
             assert outil not in pins, outil
         assert all('==' in v for v in pins.values())
 
+    def test_requirements_declare_les_dependances_directes(self, exp):
+        """camelot-py 2.x n'apporte plus pdfminer.six : une dépendance directe se déclare
+        elle-même, sinon une installation neuve ne l'a pas (vu sur GitHub, 2026-12-28)."""
+        from packaging.requirements import Requirement
+        from packaging.utils import canonicalize_name
+        texte = (Path(exp.__file__).parent / 'requirements.txt').read_text(encoding='utf-8')
+        declares = {canonicalize_name(Requirement(l).name) for l in texte.splitlines()
+                    if l.strip() and not l.startswith('#')}
+        assert {canonicalize_name(n) for n in exp.DEPENDANCES_DIRECTES} <= declares
+
     def test_requirements_frozen_ecrit(self, exp, tmp_path):
         chemin = exp._freeze_requirements(tmp_path)
         lignes = chemin.read_text(encoding='utf-8').split()
