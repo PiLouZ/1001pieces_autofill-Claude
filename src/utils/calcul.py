@@ -40,10 +40,18 @@ def evaluer(texte: str) -> Optional[float]:
         return None
 
 
+def prix_saisi(texte: str) -> Optional[float]:
+    """Prix saisi, nombre ou calcul (« 10*1,2 », « 10/1,2 »), au centime ; None si
+    vide, incompréhensible, nul ou négatif. Règle commune à « Importer depuis
+    Agora » et à la fiche."""
+    valeur = evaluer(texte)
+    return (round(valeur, 2) or None) if valeur is not None and valeur > 0 else None
+
+
 def est_un_calcul(texte: str) -> bool:
     """Le texte contient une opération (pas seulement un nombre, même négatif)."""
     t = (texte or '').replace(',', '.').strip().lstrip('+-')
     return any(op in t for op in '+-*/()')
 
 
-__all__ = ['evaluer', 'est_un_calcul']
+__all__ = ['evaluer', 'prix_saisi', 'est_un_calcul']

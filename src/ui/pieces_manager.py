@@ -2316,16 +2316,21 @@ class PiecesManagerWindow(QDialog):
         # Rappel à la validation (boîte modale non bloquante, jamais de boucle imbriquée)
         def _suite():
             errors = []
+            reunies = [refs[0]]
             for ref_b in refs[1:]:
                 success, error_msg = self.db_manager.add_equivalence(refs[0], ref_b)
                 if success:
                     self.db_manager.propagate_description(refs[0], ref_b)
+                    reunies.append(ref_b)
                 else:
                     errors.append(f"{ref_b} : {error_msg}")
 
-            self._notify_history(
-                f"Équivalence :\n==> {len(refs)} pièces fusionnées en un groupe ({self._format_refs_recap(refs)})"
-            )
+            # L'historique ne cite que les pièces vraiment réunies
+            if len(reunies) > 1:
+                self._notify_history(
+                    f"Équivalence :\n==> {len(reunies)} pièces fusionnées en un groupe "
+                    f"({self._format_refs_recap(reunies)})"
+                )
             self._load_pieces_data()
             if errors:
                 QMessageBox.warning(self, "Erreur", "\n".join(errors))
@@ -2753,9 +2758,40 @@ class PiecesManagerWindow(QDialog):
 
         choisir_fichier_a_enregistrer(self, 'Exporter la sélection', self._chemin_export_par_defaut('pieces_selection.csv'), 'Fichiers CSV (*.csv)', (lambda *a: _suite(self, *a)))
     
-    def _do_delete_piece(self, ref_piece: str):
-        """Suppression effective d'une pièce : associations puis pièce (sans commit — l'appelant commite)."""
-        self.db_manager.delete_piece_catalog(ref_piece, commit=False)
+    def _supprimer_pieces(self, pieces: list) -> tuple:
+        """Supprime des pièces [(réf., nb d'appareils)] en une transaction, retire les
+        supprimées de la sélection, recharge et les note dans l'historique.
+        Retourne (supprimées, refusées) ; une pièce refusée par la base reste
+        entière et sélectionnée, les autres sont bien supprimées."""
+        supprimees, refusees = [], []
+        for ref_piece, nb in pieces:
+            reussie = self.db_manager.delete_piece_catalog(ref_piece, commit=False)
+            (supprimees if reussie else refusees).append((ref_piece, nb))
+        try:
+            self.db_manager.conn.commit()
+        except Exception:
+            self.db_manager.conn.rollback()
+            raise
+
+        for ref_piece, nb in supprimees:
+            # Purger la sélection sticky : sinon des refs fantômes seraient comptées
+            # « hors écran » après rechargement
+            self._sticky_selected_refs.discard(ref_piece)
+            if self._current_ref_piece == ref_piece:
+                self._current_ref_piece = None
+            self._add_to_main_history(ref_piece, nb)
+        self._load_pieces_data()
+        return supprimees, refusees
+
+    def _alerter_suppressions_refusees(self, supprimees: list, refusees: list):
+        """Message d'échec : quelles pièces n'ont pas été supprimées."""
+        from src.core.config import pluralize
+        texte = (f"{pluralize(len(refusees), 'référence')} non supprimée{'s' if len(refusees) > 1 else ''} : "
+                 f"{_format_refs_recap([ref for ref, _ in refusees])}\n\n"
+                 "La base a refusé la suppression ; le détail est dans les logs (F12).")
+        if supprimees:
+            texte += f"\n\n{pluralize(len(supprimees), 'autre référence', 'autres références')} : suppression faite."
+        QMessageBox.warning(self, "Suppression incomplète" if supprimees else "Suppression impossible", texte)
 
     @handle_ui_errors(log_prefix="Erreur suppression pièces", show_message=True)
     def _delete_selected_pieces(self, checked=False):
@@ -2806,40 +2842,20 @@ class PiecesManagerWindow(QDialog):
         # Rappel à la validation (boîte modale non bloquante, jamais de boucle imbriquée)
         @handle_ui_errors(log_prefix='Erreur suppression pièces', show_message=True)
         def _suite(_fenetre):
-            deleted_count = 0
-            deleted_associations = 0
-
-            # Supprimer chaque pièce
-            for ref_piece, nb_appareils in pieces_to_delete:
-                self._do_delete_piece(ref_piece)
-                deleted_count += 1
-                deleted_associations += nb_appareils
-
-                # Ajouter à l'historique de la fenêtre principale
-                self._add_to_main_history(ref_piece, nb_appareils)
-
-            # Valider la transaction
-            self.db_manager.conn.commit()
-
-            # Message de succès
-            if len(pieces_to_delete) == 1:
+            supprimees, refusees = self._supprimer_pieces(pieces_to_delete)
+            if refusees:
+                self._alerter_suppressions_refusees(supprimees, refusees)
+            elif len(supprimees) == 1:
                 QMessageBox.information(
                     self, "Suppression réussie",
-                    f"La référence '{pieces_to_delete[0][0]}' et ses {pluralize(pieces_to_delete[0][1], 'association')} ont été supprimées."
+                    f"La référence '{supprimees[0][0]}' et ses {pluralize(supprimees[0][1], 'association')} ont été supprimées."
                 )
             else:
                 QMessageBox.information(
                     self, "Suppression réussie",
-                    f"{pluralize(deleted_count, 'référence')} supprimées avec {pluralize(deleted_associations, 'association')} au total."
+                    f"{pluralize(len(supprimees), 'référence')} supprimées avec "
+                    f"{pluralize(sum(nb for _, nb in supprimees), 'association')} au total."
                 )
-
-            # La sélection sticky portait exactement sur les pièces supprimées :
-            # la purger pour éviter des refs fantômes comptées « hors écran » après reload.
-            self._sticky_selected_refs.clear()
-            self._current_ref_piece = None
-
-            # Recharger les données (sans fermer la fenêtre)
-            self._load_pieces_data()
 
         demander_oui_non(self, 'Confirmation de suppression', message, (lambda *a: _suite(self, *a)), defaut=QMessageBox.StandardButton.No)
 
@@ -2987,14 +3003,9 @@ class PiecesManagerWindow(QDialog):
             nb_item = self.pieces_table.item(row, 2)
             nb_appareils = int(nb_item.text()) if nb_item and nb_item.text().isdigit() else 0
 
-            self._do_delete_piece(ref_piece)
-            self.db_manager.conn.commit()
-            # Retirer la pièce supprimée de la sélection sticky (cohérence du compteur)
-            self._sticky_selected_refs.discard(ref_piece)
-            if self._current_ref_piece == ref_piece:
-                self._current_ref_piece = None
-            self._load_pieces_data()
-            self._add_to_main_history(ref_piece, nb_appareils)
+            supprimees, refusees = self._supprimer_pieces([(ref_piece, nb_appareils)])
+            if refusees:
+                self._alerter_suppressions_refusees(supprimees, refusees)
 
         demander_oui_non(self, 'Confirmer la suppression', f"Êtes-vous sûr de vouloir supprimer la pièce '{ref_piece}' ?\n\nCette action supprimera également toutes ses associations avec les appareils.", (lambda *a: _suite(self, *a)), defaut=QMessageBox.No)
 

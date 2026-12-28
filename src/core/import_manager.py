@@ -269,6 +269,7 @@ class ImportManager:
         # construite à la 1ʳᵉ ligne qui ne retrouve rien à l'identique
         self._index_sans_marque = None
         self._appareils_bruts = None
+        self._ecritures_refs = {}   # réf. en minuscules → écritures non tout en majuscules
 
         # Casse alignée sur la base : marques (v3.82.0, « DELTA » → « Delta ») et
         # types (v3.83.0, « CHAUFFAGE » → « Chauffage »)
@@ -900,6 +901,7 @@ class ImportManager:
         # construite à la 1ʳᵉ ligne qui ne retrouve rien à l'identique
         self._index_sans_marque = None
         self._appareils_bruts = None
+        self._ecritures_refs = {}   # réf. en minuscules → écritures non tout en majuscules
         # Typage par règle : constats de la session (typés, contredits, hors liste)
         self._typage.reinitialiser()
 
@@ -1621,6 +1623,7 @@ class ImportManager:
                 continue  # L'appareil n'est pas recompté dans total_imported
 
             # Insérer ou trouver l'appareil
+            self._completer_sans_casse(device_data)
             device_id = self._insert_or_find_device(device_data)
 
             if device_id:
@@ -2267,6 +2270,30 @@ class ImportManager:
     def _cle_brute(ref_modele: str, commercial_ref: str) -> str:
         return f"{(ref_modele or '').lower()}|{(commercial_ref or '').lower()}"
 
+    def _retrouver_sans_casse(self, ref_modele: str, commercial_ref: str) -> Optional[int]:
+        """Chemin standard : id de l'appareil aux mêmes références, à la casse près
+        (« ww001 » = « WW001 »), comme le cache du batch. Les requêtes SQL comparent
+        l'écriture exacte ; l'index en mémoire évite une lecture de table par ligne
+        et plie aussi les lettres accentuées, ce que NOCASE ne fait pas."""
+        self._preparer_index_sans_marque(avec_bruts=True)
+        entree = self._appareils_bruts.get(self._cle_brute(ref_modele, commercial_ref))
+        return entree['id'] if entree else None
+
+    def _completer_sans_casse(self, device_data: Dict[str, Any]) -> None:
+        """Chemin standard : Type/Fabricant encore vides, cherchés parmi les appareils
+        dont une référence ne diffère que par la casse, comme le cache du batch.
+        L'écriture exacte a déjà été essayée (_parse_row_data) et reste prioritaire."""
+        if device_data.get('type') and device_data.get('manufacturer'):
+            return
+        self._preparer_index_sans_marque(avec_bruts=True)
+
+        def ecritures(ref):
+            return {ref, ref.upper()} | self._ecritures_refs.get(ref.lower(), set())
+        if any(len(ecritures(ref)) > 1 for ref in
+               (device_data.get('ref_modele') or '', device_data.get('commercial_ref') or '')):
+            self._try_auto_complete(device_data, ecritures)
+            self._typer_par_regle(device_data)
+
     def _preparer_index_sans_marque(self, avec_bruts: bool = False) -> None:
         """Appareils dont une référence porte la marque collée, par clé sans
         marque ; avec_bruts (chemin standard, sans cache) : aussi tous les
@@ -2287,6 +2314,9 @@ class ImportManager:
             if manque_bruts:
                 self._appareils_bruts.setdefault(self._cle_brute(rm, rc),
                                                  {'id': ident, 'manufacturer': marque})
+                for ref in (rm, rc):
+                    if ref and ref != ref.upper():
+                        self._ecritures_refs.setdefault(ref.lower(), set()).add(ref)
 
     def _indexer_sans_marque(self, ident, ref_modele, commercial_ref, marque, type_) -> None:
         index = getattr(self, '_index_sans_marque', None)
@@ -2950,6 +2980,8 @@ class ImportManager:
             # existant), et un doublon la réécrivait — dernière valeur gagnante contre
             # première sur le batch, qui ne traite pas les doublons.
             if existing_id is None:
+                existing_id = self._retrouver_sans_casse(ref_modele, commercial_ref)
+            if existing_id is None:
                 existing_id = self._retrouver_sans_marque(device_data)
 
             if existing_id is not None:
@@ -2975,10 +3007,11 @@ class ImportManager:
         return device_id
     
     @handle_database_operation_errors(return_value=False, log_prefix="Erreur auto-completion")
-    def _try_auto_complete(self, appareil_data: dict) -> bool:
+    def _try_auto_complete(self, appareil_data: dict, ecritures=None) -> bool:
         """Compléter automatiquement Type et Fabricant à partir des références.
         Correspondance exacte uniquement sur les références non vides.
         Sélectionne la combinaison type+fabricant la plus fréquente en base.
+        `ecritures` : cf. proposer_type_fabricant (comparaison sans la casse).
 
         Returns:
             bool: True si au moins un champ a été complété
@@ -2988,7 +3021,7 @@ class ImportManager:
 
         # Règle commune avec le bouton « Données → Autocomplétion » : exclusion des
         # auto-complétés non vérifiés comme source, confiance accord/total (v3.89.0).
-        propositions = proposer_type_fabricant(self.db_manager, appareil_data)
+        propositions = proposer_type_fabricant(self.db_manager, appareil_data, ecritures)
         if not propositions:
             return False
 

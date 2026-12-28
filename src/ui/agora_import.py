@@ -40,14 +40,8 @@ from src.utils.agora.myspace import (COMMANDABLE, CONSTRUCTEURS, GENRES, SANS_FI
                                      contenu_charge, fichiers_reconnus, myspace_charge,
                                      nom_constructeur, resume_chargement)
 from src.utils.agora.stockage import BaseAgora, cle_ref
+from src.utils.calcul import prix_saisi as _prix
 from .style_manager import StyleManager
-
-
-def _prix(texte: str) -> Optional[float]:
-    try:
-        return round(float((texte or '').replace('€', '').replace(',', '.').strip()), 2) or None
-    except ValueError:
-        return None
 
 
 def _euros(valeur) -> str:
