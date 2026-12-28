@@ -161,11 +161,15 @@ class _DialogueDouble:
     def __init__(self, parent, current_ref, current_desc, liees=None, libelles=None,
                  focus_field='ref', **_second_libelle):
         self.liees, self.libelles = liees, libelles
-        self.accepted = _Signal()
+        self.sauvegarde_demandee = _Signal()
+        self.fermee = False
         _DialogueDouble.dernier = self
 
     def show(self):
         pass
+
+    def fermer_apres_sauvegarde(self):
+        self.fermee = True
 
     def second_libelle(self):
         return ''
@@ -204,8 +208,9 @@ def _editer(db, monkeypatch, ref, desc, valeurs):
     _DialogueDouble.valeurs = valeurs
     fenetre = _Fenetre(db)
     PiecesManagerWindow._do_edit_piece(fenetre, ref, desc)
-    for cb in _DialogueDouble.dernier.accepted.callbacks:
+    for cb in _DialogueDouble.dernier.sauvegarde_demandee.callbacks:
         cb()
+    assert _DialogueDouble.dernier.fermee
     return fenetre
 
 
