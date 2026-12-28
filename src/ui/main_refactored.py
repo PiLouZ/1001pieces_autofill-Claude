@@ -329,7 +329,6 @@ class MainWindow(QMainWindow):
     def _init_app_state(self):
         """Initialiser l'état de l'application"""
         # Variables d'état
-        self.previous_values = {}  # Tracker des valeurs précédentes (drag handle)
         self.drag_overlay_active = False  # État du drag&drop overlay
         self._piece_description_decisions = {}  # Cache des décisions de description import
         self.show_incomplete_only = False  # Filtre lignes incomplètes
@@ -1686,18 +1685,6 @@ class MainWindow(QMainWindow):
 
     
     
-    def _init_previous_values(self):
-        """Initialiser les valeurs précédentes pour toutes les cellules après le chargement"""
-        return self._safe_init_previous_values()
-
-    @handle_database_operation_errors(return_value=None, log_prefix="Erreur initialisation valeurs précédentes")
-    def _safe_init_previous_values(self):
-        """Helper sécurisé pour initialiser les valeurs précédentes"""
-        for row in range(self.table.rowCount()):
-            for col in range(self.table.columnCount()):
-                self.previous_values[(row, col)] = self._get_cell_text(row, col)
-    
-
     def _on_cell_changed_model(self, row: int, col: int, old_value: str, new_value: str):
         """Gérer les modifications de cellules (mode QTableView).
         Reçoit (row, col, old_value, new_value) depuis AppareillsTableModel.cell_edited.
@@ -1777,9 +1764,6 @@ class MainWindow(QMainWindow):
         else:
             self.undo_manager.add_action(action)
         self._safe_add_to_grouped_history(row, col, old_value, new_value)
-
-        # Mettre à jour la valeur précédente
-        self.previous_values[(row, col)] = new_value
 
         self._update_toolbar_states()
         self._update_incomplete_button_visibility()
@@ -2171,43 +2155,7 @@ class MainWindow(QMainWindow):
         if row is None:
             return HORS_TABLEAU
         self._set_cell_value_in_table(row, col, value)
-        self.previous_values[(row, col)] = value
         return AFFICHE
-
-    def _fill_empty_fields(self):
-        """Compléter les champs vides - Version refactorisée Phase 2.5c"""
-        return self._safe_fill_empty_fields()
-
-    @handle_ui_operation_errors(return_value=None, log_prefix="Erreur complétion champs vides")
-    def _safe_fill_empty_fields(self):
-        """Helper sécurisé pour compléter les champs vides"""
-        if self.table.rowCount() == 0:
-            self.user_interaction_service.show_info("Aucune donnée à compléter")
-            return
-        result = self._executer_autocompletion()
-
-        # Afficher le résultat
-        if result.errors:
-            error_msg = "Erreurs lors de l'auto-complétion:\n" + "\n".join(result.errors[:5])
-            if len(result.errors) > 5:
-                error_msg += f"\n... et {len(result.errors) - 5} autres erreurs"
-            self.user_interaction_service.show_error(error_msg)
-
-        if result.completed_count > 0:
-            self.user_interaction_service.show_info(
-                f"Auto-complétion réussie !\n\n"
-                f"{pluralize(result.completed_count, 'ligne complétée', 'lignes complétées')}\n"
-                f"{pluralize(result.total_rows_processed, 'ligne traitée', 'lignes traitées')}")
-            self.user_interaction_service.add_to_history(
-                f"Autocomplétion: "
-                f"{pluralize(result.completed_count, 'appareil complété', 'appareils complétés')} "
-                f"sur {result.total_rows_processed} traité{'s' if result.total_rows_processed > 1 else ''}"
-            )
-            self._auto_save()
-        else:
-            self.user_interaction_service.show_info("Aucun champ à compléter automatiquement.\n\n"
-                           "Tous les appareils ont déjà un Type et un Fabricant, "
-                           "ou aucune référence similaire n'a été trouvée.")
 
     def _executer_autocompletion(self):
         """Cœur de l'autocomplétion (Type et Fabricant vides repris d'une même référence
@@ -2337,58 +2285,6 @@ class MainWindow(QMainWindow):
         # PHASE 3.2: Déléguer au ImportExportService
         if hasattr(self, 'import_export_service') and self.import_export_service:
             self.import_export_service.import_file()
-    
-    def _show_import_summary(self, results, ref_piece, method="CSV"):
-        """Afficher la synthèse d'import avec le nouveau format unifié"""
-        # Calculer le total traité
-        total_processed = results.get('total_imported', 0) + results.get('duplicates_skipped', 0)
-        
-        # Nouveau format unifié
-        summary = f"Import {method} — résumé :\n"
-        summary += f"  Total {total_processed} lignes traitées\n"
-        
-        # Nouveaux appareils
-        new_entries = results.get('new_entries', 0)
-        if new_entries > 0:
-            summary += f"  {new_entries} nouveaux appareils\n"
-            
-            # Détail des nouveaux appareils
-            auto_completed = results.get('auto_completed', 0)
-            manual_completion = results.get('manual_completion', 0)
-            
-            if auto_completed > 0:
-                summary += f"   -> {auto_completed} completés automatiquement\n"
-            if manual_completion > 0:
-                summary += f"   -> {manual_completion} à compléter manuellement\n"
-        
-        # Appareils mis à jour
-        matches_found = results.get('matches_found', 0)
-        if matches_found > 0:
-            summary += f"  {matches_found} appareils mis à jours\n"
-        
-        # Associations créées
-        associations_created = results.get('associations_created', 0)
-        if associations_created > 0:
-            summary += f"  {associations_created} associations de pièce créées\n"
-        
-        # Doublons ignorés
-        duplicates_skipped = results.get('duplicates_skipped', 0)
-        if duplicates_skipped > 0:
-            summary += f"  Associations déjà existantes : {duplicates_skipped}\n"
-        
-        # Lignes rejetées
-        rejected_lines = results.get('rejected_lines', 0)
-        if rejected_lines > 0:
-            summary += f"  {rejected_lines} ligne rejetée\n"
-        else:
-            summary += "  0 ligne rejetée\n"
-        
-        # Lignes sans référence de pièce
-        no_piece_ref = results.get('no_piece_ref', 0)
-        if no_piece_ref > 0:
-            summary += f"  {no_piece_ref} ligne sans référence de pièce\n"
-        
-        self.user_interaction_service.show_info(summary)
     
     @staticmethod
     def _lignes_alignements(results, retrait):
@@ -2522,104 +2418,6 @@ class MainWindow(QMainWindow):
             texte += f"{retrait}- … ({reste} de plus)\n"
         return texte
 
-    def _generate_console_summary(self, results, ref_piece, source, pdf_files_info=None):
-        """Générer la synthèse dans le format console standardisé"""
-        summary = f"Import {source}"
-        if ref_piece:
-            summary += f" (pièce: {ref_piece})"
-        summary += ":\n"
-        
-        # Si c'est un import PDF et qu'on a des informations sur les fichiers, les ajouter
-        if pdf_files_info:
-            for file_info in pdf_files_info:
-                summary += f"Fichier PDF {file_info['filename']} : {file_info['lines_extracted']} lignes extraites\n"
-        
-        # Ligne principale - total des lignes du fichier original
-        # Le vrai total = lignes traitées + doublons ignorés dans le fichier
-        total_processed = results.get('total_imported', 0)
-        duplicates_ignored = results.get('duplicates_in_file', 0)
-        # Utiliser le nombre de lignes originales si disponible, sinon calculer
-        original_line_count = results.get('original_line_count', total_processed + duplicates_ignored)
-        summary += f"Lignes traitées : {original_line_count}\n"
-
-        if results.get('marques_alignees') or results.get('types_alignes'):
-            summary += self._lignes_alignements(results, retrait="")
-        summary += MainWindow._lignes_completions(results, retrait="")
-        if results.get('autocompletes_a_verifier'):
-            summary += f"==> Auto-complétés à vérifier : {results['autocompletes_a_verifier']}\n"
-        summary += MainWindow._lignes_typage_regles(results, retrait="")
-        alerte = results.get('alerte_mapping')
-        if alerte:
-            summary += f"[!] {alerte}\n"
-
-        # Section Appareils avec sous-détails
-        summary += "Appareils :\n"
-        
-        # Créés
-        new_entries = results.get('new_entries', 0)
-        summary += f"==> Créés : {new_entries}\n"
-        
-        # Complétion automatique (nouveaux appareils dont type et fabricant ont été auto-complétés)
-        auto_completed = results.get('auto_completed', 0)
-        # Pour les appareils existants mis à jour
-        matches_found = results.get('matches_found', 0)
-        total_auto_completed = auto_completed + matches_found
-        summary += f"==> Complétion automatique : {total_auto_completed}\n"
-        
-        # À compléter (nouveaux appareils qui manquent encore de type/fabricant)
-        manual_completion = results.get('manual_completion', 0)
-        summary += f"==> À compléter : {manual_completion}\n"
-        
-        # Doublons traités dans le fichier
-        if duplicates_ignored > 0:
-            summary += f"==> Doublons traités : {duplicates_ignored}\n"
-        
-        # Section Associations de pièce
-        summary += "Associations de pièce :\n"
-        summary += MainWindow._ligne_pieces_associees(results)
-        
-        # Nouvelles associations
-        associations_created = results.get('associations_created', 0)
-        associations_existing = results.get('associations_existing', 0)
-        summary += f"==> Nouvelles : {associations_created}\n"
-        summary += f"==> Déjà associées : {associations_existing}"
-        
-        return summary
-
-    def _log_import_to_history(self, results, ref_piece, source, pdf_files_info=None):
-        """Enregistrer l'import dans l'historique avec format console"""
-        
-        # Générer la synthèse dans le format console
-        console_summary = self._generate_console_summary(results, ref_piece, source, pdf_files_info)
-        
-        # Déterminer le type d'opération
-        operation_type = "import_csv" if source != "Collage" else "import_paste"
-        
-        # Enregistrer dans les logs
-        if hasattr(self, 'logger'):
-            self.logger.log_data_operation(
-                operation_type,
-                {
-                    'source': source,
-                    'ref_piece': ref_piece,
-                    'results': results,
-                    'summary': console_summary
-                }
-            )
-        
-        # Ajouter à l'historique des actions
-        self.undo_manager.add_action({
-            'type': operation_type,
-            'description': f"Import {source}: {console_summary.split(':')[0]}",
-            'before_data': None,
-            'after_data': results,
-            'source': source
-        })
-        
-        # Ajouter à l'historique visible avec le format console
-        self.user_interaction_service.add_to_history(
-            console_summary, **MainWindow._lien_autocompletes(results))
-    
     def _on_import_complete(self, results):
         """
         Callback appelé quand l'import est terminé (mode non-bloquant)
@@ -3907,30 +3705,6 @@ class MainWindow(QMainWindow):
             self.table_controller._update_similarity_indicator()
         return incomplete, found
 
-    def _scan_all_for_suggestions(self):
-        """Re-scanne TOUTES les lignes incomplètes chargées et propose des suggestions
-        Type/Marque (utile après avoir complété des références de comparaison, ou
-        pour des lignes hors période d'import). Le bouton « Compléter » l'enchaîne
-        après l'autocomplétion."""
-        if not self.table_controller.model:
-            return
-        incomplete, found = self._chercher_suggestions_affichage()
-        # Rien à comparer : aucune ligne incomplète, ou aucune référence d'au moins 3 caractères
-        rien_a_comparer = not any(len(ref) >= 3 for _, a, b in incomplete for ref in (a, b))
-        if rien_a_comparer:
-            self.user_interaction_service.add_to_history(
-                "Suggestions similarité (scan global) : aucune ligne incomplète dans l'affichage courant.")
-            return
-
-        if found:
-            self.user_interaction_service.add_to_history(
-                f"Suggestions similarité (scan global) : {pluralize(len(found), 'proposition')} sur "
-                f"{pluralize(len(incomplete), 'ligne incomplète', 'lignes incomplètes')} — cellules surlignées.")
-        else:
-            self.user_interaction_service.add_to_history(
-                f"Suggestions similarité (scan global) : aucune proposition parmi "
-                f"{pluralize(len(incomplete), 'ligne incomplète', 'lignes incomplètes')}.")
-
     def _set_column_filter(self, col: int, value: str):
         """Injecte une valeur dans le widget filtre de la colonne correspondante."""
         from PyQt5.QtWidgets import QComboBox, QLineEdit
@@ -4132,10 +3906,6 @@ class MainWindow(QMainWindow):
         self.table_controller.load_data(search_term)
         self.statusbar.showMessage("Application rafraîchie", Config.STATUS_MESSAGE_TIMEOUT)
     
-    def _refresh_pieces_count_column(self):
-        """Rafraîchir la colonne Nb Pièces pour toutes les lignes visibles"""
-        self.table_controller.refresh_pieces_count_column()
-
     @handle_ui_operation_errors(return_value=False, log_prefix="Erreur nettoyage eventFilter")
     def _safe_remove_event_filter(self) -> bool:
         """Retirer l'eventFilter de manière sécurisée"""

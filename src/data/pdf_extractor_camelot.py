@@ -7,7 +7,7 @@ Remplace les anciennes méthodes pdfplumber
 import camelot
 import pandas as pd
 import re
-from typing import List, Tuple, Dict, Any, Optional, Callable
+from typing import List, Dict, Any, Optional, Callable
 from pathlib import Path
 from src.utils.error_handler import handle_pdf_extraction_errors
 from src.core.logger import app_logger
@@ -470,22 +470,3 @@ class CamelotPDFExtractor:
         pagination_pattern = r'^Page.*'
         
         return bool(re.match(pagination_pattern, row_text, re.IGNORECASE))
-    
-    
-    @handle_pdf_extraction_errors(return_value=(False, "Erreur de validation PDF"))
-    def validate_pdf_compatibility(self, pdf_path: str) -> Tuple[bool, str]:
-        """
-        Vérifier rapidement si un PDF est compatible avec Camelot
-        """
-        # Test rapide avec une seule page
-        tables = camelot.read_pdf(pdf_path, flavor='stream', pages='1')
-
-        if len(tables) == 0:
-            # Essayer avec lattice
-            tables = camelot.read_pdf(pdf_path, flavor='lattice', pages='1')
-
-        if len(tables) > 0:
-            return True, (f"PDF compatible - {len(tables)} "
-                          f"{'tableau détecté' if len(tables) <= 1 else 'tableaux détectés'}")
-        else:
-            return False, "Aucun tableau détecté - Essayez l'import CSV ou le collage de données"

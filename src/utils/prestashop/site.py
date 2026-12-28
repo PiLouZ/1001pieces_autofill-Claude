@@ -403,9 +403,6 @@ class SitePrestaShop:
             f"[Site] produit n° {id_produit} ({fiche.code}) mis à jour : {', '.join(blocs)}")
         return blocs
 
-    def envoyer_cover(self, id_produit: int, cover: bytes) -> None:
-        self.client.envoyer_image(id_produit, cover)
-
 
 # --- Mise à jour d'une fiche en ligne ------------------------------------------------------
 

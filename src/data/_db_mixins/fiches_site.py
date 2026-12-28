@@ -32,7 +32,7 @@ sur les 5 millions de liens) :
   côté, à reprendre plus tard).
 """
 
-from typing import Dict, FrozenSet, Iterable, List, Optional, Set, Tuple
+from typing import Dict, Iterable, List, Optional, Set, Tuple
 
 from ...core.logger import app_logger
 from . import with_query_lock
@@ -947,9 +947,3 @@ class DatabaseFichesSiteMixin:
         self.cursor.executemany(
             "INSERT OR REPLACE INTO decisions_references VALUES (?, ?, ?, ?, ?, ?)", lignes)
         return len(lignes)
-
-
-def decisions_ecritures_en_memoire(rows: Iterable[Tuple[str, str, str, str]]
-                                   ) -> Dict[Tuple[str, FrozenSet[str]], str]:
-    """Lignes (marque, A, B, décision) → forme attendue par rapprocher()."""
-    return {(m, frozenset((a, b))): d for m, a, b, d in rows}

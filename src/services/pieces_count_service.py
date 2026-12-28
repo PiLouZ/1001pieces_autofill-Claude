@@ -57,15 +57,6 @@ class PiecesCountService(BaseService):
         if updated > 0:
             app_logger.debug(f"{updated} compteurs Nb Pièces mis à jour")
 
-    def refresh_entire_pieces_column(self, table):
-        """Rafraîchir la colonne Nb Pièces pour toutes les lignes visibles."""
-        if not table:
-            return
-        model = table.model()
-        if not model or model.rowCount() == 0:
-            return
-        self.update_pieces_count_for_rows(table, set(range(model.rowCount())))
-
     def find_row_by_db_id(self, table, db_id: int) -> Optional[int]:
         """Trouver le numéro de ligne correspondant à un ID d'appareil."""
         if not table or db_id is None:

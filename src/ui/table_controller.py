@@ -957,10 +957,6 @@ class TableController:
         # Mettre à jour les indicateurs de tri pour s'assurer qu'ils sont corrects
         self._update_sort_indicators()
 
-        # Initialiser les valeurs précédentes pour le tracking des modifications
-        if hasattr(self.parent_window, '_init_previous_values'):
-            self.parent_window._init_previous_values()
-
         # Planifier le préchargement de la page suivante (100ms après le rendu)
         if self.page_size != -1 and self.current_page < self.total_pages:
             next_offset = self.current_page * self.page_size
@@ -1101,10 +1097,6 @@ class TableController:
         """Mettre à jour la colonne Nb Pièces pour les lignes spécifiées"""
         self.pieces_count_service.update_pieces_count_for_rows(self.table, rows)
 
-    def refresh_pieces_count_column(self):
-        """Rafraîchir la colonne Nb Pièces pour toutes les lignes visibles"""
-        self.pieces_count_service.refresh_entire_pieces_column(self.table)
-    
     def get_pieces_count_summary(self):
         """Obtenir un résumé du comptage des pièces dans le tableau"""
         return self.pieces_count_service.get_pieces_count_summary(self.table)

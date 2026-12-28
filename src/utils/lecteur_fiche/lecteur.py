@@ -210,11 +210,6 @@ class LectureFiche:
     def nb_lignes(self) -> int:
         return len(self.appareils)
 
-    @property
-    def lue_par_texte(self) -> bool:
-        """Au moins un bloc n'a été reconnu que par le repérage par texte."""
-        return 'texte' in self.sources.values()
-
     def resume(self) -> Dict[str, object]:
         """Résumé compact (mesures, journaux)."""
         return {
