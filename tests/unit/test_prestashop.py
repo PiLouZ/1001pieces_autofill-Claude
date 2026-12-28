@@ -47,7 +47,7 @@ def test_client_entetes_et_erreur():
 def test_anti_doublon():
     t = _Transport({'products': (200, {'products': [
         {'id': 19917, 'reference': 'GAU748045', 'active': '1', 'name': 'Balconnet', 'price': '22.916667',
-         'id_manufacturer': '12'},
+         'id_manufacturer': '12', 'weight': '0.350000', 'ean13': '4006381333931'},
         {'id': 5, 'reference': 'GAU7480451', 'active': '1', 'name': 'Autre'}]})})
     site = SitePrestaShop(ClientPrestaShop('https://dev.1001pieces.com', 'x', t))
     trouves = site.produits_existants(['748045', '748045', 'ABC'])
@@ -56,6 +56,8 @@ def test_anti_doublon():
     assert trouves[0].prix_ht == pytest.approx(22.916667) and trouves[0].prix_ttc == 27.5
     assert 'price' in t.appels[0][1] and 'id_manufacturer' in t.appels[0][1]
     assert trouves[0].id_fabricant == 12
+    assert 'weight' in t.appels[0][1] and 'ean13' in t.appels[0][1]
+    assert trouves[0].poids == pytest.approx(0.35) and trouves[0].ean == '4006381333931'
     assert 'filter%5Breference%5D=%[748045]%' in t.appels[0][1] or 'filter[reference]=%[748045]%' in t.appels[0][1]
 
 

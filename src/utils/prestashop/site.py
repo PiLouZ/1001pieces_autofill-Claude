@@ -25,7 +25,7 @@ CARACTERISTIQUE_TYPE_APPAREIL = carac.TYPE_APPAREIL
 MAX_REFS_DOUBLON = 12
 MAX_RESULTATS_RECHERCHE = 30
 # Champs d'un produit lus pour l'anti-doublon et la recherche d'une fiche
-CHAMPS_PRODUIT = '[id,reference,active,name,price,id_manufacturer]'
+CHAMPS_PRODUIT = '[id,reference,active,name,price,id_manufacturer,weight,ean13]'
 
 
 def cle(texte: str) -> str:
@@ -49,6 +49,8 @@ class ProduitSite:
     nom: str = ''
     prix_ht: Optional[float] = None         # prix HT en ligne (None : absent ou illisible)
     id_fabricant: Optional[int] = None      # fabricant en ligne (None : aucun)
+    poids: Optional[float] = None           # poids en ligne, en kg (None : absent ou nul)
+    ean: str = ''                           # code EAN en ligne, tel quel (clé non vérifiée)
 
     @property
     def prix_ttc(self) -> Optional[float]:
@@ -545,7 +547,8 @@ def _produit_site(p: dict) -> ProduitSite:
     """Produit lu sur le site (liste ou fiche complète) → ProduitSite."""
     return ProduitSite(int(p['id']), p.get('reference', '') or '', str(p.get('active')) == '1',
                        _texte(p.get('name')), _nombre(p.get('price')),
-                       int(_nombre(p.get('id_manufacturer')) or 0) or None)
+                       int(_nombre(p.get('id_manufacturer')) or 0) or None,
+                       _nombre(p.get('weight')) or None, _texte(p.get('ean13')).strip())
 
 
 def _nombre(valeur) -> Optional[float]:
