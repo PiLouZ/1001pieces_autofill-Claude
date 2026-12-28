@@ -92,6 +92,55 @@ class DatabaseAppareilsMixin:
     """
         return self.execute_query(query, params)
 
+    def references_avec_minuscules(self) -> List[str]:
+        """Références modèle et commerciales distinctes qui ne sont pas tout en
+        majuscules (au moins celles-là : UPPER ne plie que l'ASCII, les autres lettres
+        sont laissées au tri de l'appelant). Deux lectures d'index, pas de la table."""
+        return [ligne[0] for colonne in ('ref_modele', 'commercial_ref')
+                for ligne in self.execute_query(
+                    f"SELECT DISTINCT {colonne} FROM appareils "
+                    f"WHERE {colonne} <> UPPER({colonne}) OR {colonne} GLOB '*[^ -~]*'")]
+
+    def compter_appareils(self) -> int:
+        return self.execute_query("SELECT COUNT(*) FROM appareils")[0][0]
+
+    def compter_appareils_par_type(self) -> List[Tuple]:
+        """[(type, nb)], type vide ou NULL compris."""
+        return self.execute_query("SELECT type, COUNT(*) FROM appareils GROUP BY type")
+
+    def lire_references_appareils(self) -> List[Tuple]:
+        """[(id, type, manufacturer, ref_modele, commercial_ref)] de tous les appareils."""
+        return self.execute_query(
+            "SELECT id, type, manufacturer, ref_modele, commercial_ref FROM appareils")
+
+    def lire_colonnes_appareils(self, ids: List[int], colonnes: Iterable[str]) -> List[Tuple]:
+        """[(id, *colonnes)] des appareils `ids` présents (un lot borné par l'appelant)."""
+        return self.execute_query(
+            f"SELECT id, {', '.join(colonnes)} FROM appareils "
+            f"WHERE id IN ({','.join('?' * len(ids))})", ids)
+
+    def appareil_existe(self, reference: str) -> bool:
+        """Un appareil porte-t-il exactement cette référence (modèle, commerciale ou
+        autre), sans casse ? Une erreur remonte (execute_custom_query)."""
+        return bool(self.execute_custom_query(
+            "SELECT 1 FROM appareils WHERE ref_modele = ? COLLATE NOCASE "
+            "OR commercial_ref = ? COLLATE NOCASE OR other_ref = ? COLLATE NOCASE LIMIT 1",
+            [reference, reference, reference]))
+
+    def appareils_des_pieces(self, refs: List[str]) -> List[Tuple]:
+        """[(id, type, manufacturer, ref_modele, commercial_ref, other_ref)] des appareils
+        associés à l'une des pièces, par marque puis référence ; un appareil revient pour
+        chacune de ses pièces. Une erreur remonte à l'appelant."""
+        q = ','.join('?' * len(refs))
+        with self._query_lock:
+            return self.conn.execute(
+                f"SELECT a.id, a.type, a.manufacturer, a.ref_modele, a.commercial_ref, "
+                f"a.other_ref FROM piece_associations pa "
+                f"JOIN pieces p ON p.id = pa.piece_id JOIN appareils a ON a.id = pa.appareil_id "
+                f"WHERE p.ref_piece IN ({q}) "
+                f"ORDER BY a.manufacturer COLLATE NOCASE, a.ref_modele COLLATE NOCASE, a.id",
+                refs).fetchall()
+
     # ── Normalisation de casse (marques, types) ──────────────────────────────
 
     def valeurs_frequentes_colonne(self, colonne: str) -> List[Tuple]:

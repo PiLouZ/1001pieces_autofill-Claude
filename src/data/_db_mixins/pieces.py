@@ -135,3 +135,33 @@ class DatabasePiecesMixin:
         return self.execute_query(
             "SELECT ref_old, ref_new FROM piece_supersessions ORDER BY ref_old"
         )
+
+    # ── Recherche par référence compacte, libellés ───────────────────────────
+
+    # Référence sans espace, tiret ni point, en majuscules (cf. cle_ref d'Agora)
+    _REF_COMPACTE = "UPPER(REPLACE(REPLACE(REPLACE(ref_piece, ' ', ''), '-', ''), '.', ''))"
+
+    def pieces_par_ref_compacte(self, cles: List[str]) -> List[Tuple]:
+        """[(ref_piece, nb d'appareils)] des pièces dont la forme compacte est dans `cles`."""
+        return self.execute_query(
+            f"SELECT p.ref_piece, (SELECT COUNT(*) FROM piece_associations a WHERE a.piece_id = p.id) "
+            f"FROM pieces p WHERE {self._REF_COMPACTE} IN ({','.join('?' * len(cles))})", cles)
+
+    def produits_site_par_ref_compacte(self, cles: List[str]) -> List[Tuple]:
+        """[(ref_interne, id_product, ref_piece)] des produits du site, même comparaison."""
+        return self.execute_query(
+            f"SELECT ref_interne, id_product, ref_piece FROM produits_site "
+            f"WHERE {self._REF_COMPACTE} IN ({','.join('?' * len(cles))})", cles)
+
+    def libelle_produit_site(self, id_product: int) -> str:
+        """Libellé de la pièce vendue par un produit repris du site, '' si inconnu."""
+        rows = self.execute_query(
+            "SELECT p.description FROM produits_site s JOIN pieces p ON p.ref_piece = s.ref_piece "
+            "WHERE s.id_product = ? AND COALESCE(p.description, '') != '' LIMIT 1", [id_product])
+        return rows[0][0] if rows else ''
+
+    def libelles_pieces(self, refs: List[str]) -> List[Tuple]:
+        """[(ref_piece, description)] des pièces de `refs` qui ont un libellé."""
+        return self.execute_query(
+            f"SELECT ref_piece, description FROM pieces WHERE ref_piece IN ({','.join('?' * len(refs))}) "
+            "AND COALESCE(description, '') != ''", refs)

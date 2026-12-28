@@ -194,16 +194,15 @@ class RestaurationReferencesService(BaseService):
         self.db = db_manager
 
     def _nb_appareils(self) -> int:
-        return self.db.execute_query("SELECT COUNT(*) FROM appareils")[0][0]
+        return self.db.compter_appareils()
 
     def _lire(self, idents: Iterable[int]) -> Dict[int, Tuple[str, str, str, str]]:
         """id → (type, marque, réf. modèle, réf. commerciale)"""
         idents, trouves = sorted(set(idents)), {}
         for debut in range(0, len(idents), _TAILLE_PAQUET):
             paquet = idents[debut:debut + _TAILLE_PAQUET]
-            for r in self.db.execute_query(
-                    "SELECT id, type, manufacturer, ref_modele, commercial_ref FROM appareils "
-                    f"WHERE id IN ({','.join('?' * len(paquet))})", paquet):
+            for r in self.db.lire_colonnes_appareils(
+                    paquet, ('type', 'manufacturer', 'ref_modele', 'commercial_ref')):
                 trouves[r[0]] = tuple((v or '').strip() for v in r[1:])
         return trouves
 

@@ -57,7 +57,8 @@ _RE_LIBELLE = re.compile(r"^==>\s*(\d+)\s+(\S+(?:\s\S+)?)\s+→\s+«\s*(.+?)\s*�
 # --- Imports (voir aussi src/ui/main_refactored.py, _log_import_summary) -------------------
 _RE_COMPTEUR = re.compile(r"^==>\s*(.+?)\s*:\s*(\d+)\s*$")
 _RE_FICHIER = re.compile(r"^Fichier\s+(.+?)\s*:\s*(\d+)\s+lignes? extraites?\s*$")
-_BLOCS_IMPORT = {"Appareils :": "Appareils", "Associations de pièce :": "Associations"}
+_BLOCS_IMPORT = {"Appareils :": "Appareils", "Associations de pièce :": "Associations",
+                 "Liaisons entre pièces :": "Liaisons"}
 _FORMES_COMPTEURS = {
     "Créés": ("créé", "créés"),
     "Déjà en base": ("déjà en base", "déjà en base"),
@@ -65,6 +66,9 @@ _FORMES_COMPTEURS = {
     "Doublons traités": ("doublon traité", "doublons traités"),
     "Nouvelles": ("nouvelle", "nouvelles"),
     "Déjà associées": ("déjà associée", "déjà associées"),
+    "Successions enregistrées": ("succession", "successions"),
+    "Équivalences enregistrées": ("équivalence", "équivalences"),
+    "Pièces marquées obsolètes": ("pièce marquée obsolète", "pièces marquées obsolètes"),
 }
 
 # --- Exports, suppressions, EveryParts ------------------------------------------------------

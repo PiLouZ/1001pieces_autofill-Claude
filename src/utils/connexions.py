@@ -13,8 +13,9 @@ from typing import Dict, List, Optional, Tuple
 
 
 def lignes_env(nom_fichier: str, dossier_data: Optional[str] = None) -> List[Tuple[str, str]]:
-    """Lignes « CLE=valeur » du fichier, dans l'ordre et sans autre nettoyage que les
-    espaces en bout de ligne ; commentaires (#) ignorés, [] sans fichier.
+    """Lignes « CLE=valeur » du fichier, dans l'ordre ; commentaires (#) ignorés, [] sans
+    fichier. Espaces en bout de ligne et autour du nom de la clé retirés (« CLE =valeur »
+    est accepté) ; la valeur est laissée à chaque client.
     `dossier_data` : par défaut, le dossier de la base."""
     if dossier_data is None:
         from src.core.config import Config
@@ -23,8 +24,9 @@ def lignes_env(nom_fichier: str, dossier_data: Optional[str] = None) -> List[Tup
     if not os.path.exists(chemin):
         return []
     with open(chemin, encoding='utf-8') as f:
-        return [tuple(ligne.strip().split('=', 1)) for ligne in f
-                if '=' in ligne and not ligne.lstrip().startswith('#')]
+        paires = [ligne.strip().split('=', 1) for ligne in f
+                  if '=' in ligne and not ligne.lstrip().startswith('#')]
+    return [(cle.strip(), valeur) for cle, valeur in paires]
 
 
 def envoyer_https(methode: str, url: str, entetes: Dict[str, str], corps: Optional[bytes],

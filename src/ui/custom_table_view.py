@@ -9,7 +9,7 @@ C'est le tableau principal de l'application (migration terminée en v3.17.0).
 """
 
 from PyQt5.QtWidgets import QTableView, QApplication, QTableWidgetItem, QAbstractItemView, QHeaderView
-from PyQt5.QtCore import Qt, QTimer, QItemSelection, QItemSelectionModel
+from PyQt5.QtCore import Qt, QTimer, QItemSelection, QItemSelectionModel, pyqtSignal
 from PyQt5.QtGui import QKeyEvent, QPainter, QColor, QFont
 
 from .menu_contextuel import Entree, ouvrir_menu, position_globale
@@ -89,6 +89,13 @@ class CustomTableView(QTableView):
        migrés de continuer à fonctionner. Supprimées progressivement en Phase 4.
     """
 
+    # Zone des lignes ou largeurs de colonnes changées, tout étant en place
+    # (`sectionResized` part avant que Qt n'enregistre la largeur d'une colonne étirée)
+    disposition_changee = pyqtSignal()
+    _frozen_view = None     # colonne figée (freeze_right_column), absente sinon
+    _disposition_connue = None
+    _calcul_en_cours = False
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         # Numéros de ligne : repère des lignes à vérifier. Mêmes réglages que
@@ -156,9 +163,6 @@ class CustomTableView(QTableView):
         self.model().modelReset.connect(lambda: self.hideColumn(col))
 
         self._frozen_view = frozen
-        # Réserver col_w + vsb_w pixels à droite pour la colonne figée et l'ascenseur
-        vsb_w = self.verticalScrollBar().sizeHint().width()
-        self.setViewportMargins(0, 0, self._frozen_col_width + vsb_w, 0)
         # Clé : mettre le viewport EN DESSOUS de la vue figée (z-order correct)
         self.viewport().stackUnder(frozen)
         # Recalcul de la géométrie après initialisation du layout
@@ -176,27 +180,64 @@ class CustomTableView(QTableView):
                 frozen_view.showColumn(c)
         frozen_view.setColumnWidth(frozen_col, self._frozen_col_width)
 
-    def _update_frozen_geometry(self):
-        """Repositionne la vue figée au bord droit du tableau.
+    def _gauche_colonne_figee(self) -> int:
+        """Bord gauche de la colonne figée. Fixe : la place de l'ascenseur est gardée
+        même quand il disparaît, « Pièces » ne bouge donc pas selon le nombre de lignes."""
+        return (self.width() - self.frameWidth() - self._frozen_col_width
+                - self.verticalScrollBar().sizeHint().width())
 
-        x = self.width() - fw - col_w correspond exactement au bord droit du
-        viewport après setViewportMargins(0, 0, col_w, 0), indépendamment du
-        moment où la marge est appliquée par le layout.
-        """
-        if not hasattr(self, '_frozen_view') or not hasattr(self, '_frozen_col_width'):
+    def _reserver_colonne_figee(self):
+        """Arrête la zone des lignes au bord gauche de la colonne figée.
+
+        La marge est l'écart mesuré : elle comprend la place de l'ascenseur quand il
+        est absent, sans la compter deux fois quand il est là."""
+        if self._frozen_view is None:
             return
-        col_w = self._frozen_col_width
-        fw = self.frameWidth()
-        vsb_w = self.verticalScrollBar().sizeHint().width()
-        x = self.width() - fw - col_w - vsb_w
-        y = fw
-        w = col_w
+        zone = self.viewport().geometry()
+        ecart = zone.x() + zone.width() - self._gauche_colonne_figee()
+        marges = self.viewportMargins()
+        droite = max(0, marges.right() + ecart)
+        # Rien à corriger, ou tableau trop étroit pour montrer une ligne
+        if droite == marges.right() or (ecart > 0 and zone.width() <= 0):
+            return
+        self.setViewportMargins(marges.left(), marges.top(), droite, marges.bottom())
+
+    def updateGeometries(self):
+        """QTableView remet ici ses marges (en-têtes seulement), ce qui redimensionne la
+        zone des lignes : `resizeEvent` y rend aussitôt sa place à la colonne figée, AVANT
+        que Qt ne place l'en-tête et calcule le défilement. Corriger après coup ferait
+        osciller la colonne étirée, donc relancer ce calcul sans fin."""
+        imbrique, self._calcul_en_cours = self._calcul_en_cours, True
+        try:
+            super().updateGeometries()
+            self._reserver_colonne_figee()  # vue pas encore affichée : pas de resizeEvent
+        finally:
+            self._calcul_en_cours = imbrique
+        if imbrique:
+            return
+        entete, zone = self.horizontalHeader(), self.viewport().geometry()
+        disposition = (zone.x(), zone.width(),
+                       tuple(entete.sectionSize(i) for i in range(entete.count())))
+        if disposition != self._disposition_connue:
+            self._disposition_connue = disposition
+            self.disposition_changee.emit()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self.updateGeometries()             # en-tête calculé avant l'affichage : à la bonne largeur
+
+    def _update_frozen_geometry(self):
+        """Repositionne la vue figée au bord droit du tableau, ascenseur exclu."""
+        if self._frozen_view is None:
+            return
         h = self.viewport().height() + self.horizontalHeader().height()
-        self._frozen_view.setGeometry(x, y, w, h)
-        self._frozen_view.setColumnWidth(self._frozen_col, col_w)
+        self._frozen_view.setGeometry(self._gauche_colonne_figee(), self.frameWidth(),
+                                      self._frozen_col_width, h)
+        self._frozen_view.setColumnWidth(self._frozen_col, self._frozen_col_width)
         self._frozen_view.raise_()
 
     def resizeEvent(self, event):
+        self._reserver_colonne_figee()
         super().resizeEvent(event)
         self._update_frozen_geometry()
         self._placer_bouton_vide()

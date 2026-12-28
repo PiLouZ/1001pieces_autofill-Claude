@@ -337,6 +337,9 @@ class TableController:
         _zone.addStretch(1)
         self._raz_zone_layout = _zone
         self.filter_trailing_spacer.setFixedWidth(52)
+        # Place des colonnes facultatives (Catégorie, Notes), qui n'ont pas de filtre
+        self.filter_facultatives_spacer = QWidget()
+        filter_layout.addWidget(self.filter_facultatives_spacer, 1)
         filter_layout.addWidget(self.filter_trailing_spacer)
 
         # Étirement final : actif UNIQUEMENT en replié (pour packer le bouton à gauche).
@@ -388,6 +391,8 @@ class TableController:
         self.table.horizontalHeader().sectionResized.connect(self._on_column_resized)
         # Réaligner les filtres sur les colonnes quand une colonne est redimensionnée
         self.table.horizontalHeader().sectionResized.connect(lambda *a: self._sync_filter_alignment())
+        # … et quand la colonne des n° de ligne s'élargit (100ᵉ ligne)
+        self.table.disposition_changee.connect(self._sync_filter_alignment)
 
         # Appliquer la visibilité des colonnes
         self._apply_column_visibility()
@@ -636,16 +641,20 @@ class TableController:
                 w.setVisible(visible)
         if getattr(self, 'filter_trailing_spacer', None) is not None:
             self.filter_trailing_spacer.setVisible(visible)
+        if getattr(self, 'filter_facultatives_spacer', None) is not None and not visible:
+            self.filter_facultatives_spacer.setVisible(False)
 
         # Gestion de l'étirement : déplié → la colonne 4 prend l'étirement (elle remplit) ;
         # replié → l'étirement final prend le relais pour packer le bouton entonnoir à gauche.
+        # 1000 contre 1 pour la place des colonnes facultatives : le champ prend d'abord
+        # la largeur de sa colonne (son maximum, cf. _sync_filter_alignment).
         layout = getattr(self, 'filter_layout', None)
         f4 = getattr(self, 'filter_widgets', {}).get(4)
         if layout is not None:
             if f4 is not None:
                 idx4 = layout.indexOf(f4)
                 if idx4 >= 0:
-                    layout.setStretch(idx4, 1 if visible else 0)
+                    layout.setStretch(idx4, 1000 if visible else 0)
             ts = getattr(self, '_filter_trailing_stretch_index', -1)
             if ts >= 0:
                 layout.setStretch(ts, 0 if visible else 1)
@@ -674,8 +683,12 @@ class TableController:
             if i == 4:
                 # Colonne en stretch : largeur libre (le filtre stretch via le layout),
                 # sinon une largeur fixe chasserait sans fin le stretch (boucle).
+                # Colonnes facultatives affichées à sa droite : un maximum suffit.
+                suivantes = any(not self.table.isColumnHidden(c) for c in (5, 6))
                 w.setMinimumWidth(0)
-                w.setMaximumWidth(16777215)
+                w.setMaximumWidth(self.table.columnWidth(i) if suivantes else 16777215)
+                if getattr(self, 'filter_facultatives_spacer', None) is not None:
+                    self.filter_facultatives_spacer.setVisible(suivantes and not w.isHidden())
                 continue
             col_w = self.table.columnWidth(i)
             if col_w > 0:
@@ -1831,11 +1844,7 @@ class TableController:
         ou autre), sans casse, tous filtres et recherche confondus ? En cas
         d'échec de la requête : False (le bouton reste proposé, comme avant)."""
         try:
-            lignes = self.db_manager.execute_custom_query(
-                "SELECT 1 FROM appareils WHERE ref_modele = ? COLLATE NOCASE "
-                "OR commercial_ref = ? COLLATE NOCASE OR other_ref = ? COLLATE NOCASE LIMIT 1",
-                [reference, reference, reference])
-            return bool(lignes)
+            return self.db_manager.appareil_existe(reference)
         except Exception as e:
             app_logger.warning(f"Existence de l'appareil « {reference} » non vérifiée : {e}")
             return False

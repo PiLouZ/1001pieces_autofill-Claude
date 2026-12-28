@@ -911,6 +911,10 @@ class DatabaseFichesSiteMixin:
                 tranche).fetchall())
         return resultat
 
+    def _supprimer_produit_site(self, ref_interne: str) -> None:
+        """Dans la transaction de l'appelant (verrou tenu, commit à sa charge)."""
+        self.cursor.execute("DELETE FROM produits_site WHERE ref_interne = ?", [ref_interne])
+
     def _enregistrer_produit_site(self, ref_interne: str, id_product: Optional[int],
                                   ref_piece: str, ean: Optional[str], lu_le: str):
         """Produit du site : le site fait foi (id_product, EAN). Un EAN absent de

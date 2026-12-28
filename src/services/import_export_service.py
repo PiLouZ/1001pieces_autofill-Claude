@@ -45,8 +45,13 @@ class ImportExportService(BaseService):
         # Services requis pour l'injection automatique (seulement les essentiels disponibles)
         self._required_services = [
             'export_manager', 'db_manager',
-            'import_manager', 'file_processing_service', 'table_controller'
+            'import_manager', 'file_processing_service'
         ]
+
+    @property
+    def table_controller(self):
+        """Lu au besoin : la fenêtre crée le tableau après ce service."""
+        return getattr(self.parent_window, 'table_controller', None)
 
     def initialize_services(self):
         """Initialiser les références aux services depuis la fenêtre parent"""

@@ -15,6 +15,7 @@ from ..utils.qt_imports import QApplication, QThread, pyqtSignal
 from .logger import app_logger
 from ..utils.error_handler import handle_ui_operation_errors, handle_database_operation_errors
 from ..utils.text_utils import decouper_refs
+from ..services.proposition_type_fabricant import EcrituresReferences
 from src.utils.pluriel import accorder
 
 
@@ -269,7 +270,7 @@ class ImportManager:
         # construite à la 1ʳᵉ ligne qui ne retrouve rien à l'identique
         self._index_sans_marque = None
         self._appareils_bruts = None
-        self._ecritures_refs = {}   # réf. en minuscules → écritures non tout en majuscules
+        self._ecritures_refs = EcrituresReferences()
 
         # Casse alignée sur la base : marques (v3.82.0, « DELTA » → « Delta ») et
         # types (v3.83.0, « CHAUFFAGE » → « Chauffage »)
@@ -904,7 +905,7 @@ class ImportManager:
         # construite à la 1ʳᵉ ligne qui ne retrouve rien à l'identique
         self._index_sans_marque = None
         self._appareils_bruts = None
-        self._ecritures_refs = {}   # réf. en minuscules → écritures non tout en majuscules
+        self._ecritures_refs = EcrituresReferences()
         # Typage par règle : constats de la session (typés, contredits, hors liste)
         self._typage.reinitialiser()
 
@@ -1219,8 +1220,8 @@ class ImportManager:
 
         Mêmes compteurs que _apply_succession_from_config (un import passe par l'une
         ou l'autre). Seule nuance : `obsolete_marked` compte ici aussi les anciennes
-        d'une lignée, là-bas seulement les cases « Obsolète » cochées. Ces compteurs
-        ne sont affichés nulle part, seulement écrits dans le journal.
+        d'une lignée, là-bas seulement les cases « Obsolète » cochées. Affichés dans
+        le résumé de l'historique (MainWindow._lignes_liaisons).
         """
         try:
             from ..services.import_relations import apply_relations
@@ -2277,11 +2278,8 @@ class ImportManager:
             return
         self._preparer_index_sans_marque(avec_bruts=True)
 
-        def ecritures(ref):
-            return {ref, ref.upper()} | self._ecritures_refs.get(ref.lower(), set())
-        if any(len(ecritures(ref)) > 1 for ref in
-               (device_data.get('ref_modele') or '', device_data.get('commercial_ref') or '')):
-            self._try_auto_complete(device_data, ecritures)
+        if self._ecritures_refs.utiles(device_data):
+            self._try_auto_complete(device_data, self._ecritures_refs)
             self._typer_par_regle(device_data)
 
     def _preparer_index_sans_marque(self, avec_bruts: bool = False) -> None:
@@ -2305,8 +2303,7 @@ class ImportManager:
                 self._appareils_bruts.setdefault(self._cle_brute(rm, rc),
                                                  {'id': ident, 'manufacturer': marque})
                 for ref in (rm, rc):
-                    if ref and ref != ref.upper():
-                        self._ecritures_refs.setdefault(ref.lower(), set()).add(ref)
+                    self._ecritures_refs.ajouter(ref)
 
     def _indexer_sans_marque(self, ident, ref_modele, commercial_ref, marque, type_) -> None:
         index = getattr(self, '_index_sans_marque', None)

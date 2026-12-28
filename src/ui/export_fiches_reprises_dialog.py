@@ -234,6 +234,17 @@ class ExportFichesReprisesDialog(QDialog):
             produits, dossier, un_seul, prog, annule, vers_api=vers_api),
             journal="[Export EveryParts fiches reprises]")
         self._export.progression.connect(self._progresser)
+        # Note d'historique : branchée une fois pour toutes, sans la fenêtre, pour ne pas
+        # être perdue si elle se ferme à l'instant où l'export se termine
+        arret, main_window = self._export.arret, self.main_window
+
+        def noter_la_fin(res, erreur):
+            if res is not None:
+                _noter_historique(main_window, _message(res, dossier))
+            elif arret.is_set():          # fenêtre fermée : elle ne le dira pas
+                _noter_historique(main_window,
+                                  f"Export EveryParts des fiches reprises impossible : {erreur}")
+        self._export.termine.connect(noter_la_fin)
         self._export.termine.connect(self._termine)
         self.barre.setVisible(True)
         self.barre.setRange(0, len(produits))
@@ -257,7 +268,6 @@ class ExportFichesReprisesDialog(QDialog):
         message = _message(res, self.dossier)
         if res.vers_api and res.en_file:
             self.bouton_file.setVisible(True)
-        _noter_historique(self.main_window, message)
         self.charger()
         self.etat.setText(message)
 
@@ -269,11 +279,5 @@ class ExportFichesReprisesDialog(QDialog):
             tache, self._export = self._export, None
             tache.arret.set()
             tache.progression.disconnect()
-            tache.termine.disconnect()
-            main_window, dossier = self.main_window, self.dossier      # la fenêtre n'existera plus
-
-            def noter_la_fin(res, erreur):
-                _noter_historique(main_window, _message(res, dossier) if res is not None
-                                  else f"Export EveryParts des fiches reprises impossible : {erreur}")
-            tache.termine.connect(noter_la_fin)
+            tache.termine.disconnect(self._termine)     # la note d'historique reste branchée
         super().closeEvent(event)

@@ -1,0 +1,43 @@
+# Suite de tests (pytest) sur chaque pull request : Python 3.13, sans écran (offscreen).
+# Aucun secret, aucune base réelle : chaque test crée la sienne, et les réglages sont
+# détournés vers un dossier temporaire (tests/conftest.py).
+#
+# macOS, comme l'ordinateur qui utilise l'application : raccourcis (Cmd), polices et tests
+# propres au Mac. Gratuit tant que le dépôt est public (privé : une minute macOS compte
+# pour dix). Un nouvel envoi sur la même PR annule le passage en cours.
+name: Tests
+
+on:
+  workflow_dispatch:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pytest:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: Dépendances
+        run: python -m pip install -r requirements.txt pytest pytest-qt
+
+      - name: Syntaxe
+        run: python -m compileall -q src
+
+      # faulthandler : un test bloqué (boîte de message modale) dit où, au lieu d'attendre
+      - name: Tests
+        run: python -m pytest -o faulthandler_timeout=60
