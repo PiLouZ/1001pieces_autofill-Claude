@@ -198,6 +198,16 @@ def ecarts():
     res.append(abs(centre - x(t._frozen_view) - t._frozen_view.width() / 2))
     return res
 
+def en_place(lignes, limite=15):
+    # L'ascenseur arrive un instant après les lignes, puis les champs suivent : attendre
+    # cet état, pas une durée (machine lente). Un vrai décalage reste mesuré à la limite.
+    fin = time.time() + limite
+    while time.time() < fin and not (
+            t.rowCount() == lignes and t.verticalScrollBar().isVisible() == (lignes == 115)
+            and max(ecarts()) <= 1):
+        tourner(0.02)
+    tourner(0.1)
+
 res = {'replies': visibles()}
 appliquer(Notes=True)
 res['apres_appliquer'] = visibles()
@@ -210,7 +220,7 @@ for nom, coches in (('Notes', dict(Notes=True)), ('deux', dict(Notes=True, Caté
     appliquer(**coches)
     for type_ in ('Four', 'Hotte'):
         tc.filter_widgets[0].setEditText(type_)
-        tourner(0.5)
+        en_place(5 if type_ == 'Four' else 115)
         res['ecarts'][f'{nom} {type_} {t.rowCount()}'] = max(ecarts())
 print('RESULTAT ' + json.dumps(res), flush=True)
 fen.close()
