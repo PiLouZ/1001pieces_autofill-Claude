@@ -4,6 +4,73 @@ Toutes les modifications notables de ce projet seront documentées dans ce fichi
 
 ---
 
+## [3.121.0] - 2026-12-28 (PR #271 à #284)
+
+Tableau, import et gestionnaire de pièces fiabilisés après un audit du code, menus du clic
+droit refaits et en français, poids et EAN repris du site, références d'appareils
+restaurées.
+
+### Consignes et documentation (PR #271)
+- `CLAUDE.md`, README et pistes d'amélioration corrigés et allégés. Aucun code modifié.
+
+### 2ᵉ libellé automatique : plus de donnée technique d'une autre pièce (PR #272)
+- Un 2ᵉ libellé n'est repris d'une autre pièce que s'il n'ajoute ni chiffre, ni code, ni
+  sigle (`ajoute_donnee_technique`).
+
+### Références d'appareils restaurées, doublons fusionnés (PR #273)
+- `RestaurationReferencesService` et `scripts/restaurer_references.py`. Base : 2 865
+  appareils restaurés et 430 doublons fusionnés le 2026-12-24, rien à relancer.
+
+### Import de plusieurs fichiers : bloc commun réorganisé (PR #274)
+- « Toutes équivalentes » remplit le premier groupe vide avant d'en créer un.
+
+### Menus du clic droit : en français et refaits (PR #275)
+- `src/utils/traduction_qt.py` charge la traduction de Qt au démarrage ;
+  `src/ui/menu_contextuel.py` : composant commun à toutes les fenêtres.
+
+### Fiche 1001pieces : poids et EAN repris du site (PR #276)
+- Les valeurs de l'outil sont rendues avant chaque reprise : rien ne reste de la fiche en
+  ligne choisie juste avant.
+
+### Ménage (PR #277)
+- `pytest.ini` réellement lu (en-tête `[pytest]`) ; dépendance à un `cache_service`
+  inexistant retirée.
+
+### Cinq défauts de l'audit (PR #278)
+- Import : casse des références ignorée quelle que soit la taille du fichier. Un petit
+  import avec des références inconnues prend environ 3 s de plus.
+- Prix d'« Importer depuis Agora » : même règle que la fiche (`prix_saisi`).
+- Suppression de pièces : tout ou rien par pièce, échecs annoncés.
+- Recherche en erreur : plus jamais traitée comme « aucune recherche ».
+- Export des fiches reprises : fermer la fenêtre n'attend plus la fin du traitement.
+
+### Colonnes retenues, un seul accès aux réglages (PR #279)
+- Le tableau suit les colonnes choisies au démarrage ; `src/utils/reglages.py` est le seul
+  accès à `QSettings`. Les tests ne touchent plus les vrais réglages.
+
+### Code mort et règles recopiées (PR #280, #281)
+- `load_data_async` et `USE_ASYNC_LOAD_DATA` retirés ; filtres de colonne lus par
+  `_live_column_filters` seulement.
+- Une seule écriture pour « prête à envoyer » (EveryParts), la TVA, la clé de marque, les
+  fichiers `.env`, l'envoi HTTPS et les compteurs d'import (`src/utils/connexions.py`).
+
+### Tâches de fond des fenêtres (PR #282)
+- `src/ui/tache_fond.py` : un registre et une classe communs. Plus d'erreurs `NoneType` au
+  journal après la fermeture.
+
+### Colonne « Pièces », Compléter, liaisons à l'import (PR #283)
+- La place de « Pièces » et de l'ascenseur est réellement réservée : plus rien dessous.
+- « Compléter » ignore la casse ; le résumé d'import compte successions, équivalences et
+  pièces obsolètes.
+- 15 requêtes SQL déplacées dans `src/data` ; suite de tests lancée sur les PR (GitHub).
+
+### Tableau, gestionnaire et import : douze défauts visibles (PR #284)
+- Recherche ou filtre changé : retour à la page 1. Recherche gardée après « Compléter » ou
+  une suppression ; Annuler et Rétablir retrouvent l'appareil par son identifiant.
+- Copie des seules cellules sélectionnées ; largeurs de colonnes gardées.
+- Gestionnaire : export de toute la sélection, saisie gardée si la référence est refusée, F5.
+- Import : cases « Obsolète » verrouillées, titres de l'aperçu alignés.
+
 ## [3.120.0] - 2026-12-24 (PR #257 à #269)
 
 Caractéristiques du site dans la Fiche 1001pieces, préremplies (marques, puissance,
