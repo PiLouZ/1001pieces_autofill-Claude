@@ -31,10 +31,10 @@ distinctes, seulement MIDEA/Midea (fusionnés depuis).
 """
 
 import re
-import unicodedata
 from typing import Dict, List, Optional, Tuple
 
 from ..core.constants import AliasMarques
+from ..utils.marque_collee import SEPARATEURS, cle_marque
 from .base_service import BaseService
 
 # Au-delà de cette longueur, une valeur tout en capitales est un nom écrit en
@@ -43,15 +43,6 @@ LONGUEUR_MAX_SIGLE = 4
 
 # Colonnes normalisées (nom de colonne SQL fixe : jamais issu d'une saisie)
 COLONNES = ('manufacturer', 'type')
-
-_SEPARATEURS = re.compile(r"[\s\-_.&+']")
-
-
-def cle_marque(valeur: str) -> str:
-    """Clé de comparaison : sans casse, accents, espaces ni ponctuation de liaison."""
-    decomposee = unicodedata.normalize('NFKD', valeur or '')
-    sans_accents = ''.join(c for c in decomposee if not unicodedata.combining(c))
-    return _SEPARATEURS.sub('', sans_accents.lower())
 
 
 def est_en_capitales(valeur: str) -> bool:
@@ -71,7 +62,7 @@ def mettre_en_forme(marque: str) -> str:
     # Chaque segment entre séparateurs (espace, tiret, apostrophe) prend une
     # majuscule initiale ; les séparateurs eux-mêmes sont conservés
     morceaux = re.split(r"([\s\-'])", marque)
-    return ''.join(m[:1].upper() + m[1:].lower() if m and not _SEPARATEURS.fullmatch(m) else m
+    return ''.join(m[:1].upper() + m[1:].lower() if m and not SEPARATEURS.fullmatch(m) else m
                    for m in morceaux)
 
 

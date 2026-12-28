@@ -32,6 +32,7 @@ from PyQt5.QtWidgets import (
 
 from src.core.logger import app_logger
 from src.utils.diff_mots import cote_a_cote, en_ligne
+from src.utils.prestashop.site import euros_ttc_ht
 from .fiche_site_widgets import LONGUEURS_META, JaugeLongueur
 from .indicateur_traitement import IndicateurTraitement
 from .style_manager import StyleManager
@@ -42,12 +43,6 @@ LIBELLES_PASTILLE = {'modifie': "Modifié", 'identique': "Identique", 'nouveau':
 
 def _env_texte(env: str) -> str:
     return "en production" if env == 'production' else f"en {env}"
-
-
-def _euros_ttc(prix_ht: Optional[float]) -> str:
-    if not prix_ht:
-        return ''
-    return f"{prix_ht * 1.2:.2f} € TTC ({prix_ht:.2f} € HT)".replace('.', ',')
 
 
 def _metas(texte: str):
@@ -626,7 +621,7 @@ class CreationFicheDialog(EnvoiFicheDialog):
         self._ajouter_carte(self._carte_simple('nom', "Nom", html.escape(f.nom)))
         sans_prix = not f.prix_ht
         prix = CarteBloc('prix', "Prix", 'sans_prix' if sans_prix else 'nouveau', cochable=False)
-        prix.corps.addWidget(_ligne("0,00 € TTC" if sans_prix else html.escape(_euros_ttc(f.prix_ht))))
+        prix.corps.addWidget(_ligne("0,00 € TTC" if sans_prix else html.escape(euros_ttc_ht(f.prix_ht))))
         if sans_prix:
             prix.corps.addWidget(self._avis("La fiche sera créée <b>sans prix</b>. Elle est créée désactivée : "
                                             "renseignez le prix avant de l'activer."))

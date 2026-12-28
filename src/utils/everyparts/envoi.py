@@ -37,7 +37,7 @@ import math
 import re
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from typing import Callable, Iterable, List, Optional, Sequence, Tuple
+from typing import Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from .base import ENVOYEE, ERREUR, FICHE, MODELE_INCONNU, REPRISE, BaseEveryParts, maintenant_texte
 from .client import TAILLE_LOT, ClientEveryParts, ErreurEveryParts, QuotaEveryParts
@@ -67,6 +67,17 @@ def debut_du_jour(maintenant: Optional[datetime] = None) -> datetime:
     """Minuit du jour (heure locale) : l'import nocturne d'EveryParts est passé."""
     m = maintenant or datetime.now()
     return m.replace(hour=0, minute=0, second=0, microsecond=0)
+
+
+def limite_ajout(maintenant: Optional[datetime] = None) -> str:
+    """Minuit du jour, écrit comme `ajoute_le` : à calculer une fois pour toute la file."""
+    return debut_du_jour(maintenant).strftime('%Y-%m-%d %H:%M:%S')
+
+
+def fiche_prete(p: Dict, limite: str) -> bool:
+    """Règle unique de l'envoi et de la fenêtre : EveryParts connaît déjà le produit, parce
+    que la fiche est reprise du site (déjà sur la boutique) ou ajoutée avant minuit."""
+    return p['origine'] == REPRISE or p['ajoute_le'] < limite
 
 
 # --- Mise en file --------------------------------------------------------------------------
@@ -142,14 +153,14 @@ def appels_estimes(nb_compats: int, nb_synchros: int = 0, nb_produits: int = 0) 
 def a_envoyer(base: BaseEveryParts, forcer: Iterable[int] = (),
               maintenant: Optional[datetime] = None) -> Tuple[List[int], List[int], int]:
     """(produits envoyables, fiches reportées à demain, compatibilités envoyables).
-    Une fiche reprise est envoyable tout de suite : elle est déjà sur la boutique."""
-    minuit = debut_du_jour(maintenant).strftime('%Y-%m-%d %H:%M:%S')
+    `forcer` : produits envoyés sans attendre l'import de la nuit (« Synchro forcée »)."""
+    limite = limite_ajout(maintenant)
     forcer = {int(i) for i in forcer}
     prets, reportes = [], []
     for p in base.produits_en_file():
         if not p['attente']:
             continue
-        if p['id_product'] in forcer or p['origine'] == REPRISE or p['ajoute_le'] < minuit:
+        if p['id_product'] in forcer or fiche_prete(p, limite):
             prets.append(p['id_product'])
         else:
             reportes.append(p['id_product'])

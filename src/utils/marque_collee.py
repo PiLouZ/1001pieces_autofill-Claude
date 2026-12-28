@@ -34,16 +34,20 @@ from ..core.constants import TypesAppareils
 # Une marque de plus de trois mots n'existe pas en base
 _MOTS_MAX = 3
 
-_SEPARATEURS = re.compile(r"[\s\-_.&+']")
+SEPARATEURS = re.compile(r"[\s\-_.&+']")
 
 
 def cle_marque(valeur: str) -> str:
-    """Même clé que `CasseNormalisationService` (sans casse, accents, espaces ni
-    ponctuation de liaison), recopiée ici pour que `utils` ne dépende pas de
-    `services`."""
+    """Clé de comparaison d'une marque ou d'un type : sans casse, accents, espaces ni
+    ponctuation de liaison. Seule écriture de cette règle, utilisée aussi par les
+    services (casse, ménage des marques, restauration des références).
+
+    Deux fonctions du même nom suivent d'autres règles, volontairement :
+    `agora.conversion` (lettres seules) et `lecteur_fiche.lecteur` (garde espaces
+    et tirets)."""
     decomposee = unicodedata.normalize('NFKD', valeur or '')
     sans_accents = ''.join(c for c in decomposee if not unicodedata.combining(c))
-    return _SEPARATEURS.sub('', sans_accents.lower())
+    return SEPARATEURS.sub('', sans_accents.lower())
 
 
 def retirer_marque_collee(reference: Optional[str], marque: Optional[str],

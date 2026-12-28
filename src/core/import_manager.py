@@ -852,7 +852,10 @@ class ImportManager:
 
     @staticmethod
     def _resultats_fichier_vides() -> Dict[str, Any]:
-        """Résultat d'un fichier sans ligne à traiter."""
+        """Compteurs d'un fichier, à zéro (un dictionnaire neuf à chaque appel) :
+        - manual_completion : appareils créés sans Type ET Fabricant ;
+        - duplicates_in_file : doublons ref_modele + commercial_ref inter-fichiers ;
+        - total_lines_extracted : lignes non vides, avant traitement des doublons."""
         return {'total_imported': 0, 'matches_found': 0, 'new_entries': 0,
                 'associations_created': 0, 'associations_existing': 0,
                 'manual_completion': 0, 'duplicates_in_file': 0, 'total_lines_extracted': 0}
@@ -1213,6 +1216,11 @@ class ImportManager:
         """Applique le modèle « par groupes » du nouveau panneau de relations
         (lignées de succession, groupes d'équivalence, courantes externes, obsolètes).
         Non bloquant : un échec ne doit jamais casser un import.
+
+        Mêmes compteurs que _apply_succession_from_config (un import passe par l'une
+        ou l'autre). Seule nuance : `obsolete_marked` compte ici aussi les anciennes
+        d'une lignée, là-bas seulement les cases « Obsolète » cochées. Ces compteurs
+        ne sont affichés nulle part, seulement écrits dans le journal.
         """
         try:
             from ..services.import_relations import apply_relations
@@ -1227,7 +1235,7 @@ class ImportManager:
                     app_logger.info(f"Relation import : {lien}")
             results['succession_created'] = results.get('succession_created', 0) + counts.get('successions', 0)
             results['equivalences_created'] = results.get('equivalences_created', 0) + counts.get('equivalences', 0)
-            results['obsoletes_marked'] = results.get('obsoletes_marked', 0) + counts.get('obsoletes', 0)
+            results['obsolete_marked'] = results.get('obsolete_marked', 0) + counts.get('obsoletes', 0)
             app_logger.info(
                 f"Relations import appliquées : {counts.get('successions', 0)} succession(s), "
                 f"{counts.get('equivalences', 0)} équivalence(s), {counts.get('obsoletes', 0)} obsolète(s)"
@@ -1585,16 +1593,7 @@ class ImportManager:
         # fonction rendrait Config local à TOUTE la fonction (UnboundLocalError sur
         # les usages antérieurs).
 
-        results = {
-            'total_imported': 0,
-            'matches_found': 0,
-            'new_entries': 0,
-            'associations_created': 0,
-            'associations_existing': 0,
-            'manual_completion': 0,  # Appareils créés/mis à jour sans Type ET Fabricant
-            'duplicates_in_file': 0,  # Doublons ref_modele+commercial_ref inter-fichiers
-            'total_lines_extracted': 0  # Total lignes du fichier (avant traitement doublons)
-        }
+        results = ImportManager._resultats_fichier_vides()
         
         # MODIFICATION: Utiliser le set GLOBAL pour détecter les doublons INTER-fichiers
         # Détecter comme doublon des lignes identiques même dans des fichiers différents
@@ -1665,16 +1664,7 @@ class ImportManager:
         (ÉTAPE 3, _ecrire_lot_batch) — ou, en dry_run, comptage des associations
         qui seraient créées (_compter_associations_simulees)."""
 
-        results = {
-            'total_imported': 0,
-            'matches_found': 0,
-            'new_entries': 0,
-            'associations_created': 0,
-            'associations_existing': 0,
-            'manual_completion': 0,
-            'duplicates_in_file': 0,
-            'total_lines_extracted': 0
-        }
+        results = ImportManager._resultats_fichier_vides()
 
         # ÉTAPE 1: Utiliser le cache partagé si fourni, sinon pré-charger (import fichier unique)
         if shared_devices_cache is not None:

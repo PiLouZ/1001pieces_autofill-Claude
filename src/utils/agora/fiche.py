@@ -22,9 +22,9 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Dict, List, Optional, Tuple
 
-from .conversion import sans_accents
+from src.core.constants import Prix
 
-TVA = 1.20
+from .conversion import sans_accents
 
 COLONNES_PRESTASHOP = [
     'Active (0/1)', 'Name *', 'Categories (x,y,z...)', 'Price tax excluded', 'Tax rules ID',
@@ -146,7 +146,7 @@ class FicheSite:
 
     @property
     def prix_ht(self) -> Optional[float]:
-        return round(self.prix_ttc / TVA, 6) if self.prix_ttc else None
+        return round(self.prix_ttc / Prix.TVA, 6) if self.prix_ttc else None
 
     def manques(self) -> List[str]:
         return [nom for nom, v in (("code produit", self.code), ("nom", self.nom),
