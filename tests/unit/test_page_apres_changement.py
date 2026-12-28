@@ -137,6 +137,54 @@ for i in ids[:50]:
 fen._refresh_application()
 res['bornage'] = etat()
 
+# ── Suppression d'appareils pendant une recherche par pièce et un filtre ─────
+from PyQt5.QtCore import QItemSelection, QItemSelectionModel
+service = fen.database_operations_service
+service._confirm_deletion = lambda n, sur_oui: sur_oui()      # « Oui »
+
+def supprimer(lignes):
+    sel = QItemSelection()
+    for l in lignes:
+        sel.select(model.index(l, 0), model.index(l, 3))
+    fen.table.selectionModel().select(sel, QItemSelectionModel.ClearAndSelect)
+    service.delete_selected_devices()
+
+def ecran_egal_base():
+    en_base = dict(db.conn.execute("SELECT id, notes FROM appareils"))
+    return all((model.data(model.index(l, 6)) or '') == (en_base[model.get_db_id(l)] or '')
+               for l in range(model.rowCount()))
+
+def perimetre():
+    fours = all(model.data(model.index(l, 0)) == 'Four' for l in range(model.rowCount()))
+    return [fen.search_input.text(), tc.current_search_term, fours]
+
+attendre_chargement(lambda: (champ_type.setCurrentText('Four'), fen.search_input.setText('PIECE')))
+aller(4)
+res['avant_suppression'] = etat()
+supprime, garde = model.get_db_id(2), model.get_db_id(3)
+model.setData(model.index(3, 6), 'note gardée', Qt.EditRole)
+model.setData(model.index(2, 6), 'note supprimée', Qt.EditRole)
+attendre()
+supprimer([2])
+res['suppression'] = etat()
+res['suppression_perimetre'] = perimetre()
+# Annuler : la suppression ne s'annule pas ; l'action annulée est la dernière
+# saisie, ici sur l'appareil supprimé, puis celle d'avant sur l'appareil gardé
+def notes(i):
+    l = db.conn.execute("SELECT notes FROM appareils WHERE id=?", (i,)).fetchone()
+    return l[0] or '' if l else None
+fen._undo()
+res['annuler_supprime'] = [etat(), notes(supprime), notes(garde), ecran_egal_base()]
+fen._undo()
+res['annuler_garde'] = [etat(), notes(supprime), notes(garde), ecran_egal_base()]
+
+# Dernière page vidée : retour à celle d'avant
+aller(tc.total_pages)
+res['derniere_page'] = etat()
+supprimer(range(model.rowCount()))
+res['derniere_page_videe'] = etat()
+res['derniere_page_perimetre'] = perimetre()
+
 print('RESULTAT' + json.dumps(res))
 sys.stdout.flush()
 os._exit(0)
@@ -193,3 +241,29 @@ def test_page_ramenee_si_des_appareils_disparaissent(res):
     e = res['bornage']
     assert (e['total'], e['page'], e['champ']) == (350, 18, '18')
     assert e['lignes'] == 10
+
+
+# ── Suppression ──────────────────────────────────────────────────────────────
+
+def test_supprimer_garde_la_recherche_le_filtre_et_la_page(res):
+    assert (res['avant_suppression']['total'], res['avant_suppression']['page']) == (125, 4)
+    e = res['suppression']
+    assert (e['total'], e['page'], e['champ'], e['lignes']) == (124, 4, '4', 20)
+    assert res['suppression_perimetre'] == ['PIECE', 'PIECE', True]
+
+
+def test_supprimer_toute_la_derniere_page(res):
+    assert (res['derniere_page']['page'], res['derniere_page']['lignes']) == (7, 4)
+    e = res['derniere_page_videe']
+    assert (e['total'], e['page'], e['champ'], e['lignes']) == (120, 6, '6', 20)
+    assert res['derniere_page_perimetre'] == ['PIECE', 'PIECE', True]
+
+
+def test_annuler_apres_une_suppression(res):
+    """Rien ne ressuscite ni ne déborde sur l'appareil qui a pris la ligne."""
+    e, supprime, garde, ecran_juste = res['annuler_supprime']
+    assert (e['total'], e['page']) == (124, 4)
+    assert (supprime, garde, ecran_juste) == (None, 'note gardée', True)
+    e, supprime, garde, ecran_juste = res['annuler_garde']
+    assert (e['total'], e['page']) == (124, 4)
+    assert (supprime, garde, ecran_juste) == (None, '', True)

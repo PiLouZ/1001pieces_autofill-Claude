@@ -418,9 +418,10 @@ class DatabaseOperationsService(BaseService):
         if deleted_count > 0:
             app_logger.info(f"Suppression réussie: {deleted_count} appareils")
 
-            # Recharger la table
-            if hasattr(self.parent_window, 'table_controller') and self.parent_window.table_controller:
-                self.parent_window.table_controller.load_data()
+            # Recharger la table, recherche en cours gardée (filtres et page aussi)
+            controleur = getattr(self.parent_window, 'table_controller', None)
+            if controleur:
+                controleur.load_data(controleur.current_search_term)
 
             # Mettre à jour le bouton lignes incomplètes après suppression
             # Forcer l'invalidation du cache du service incomplete_button
