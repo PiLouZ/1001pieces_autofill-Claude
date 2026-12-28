@@ -573,12 +573,6 @@ class ExportManagerService:
             terms.extend(group.get('terms', []))
         return terms
     
-    def _get_multi_reference_terms(self) -> Optional[List[str]]:
-        """Récupérer les termes de référence multiple"""
-        if hasattr(self.main_window, '_get_multi_reference_terms'):
-            return self.main_window._get_multi_reference_terms()
-        return None
-    
     def donnees_tableau(self) -> List:
         """Lignes de la recherche courante, au périmètre du tableau (bandeaux et
         filtres de colonnes) : celles des boutons HTML Marques / Détails."""
@@ -598,25 +592,9 @@ class ExportManagerService:
         )
     
     def _get_active_column_filters(self) -> Dict[int, str]:
-        """Récupérer les filtres de colonnes actifs"""
-        from ..utils.qt_imports import QComboBox
-        
-        column_filters = {}
-        
-        if (hasattr(self.main_window, 'table_controller') and 
-            hasattr(self.main_window.table_controller, 'filter_widgets')):
-            
-            for col_idx, filter_widget in self.main_window.table_controller.filter_widgets.items():
-                if filter_widget is not None:
-                    if isinstance(filter_widget, QComboBox):
-                        filter_text = filter_widget.currentText().strip()
-                    else:  # QLineEdit
-                        filter_text = filter_widget.text().strip()
-                    
-                    if filter_text:
-                        column_filters[col_idx] = filter_text
-        
-        return column_filters
+        """Filtres de colonne saisis : la lecture du tableau, jamais recopiée ici"""
+        tc = getattr(self.main_window, 'table_controller', None)
+        return tc._live_column_filters() if tc is not None else {}
     
     def _add_to_history(self, message: str) -> None:
         """Ajouter un message à l'historique"""

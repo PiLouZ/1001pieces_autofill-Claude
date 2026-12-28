@@ -40,6 +40,7 @@ from ..data.filtre_traitement import (
 from ..services.pieces_count_service import PiecesCountService
 from .menu_contextuel import Entree, abreger, ouvrir_menu
 from .pieces_list_service import PieceRelationsPopup
+from .raz_filtres import texte_filtre
 from .style_manager import StyleManager
 
 # Déplacée dans combo_recherche.py (réutilisée par la fiche PrestaShop) ; nom gardé ici.
@@ -47,7 +48,7 @@ from .combo_recherche import ComboFiltreColonne  # noqa: E402,F401
 
 
 class DatabaseQueryWorker(QThread):
-    """Worker thread pour les requêtes DB async - Phase 2c"""
+    """Fil de fond du préchargement de la page suivante (_execute_prefetch)"""
 
     # Signaux pour communication avec UI thread
     data_loaded = pyqtSignal(list)  # Données chargées
@@ -137,16 +138,10 @@ class TableController:
         self.pending_search_term = None
         self.current_search_term = None  # Terme de recherche persistant pour pagination
 
-        # Phase 2c: Worker thread pour async operations
-        self.query_worker = None
-        self.loading_in_progress = False
         # Compteur d'écritures de la base au début du dernier chargement : le
         # retour sur la fenêtre principale recharge le tableau s'il a bougé
         # (RafraichissementTableauService)
         self.ecritures_au_chargement = None
-        # Dernière demande de recherche async mise en attente pendant un chargement
-        # (coalescing) — rejouée à la fin du worker courant.
-        self._pending_async_request = None
 
         # Historique des recherches (max 10, le plus récent en premier)
         self.search_history = []
@@ -154,7 +149,7 @@ class TableController:
 
         # Préchargement page suivante
         self.prefetch_cache = {}  # {cache_key: records}
-        self.prefetch_worker = None  # Worker distinct de query_worker pour ne pas bloquer load_data_async
+        self.prefetch_worker = None
         self._prefetch_db_manager = None  # Connexion SQLite dédiée au prefetch (évite partage de connexion)
 
         # Vider le cache de préchargement à chaque invalidation (ajout/modif/suppression)
@@ -881,15 +876,7 @@ class TableController:
             offset = (self.current_page - 1) * self.page_size
 
         # Obtenir les filtres de colonnes
-        column_filters = {}
-        for col_idx, filter_widget in self.filter_widgets.items():
-            if filter_widget is not None:  # Skip removed filters
-                if isinstance(filter_widget, QComboBox):
-                    filter_text = filter_widget.currentText().strip()
-                else:  # QLineEdit
-                    filter_text = filter_widget.text().strip()
-                if filter_text:
-                    column_filters[col_idx] = filter_text
+        column_filters = self._live_column_filters()
 
         # Ajouter le filtre des lignes incomplètes si activé
         incomplete_filter = self._current_incomplete_filter()
@@ -1017,181 +1004,6 @@ class TableController:
             f"Recherche terminée : {total} {resultats}{suffixe}",
             Config.SEARCH_STATUS_MESSAGE_TIMEOUT
         )
-
-    @handle_database_operation_errors(return_value=None, log_prefix="Erreur démarrage load_data_async")
-    def load_data_async(self, search_term: str = None, is_search: bool = False):
-        """Version asynchrone de load_data() - Phase 2c
-
-        ATTENTION: Même logique que load_data() mais avec requête DB en arrière-plan
-        pour éviter le gel de l'UI. Résultats identiques garantis.
-        """
-        import time
-        start_time = time.time()
-
-        # Empêcher les requêtes multiples simultanées, mais NE PAS abandonner la
-        # demande : on mémorise la dernière (coalescing) pour la rejouer dès que le
-        # worker courant se termine. Sinon, une recherche tapée pendant qu'une
-        # requête tourne encore était silencieusement perdue → le tableau gardait
-        # les anciens résultats (notamment « aucun résultat » jamais affiché).
-        if self.loading_in_progress:
-            self._pending_async_request = (search_term, is_search)
-            app_logger.debug("Requête async déjà en cours — demande mise en attente (coalescing)")
-            return
-
-        # IDENTIQUE à load_data() - même logique de préparation
-        self.current_search_term = search_term
-        self._noter_ecritures()
-
-        # Réinitialiser le tri pour nouvelle recherche (même logique)
-        if (is_search and
-            search_term != getattr(self, 'previous_search_term', None) and
-            not getattr(self, '_sorting_in_progress', False)):
-            self.current_sort_column = -1
-            self.current_sort_order = Qt.AscendingOrder
-            self.previous_search_term = search_term
-
-        # Calculer pagination (même logique)
-        if self.page_size == -1:
-            limit = None
-            offset = None
-        else:
-            limit = self.page_size
-            offset = (self.current_page - 1) * self.page_size
-
-        # Obtenir filtres colonnes (même logique)
-        column_filters = {}
-        for col_idx, filter_widget in self.filter_widgets.items():
-            if filter_widget is not None:
-                if isinstance(filter_widget, QComboBox):
-                    filter_text = filter_widget.currentText().strip()
-                else:
-                    filter_text = filter_widget.text().strip()
-                if filter_text:
-                    column_filters[col_idx] = filter_text
-
-        # Filtre de la barre d'état (même logique)
-        incomplete_filter = self._current_incomplete_filter()
-        ids_epingles = self._ids_epingles_pour(search_term, column_filters, incomplete_filter)
-        self._filtres_dernier_chargement = dict(column_filters)
-        modele = getattr(self, 'model', None)
-        if modele is not None and hasattr(modele, 'set_ids_epingles'):
-            modele.set_ids_epingles(ids_epingles)
-
-        # DIFFÉRENCE: Nettoyer thread précédent s'il existe
-        if self.query_worker is not None:
-            self.query_worker.quit()
-            self.query_worker.wait()
-            self.query_worker = None
-
-        # Créer et configurer le worker thread
-        sort_order_str_async = "ASC" if self.current_sort_order == Qt.AscendingOrder else "DESC"
-        self.query_worker = DatabaseQueryWorker(
-            self.db_manager,
-            search_term,
-            column_filters,
-            limit,
-            offset,
-            self.current_sort_column,
-            sort_order_str_async,
-            incomplete_filter,
-            ids_epingles
-        )
-
-        # Connecter les signaux
-        self.query_worker.data_loaded.connect(self._on_async_data_loaded)
-        self.query_worker.error_occurred.connect(self._on_async_error)
-
-        # Marquer comme en cours et démarrer
-        self.loading_in_progress = True
-
-        # Optionnel: Indicateur visuel de chargement
-        if hasattr(self.parent_window, 'statusbar'):
-            self.parent_window.statusbar.showMessage("Chargement des données…")
-
-        self.query_worker.start()
-
-        # Log de performance pour comparaison
-        prep_time = (time.time() - start_time) * 1000
-        app_logger.debug(f"load_data_async préparé en {prep_time:.1f}ms (worker démarré)")
-
-    @handle_ui_operation_errors(return_value=None, log_prefix="Erreur _on_async_data_loaded")
-    def _on_async_data_loaded(self, records):
-        """Callback quand les données async sont chargées"""
-        # IDENTIQUE à load_data() - même logique de remplissage
-        if records is None:
-            records = []
-
-        # Compter total pour pagination (même logique que sync)
-        if not hasattr(self, '_counting_in_progress'):
-            # Utiliser count_data avec fallback sur len(records) si échec
-            count_result = self.db_manager.count_data(
-                self.current_search_term,
-                self.filter_widgets,
-                self._current_incomplete_filter(),
-                ids_epingles=list(getattr(self, '_ids_epingles', ()))
-            )
-            self.total_rows = count_result if count_result is not None else len(records)
-
-        # Calculer pagination (même logique)
-        if self.page_size == -1:
-            self.total_pages = 1
-            self.current_page = 1
-        else:
-            self.total_pages = max(1, (self.total_rows + self.page_size - 1) // self.page_size)
-            if self.current_page > self.total_pages:
-                self.current_page = self.total_pages
-
-        # Remplir tableau (même logique que sync)
-        if self.total_rows > 1000:
-            self.parent_window.table_fill_service.fill_table_chunked(self.table, records, None, self.current_search_term)
-        else:
-            self.parent_window.table_fill_service.fill_table_standard(self.table, records, None, self.current_search_term)
-
-        # Mettre à jour contrôles (même logique)
-        self._update_pagination_controls()
-        self._update_sort_indicators()
-
-        # Init valeurs précédentes (même logique)
-        if hasattr(self.parent_window, '_init_previous_values'):
-            self.parent_window._init_previous_values()
-
-        # Panneau pièces : vider si aucune ligne sélectionnée (même logique que load_data)
-        if self.table.currentRow() < 0 and hasattr(self.parent_window, 'pieces_panel_service'):
-            self.parent_window.pieces_panel_service.update_pieces_panel()
-
-        self._maj_action_tableau_vide()
-
-        # Nettoyer et finaliser
-        self.loading_in_progress = False
-        if hasattr(self.parent_window, 'statusbar'):
-            self.parent_window.statusbar.showMessage(f"{len(records)} lignes chargées", Config.STATUS_MESSAGE_TIMEOUT)
-
-        app_logger.debug(f"load_data_async terminé: {len(records)} résultats")
-
-        # Rejouer la dernière demande mise en attente pendant ce chargement (coalescing)
-        self._drain_pending_async_request()
-
-    def _drain_pending_async_request(self):
-        """Relance la dernière recherche async mise en attente pendant qu'une autre
-        tournait. Garantit que la DERNIÈRE demande de l'utilisateur gagne toujours,
-        sans relancer les requêtes intermédiaires (une seule en attente à la fois)."""
-        pending = getattr(self, '_pending_async_request', None)
-        if pending is not None:
-            self._pending_async_request = None
-            search_term, is_search = pending
-            self.load_data_async(search_term, is_search)
-
-    def _on_async_error(self, error_msg):
-        """Callback en cas d'erreur async"""
-        app_logger.error(f"Erreur requête async: {error_msg}")
-        self.loading_in_progress = False
-        self.table.setRowCount(0)
-        if hasattr(self.parent_window, 'statusbar'):
-            self.parent_window.statusbar.showMessage(f"Erreur DB : {error_msg}", Config.STATUS_MESSAGE_TIMEOUT)
-
-        # Rejouer la dernière demande mise en attente même après une erreur, sinon
-        # l'UI resterait bloquée sur l'ancien contenu jusqu'au prochain rafraîchissement.
-        self._drain_pending_async_request()
 
     @handle_table_operations_errors(log_prefix="Erreur application visibilité colonnes")
     def _apply_column_visibility(self):
@@ -1888,14 +1700,14 @@ class TableController:
         return genre_du_filtre(self._current_incomplete_filter()) == INCOMPLETES
 
     def _live_column_filters(self) -> dict:
-        """Filtres de colonne actuellement saisis (même logique que load_data),
-        utilisés pour que la vérification d'existence de cellule vide respecte
-        exactement le même périmètre que ce qui est affiché à l'écran."""
+        """Filtres de colonne actuellement saisis : {colonne: texte}.
+
+        SEULE lecture des champs de filtre : chargement du tableau, export et
+        navigation passent par ici, donc portent sur le même périmètre."""
         column_filters = {}
         for col_idx, filter_widget in self.filter_widgets.items():
             if filter_widget is not None:
-                filter_text = (filter_widget.currentText() if isinstance(filter_widget, QComboBox)
-                                else filter_widget.text()).strip()
+                filter_text = texte_filtre(filter_widget)
                 if filter_text:
                     column_filters[col_idx] = filter_text
         return column_filters
@@ -2599,26 +2411,22 @@ class TableController:
     
     @handle_ui_operation_errors(return_value=None, log_prefix="Erreur nettoyage widgets")
     def stop_workers(self):
-        """Arrêter proprement les QThread de fond (query + prefetch) avant la
-        fermeture de la base. Indispensable au moment du quit : un worker encore
-        en cours d'écriture sur la connexion partagée au moment où le process se
-        termine est un risque de corruption de la base. Bloque jusqu'à la fin de
-        chaque worker (les requêtes sont courtes). Idempotent."""
+        """Arrêter proprement le fil de préchargement avant la fermeture de la
+        base. Bloque jusqu'à la fin de sa requête (elles sont courtes). Idempotent."""
         if hasattr(self, 'prefetch_timer') and self.prefetch_timer is not None:
             try:
                 self.prefetch_timer.stop()
             except Exception as exc:
                 app_logger.debug(f"Arrêt du minuteur de préchargement : {exc}")
-        for attr in ('query_worker', 'prefetch_worker'):
-            worker = getattr(self, attr, None)
-            if worker is not None:
-                try:
-                    if worker.isRunning():
-                        worker.quit()
-                        worker.wait()
-                except Exception as exc:
-                    app_logger.debug(f"Arrêt d'un worker de préchargement : {exc}")
-                setattr(self, attr, None)
+        worker = getattr(self, 'prefetch_worker', None)
+        if worker is not None:
+            try:
+                if worker.isRunning():
+                    worker.quit()
+                    worker.wait()
+            except Exception as exc:
+                app_logger.debug(f"Arrêt d'un worker de préchargement : {exc}")
+            self.prefetch_worker = None
 
     def cleanup(self):
         """Nettoyage sécurisé des widgets Qt pour éviter les erreurs de destruction"""

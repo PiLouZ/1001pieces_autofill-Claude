@@ -69,7 +69,8 @@ def faire_clignoter(widgets) -> List[VoileRaz]:
     return voiles
 
 
-def _texte_filtre(widget) -> str:
+def texte_filtre(widget) -> str:
+    """Texte saisi dans un champ de filtre (liste Type / Marque ou champ texte)."""
     if isinstance(widget, QComboBox):
         return widget.currentText().strip()
     return widget.text().strip()
@@ -87,7 +88,7 @@ def vider_filtres_colonne(controleur) -> Tuple[List[str], List[QWidget]]:
         if widget is None:
             continue
         try:
-            texte = _texte_filtre(widget)
+            texte = texte_filtre(widget)
             if texte:
                 entete = (Config.UI_HEADERS[col] if col < len(Config.UI_HEADERS)
                           else f"Colonne {col + 1}")

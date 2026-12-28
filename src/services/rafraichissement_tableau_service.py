@@ -203,7 +203,7 @@ class RafraichissementTableauService(BaseService):
     def _moment_propice(self) -> bool:
         """Pas de rechargement sous les pieds de l'utilisateur : fenêtre
         active, aucune boîte modale ni menu ouvert, aucune cellule en cours
-        d'édition, aucun chargement en cours."""
+        d'édition. (Le chargement du tableau est synchrone : rien à attendre.)"""
         mw = self.main_window
         if not mw.isActiveWindow():
             return False
@@ -212,7 +212,4 @@ class RafraichissementTableauService(BaseService):
         table = getattr(mw, 'table', None)
         if table is None or table.state() == QAbstractItemView.EditingState:
             return False
-        tc = getattr(mw, 'table_controller', None)
-        if tc is None or getattr(tc, 'loading_in_progress', False):
-            return False
-        return True
+        return getattr(mw, 'table_controller', None) is not None
