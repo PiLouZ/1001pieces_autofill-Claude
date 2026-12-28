@@ -37,6 +37,7 @@ from pathlib import Path
 # Helpers et utilitaires refactorisés
 from .message_helper import MessageHelper
 from ..utils.apparence_claire import imposer_apparence_claire
+from ..utils.traduction_qt import installer_traduction_francaise
 from ..utils.ouverture_modale import ouvrir_modal
 from ..utils.error_handler import (
     handle_database_errors,
@@ -4218,6 +4219,8 @@ def main():
     app = QApplication(sys.argv)
     # Avant toute fenêtre : pas de thème sombre, même si le Mac est en sombre.
     imposer_apparence_claire()
+    # Menus du clic droit et boutons intégrés à Qt : en français.
+    installer_traduction_francaise(app)
 
     # Supprimer les warnings macOS inutiles
     app.setAttribute(Qt.AA_DontShowIconsInMenus, False)

@@ -74,6 +74,7 @@ def test_posee_avant_la_fenetre_principale(monkeypatch):
     monkeypatch.setattr(m, 'QApplication', MagicMock(side_effect=lambda *_: ordre.append('app') or MagicMock()))
     monkeypatch.setattr(m, 'QIcon', MagicMock())
     monkeypatch.setattr(m, 'imposer_apparence_claire', lambda: ordre.append('clair'))
+    monkeypatch.setattr(m, 'installer_traduction_francaise', lambda app: ordre.append('francais'))
     monkeypatch.setattr(m, '_safe_launch_main_window', lambda app: ordre.append('fenetre'))
     m.main()
-    assert ordre == ['app', 'clair', 'fenetre']
+    assert ordre == ['app', 'clair', 'francais', 'fenetre']
