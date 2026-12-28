@@ -1362,7 +1362,9 @@ class FicheSiteDialog(QDialog):
 
     def _reprendre_code_du_site(self, produit):
         """Fiche déjà en ligne : son code produit (référence PrestaShop = Cogilog) fait foi.
-        Le code d'avant est gardé, pour revenir dessus si l'on choisit une autre fiche."""
+        Le code d'avant est gardé, pour revenir dessus si l'on choisit une autre fiche : il
+        est rendu avant chaque reprise, rien ne reste de la fiche choisie juste avant."""
+        self._rendre_code_d_origine()
         code_site = (produit.reference or '').strip()
         code = self.champ_code.text().strip()
         if not code_site or code_site == code:
@@ -1385,7 +1387,8 @@ class FicheSiteDialog(QDialog):
 
     def _reprendre_prix_du_site(self, produit):
         """Fiche déjà en ligne : son prix (HT sur le site, mis en TTC) remplit le champ Prix,
-        sauf s'il est nul. Le prix d'avant est gardé, comme le code produit."""
+        sauf s'il est nul. Le prix d'avant est gardé et rendu, comme le code produit."""
+        self._rendre_prix_d_origine()
         ttc = produit.prix_ttc
         texte = self.champ_prix.text().strip()
         if not ttc or _prix(texte) == ttc:
@@ -1407,7 +1410,9 @@ class FicheSiteDialog(QDialog):
 
     def _reprendre_fabricant_du_site(self, produit):
         """Fiche déjà en ligne : son fabricant remplit le champ Fabricant, sauf si elle
-        n'en a pas (ou un inconnu des référentiels). Celui d'avant est gardé, comme le prix."""
+        n'en a pas (ou un inconnu des référentiels). Celui d'avant est gardé et rendu, comme
+        le prix."""
+        self._rendre_fabricant_d_origine()
         nom = self.referentiels.nom_fabricant(produit.id_fabricant) if self.referentiels else ''
         texte = self.champ_fabricant.currentText().strip()
         if not nom or nom == texte:

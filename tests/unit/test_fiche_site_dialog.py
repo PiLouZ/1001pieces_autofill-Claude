@@ -524,6 +524,27 @@ def test_ean_du_site_invalide_signale_sans_bloquer(qapp, monkeypatch):
     d.close()
 
 
+def test_rien_ne_reste_de_la_fiche_choisie_avant(qapp, monkeypatch):
+    """D'une fiche en ligne à une autre à 0 €, sans fabricant ni référence : retour aux
+    valeurs de l'outil, jamais celles de la première fiche."""
+    from src.utils.prestashop.site import ProduitSite
+    d = _dialogue_prix(monkeypatch, [ProduitSite(1, 'XXAAA11', True, 'A', 25.0, 6),
+                                     ProduitSite(2, '', True, 'B', 0.0, None)])
+    d.referentiels.fabricants['Beko'] = 6
+    _choisir(d, 1)
+    assert (d.champ_code.text(), d.champ_prix.text(), d.champ_fabricant.currentText()) == (
+        'XXAAA11', '30,00', 'Beko')
+    _choisir(d, 2)
+    assert (d.champ_code.text(), d.champ_prix.text(), d.champ_fabricant.currentText()) == (
+        'S13FAA2768EZ', '24,90', '')
+    assert d.fiche.code == 'S13FAA2768EZ'
+    _choisir(d, 1)
+    d.champ_prix.setText('29')                  # retouché à la main : gardé
+    _choisir(d, 2)
+    assert d.champ_prix.text() == '29'
+    d.close()
+
+
 def test_poids_du_site_au_gramme_reste_identique():
     """Le site garde 6 décimales, le champ 3 : la reprise ne crée pas de fausse différence."""
     from src.ui.agora_fiche import _kilos, _poids
