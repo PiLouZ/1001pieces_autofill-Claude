@@ -35,6 +35,9 @@ from pathlib import Path
 
 # Helpers et utilitaires refactorisés
 from .message_helper import MessageHelper
+from .message_annulation import (
+    AFFICHE, HORS_TABLEAU, REFUSE, SUPPRIME, ResultatCellule, message_annulation,
+)
 from .menu_contextuel import Entree, abreger, entree_copier, ouvrir_menu, position_globale
 from ..utils.apparence_claire import imposer_apparence_claire
 from ..utils.traduction_qt import installer_traduction_francaise
@@ -2102,42 +2105,74 @@ class MainWindow(QMainWindow):
 
     def _apply_undo_action(self, action: Dict[str, Any]):
         """Appliquer une action d'annulation"""
-        if action['type'] == 'cell_edit':
-            row, col = action['row'], action['col']
-            self._apply_undo_redo_cell(row, col, action['old_value'], action.get('db_id'),
-                                       self._safe_update_db_for_undo)
-        elif action['type'] == 'cell_edits':
-            # Valeur donnée à toute une sélection : défaite d'un seul Cmd+Z
-            for sous_action in reversed(action['actions']):
-                self._apply_undo_action(sous_action)
+        # Valeur donnée à toute une sélection (cell_edits) : défaite d'un seul Cmd+Z
+        self._appliquer_annulation(list(reversed(self._cellules_action(action))),
+                                   'old_value', self._safe_update_db_for_undo)
 
     def _apply_redo_action(self, action: Dict[str, Any]):
         """Appliquer une action de rétablissement"""
-        if action['type'] == 'cell_edit':
-            row, col = action['row'], action['col']
-            self._apply_undo_redo_cell(row, col, action['new_value'], action.get('db_id'),
-                                       self._safe_update_db_for_redo)
-        elif action['type'] == 'cell_edits':
-            for sous_action in action['actions']:
-                self._apply_redo_action(sous_action)
+        self._appliquer_annulation(self._cellules_action(action),
+                                   'new_value', self._safe_update_db_for_redo, retablir=True)
 
-    def _apply_undo_redo_cell(self, row: int, col: int, value: str, db_id, db_updater) -> None:
-        """Tronc commun undo/redo : écriture silencieuse + mise à jour DB + UI.
+    @staticmethod
+    def _cellules_action(action: Dict[str, Any]) -> list:
+        """Les modifications de cellule d'une action, simple ou groupée, dans l'ordre de saisie"""
+        if action['type'] == 'cell_edits':
+            return list(action['actions'])
+        return [action] if action['type'] == 'cell_edit' else []
 
-        `row` date de la saisie : après un tri, une recherche ou un changement de
-        page, un autre appareil occupe cette ligne. On retrouve donc l'appareil par
-        son id ; s'il n'est plus affiché, seule la base change."""
-        if db_id:
-            row = self.table_controller.find_row_by_db_id(db_id)
-        if row is not None:
-            self._set_cell_value_in_table(row, col, value)
-            self.previous_values[(row, col)] = value
-        if db_id:
-            db_updater(db_id, col, value)
+    def _appliquer_annulation(self, cellules: list, cle_valeur: str, db_updater,
+                              retablir: bool = False) -> None:
+        """Tronc commun undo/redo : base, tableau, compteurs, puis un seul message si
+        tout ne se voit pas dans le tableau (qui garde page, recherche et filtre)."""
+        if not cellules:
+            return
+        ids = [c['db_id'] for c in cellules if c.get('db_id')]
+        # None : lecture échouée, on ne conclut pas à une suppression
+        existants = self.db_manager.lire_appareils_par_id(ids) if ids else {}
+        resultats = []
+        for cellule in cellules:
+            db_id, col = cellule.get('db_id'), cellule['col']
+            if db_id and existants is not None and db_id not in existants:
+                sort = SUPPRIME
+            else:
+                sort = self._apply_undo_redo_cell(cellule['row'], col, cellule[cle_valeur],
+                                                  db_id, db_updater)
+            resultats.append(ResultatCellule(db_id, self._get_column_display_name(col), sort))
+
         self._update_toolbar_states()
         self._update_incomplete_button_visibility()
         if hasattr(self, 'duplicate_indicator_service'):
             self.duplicate_indicator_service.schedule_update()
+
+        if any(r.sort != AFFICHE for r in resultats):
+            # Colonnes citées dans l'ordre du tableau (l'annulation remonte la saisie)
+            resultats = [r for _, r in sorted(zip((c['col'] for c in cellules), resultats),
+                                              key=lambda paire: paire[0])]
+            # Relu après l'écriture : une référence annulée est nommée telle que redevenue.
+            # Même libellé que l'historique : « réf. modèle - réf. commerciale »
+            lus = self.db_manager.lire_appareils_par_id(ids) or {}
+            libelles = {i: " - ".join(r.strip() for r in (v[2] or '', v[3] or '') if r.strip())
+                        for i, v in lus.items()}
+            self.statusbar.showMessage(message_annulation(resultats, libelles, retablir),
+                                       Config.SEARCH_STATUS_MESSAGE_TIMEOUT)
+
+    def _apply_undo_redo_cell(self, row: int, col: int, value: str, db_id, db_updater) -> str:
+        """Écrire une cellule en base puis, si l'appareil est affiché, dans le tableau.
+        Renvoie le sort de la cellule (voir message_annulation).
+
+        `row` date de la saisie : après un tri, une recherche ou un changement de
+        page, un autre appareil occupe cette ligne. On retrouve donc l'appareil par
+        son id. Écriture refusée : le tableau garde la valeur restée en base."""
+        if db_id:
+            if not db_updater(db_id, col, value):
+                return REFUSE
+            row = self.table_controller.find_row_by_db_id(db_id)
+        if row is None:
+            return HORS_TABLEAU
+        self._set_cell_value_in_table(row, col, value)
+        self.previous_values[(row, col)] = value
+        return AFFICHE
 
     def _fill_empty_fields(self):
         """Compléter les champs vides - Version refactorisée Phase 2.5c"""
