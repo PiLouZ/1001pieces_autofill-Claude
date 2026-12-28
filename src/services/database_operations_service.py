@@ -29,7 +29,6 @@ class DatabaseOperationsService(BaseService):
         # Services requis pour l'injection automatique (seulement les essentiels disponibles)
         self._required_services = [
             'db_manager',
-            'cache_service'
         ]
 
         # État interne
@@ -116,11 +115,6 @@ class DatabaseOperationsService(BaseService):
 
             QTimer.singleShot(100, update_incomplete_button)  # 100ms de délai
 
-            # Invalider le cache
-            cache_service = getattr(self, 'cache_service', None)
-            if cache_service:
-                cache_service.invalidate_all("nouvel appareil ajouté")
-
             # Ajouter à l'historique
             if self.user_interaction_service:
                 self.user_interaction_service.add_to_history(
@@ -180,21 +174,13 @@ class DatabaseOperationsService(BaseService):
 
     def _cleanup_after_batch_save(self):
         """Nettoyer après sauvegarde batch (toujours exécuté)"""
-        # Reprendre l'invalidation du cache
-        cache_service = getattr(self, 'cache_service', None)
-        if cache_service:
-            cache_service.resume_invalidation(force_invalidate=True)
         self.save_in_progress = False
 
     @handle_database_operation_errors(return_value=False, log_prefix="Erreur exécution sauvegarde batch")
     def _safe_perform_batch_save(self, updates_by_db_id):
         """Exécuter la sauvegarde batch sans try/catch"""
-        # Suspendre l'invalidation du cache pendant la sauvegarde
-        cache_service = getattr(self, 'cache_service', None)
-        if cache_service:
-            cache_service.suspend_invalidation("sauvegarde batch")
-
-        # Effectuer les mises à jour en base
+        # Effectuer les mises à jour en base (DatabaseManager vide lui-même le cache
+        # de recherche, comme pour l'ajout et la suppression)
         success = self.db_manager.update_multiple_cells_batch(updates_by_db_id)
 
         if success:
@@ -448,11 +434,6 @@ class DatabaseOperationsService(BaseService):
                     self.parent_window._update_incomplete_button_visibility()
 
             QTimer.singleShot(100, update_incomplete_button)  # 100ms de délai
-
-            # Invalider le cache
-            cache_service = getattr(self, 'cache_service', None)
-            if cache_service:
-                cache_service.invalidate_all("appareils supprimés")
 
             # Ajouter à l'historique
             if self.user_interaction_service and devices_info:

@@ -88,15 +88,15 @@ tests/
 
 ## Phase 0 — Préparation
 
-**Statut** : ⬜ À faire · **Durée estimée** : 30 min · **Risque** : Zéro
+**Statut** : ✅ Fait · **Durée estimée** : 30 min · **Risque** : Zéro
 
 ### Tâches
 
-- [ ] Ajouter dans `src/core/config.py` :
+- [x] Ajouter dans `src/core/config.py` :
   ```python
   USE_TABLE_VIEW = False  # Migration QTableView — Phase 5 — NE PAS ACTIVER EN PROD
   ```
-- [ ] Créer `tests/test_table_model.py` avec les cas de test suivants (à écrire *avant* la Phase 1) :
+- [x] Créer `tests/test_table_model.py` avec les cas de test suivants (à écrire *avant* la Phase 1) :
   - `test_load_records_emits_model_reset`
   - `test_data_display_role_returns_string`
   - `test_data_user_role_returns_db_id`
@@ -340,7 +340,7 @@ else:
 
 ## Phase 4a — `cell_editing_service.py` (11 accès)
 
-**Statut** : ⬜ À faire · **Durée estimée** : 30 min · **Risque** : Faible
+**Statut** : ✅ Fait · **Durée estimée** : 30 min · **Risque** : Faible
 
 ### Accès à migrer (sous `if Config.USE_TABLE_VIEW`)
 
@@ -358,7 +358,7 @@ else:
 
 ## Phase 4b — Signaux `main_refactored.py`
 
-**Statut** : ⬜ À faire · **Durée estimée** : 45 min · **Risque** : Moyen
+**Statut** : ✅ Fait · **Durée estimée** : 45 min · **Risque** : Moyen
 
 ### Connexions à adapter (lignes ~445-446)
 
@@ -397,7 +397,7 @@ else:
 
 ## Phase 4c — Données `main_refactored.py` (~20 occurrences)
 
-**Statut** : ⬜ À faire · **Durée estimée** : 1h · **Risque** : Moyen
+**Statut** : ✅ Fait · **Durée estimée** : 1h · **Risque** : Moyen
 
 ### Patterns systématiques
 
@@ -425,7 +425,7 @@ for item_range in table.selectionModel().selection():
 
 ## Phase 4d — `drag_handle_service.py` (29 accès — LE PLUS DÉLICAT)
 
-**Statut** : ⬜ À faire · **Durée estimée** : 1-2h · **Risque** : Élevé
+**Statut** : ✅ Fait · **Durée estimée** : 1-2h · **Risque** : Élevé
 
 > ⚠️ **À faire en dernier et à la main, sans agent.** Le drag ne doit pas bloquer les signaux — c'est intentionnel pour que `cell_edited` déclenche la sauvegarde automatique.
 
@@ -474,14 +474,14 @@ self.table.model().setData(self.table.model().index(dest_row, dest_col), source_
 
 ## Phase 5 — Nettoyage final
 
-**Statut** : ⬜ À faire · **Durée estimée** : 30 min · **Risque** : Faible
+**Statut** : ✅ Fait · **Durée estimée** : 30 min · **Risque** : Faible
 
-- [ ] `USE_TABLE_VIEW = True` en permanence
-- [ ] Supprimer les branches `else` (ancien code QTableWidget)
-- [ ] Supprimer `CustomTableWidget` de `table_widget_service.py`
-- [ ] Simplifier `table_fill_service.py` (supprimer les boucles setItem devenues inutiles)
-- [ ] Retirer le feature flag `USE_TABLE_VIEW` de `config.py`
-- [ ] PR vers `main` avec description des changements
+- [x] `USE_TABLE_VIEW = True` en permanence
+- [x] Supprimer les branches `else` (ancien code QTableWidget)
+- [x] Supprimer `CustomTableWidget` de `table_widget_service.py`
+- [x] Simplifier `table_fill_service.py` (supprimer les boucles setItem devenues inutiles)
+- [x] Retirer le feature flag `USE_TABLE_VIEW` de `config.py`
+- [x] PR vers `main` avec description des changements
 
 ---
 
@@ -513,4 +513,4 @@ self.table.model().setData(self.table.model().index(dest_row, dest_col), source_
 
 ---
 
-*Dernière mise à jour : 2026-03-11 — Phases 4a/4b/4c terminées, USE_TABLE_VIEW=True en prod (v3.16.0)*
+*Dernière mise à jour : 2026-12-28 : migration terminée (v3.17.0), statuts des phases alignés sur le tableau d'avancement. Document conservé comme historique.*
