@@ -38,7 +38,6 @@ from ..utils.qt_imports import (
     QScrollArea,
     QGridLayout,
     QSplitter,
-    QSettings,
     QApplication
 )
 from src.core.logger import app_logger
@@ -46,6 +45,7 @@ from .style_manager import StyleManager
 from .champ_modele_html import ChampModeleHtml
 from .colonne_variantes import ColonneVariantes
 from ..utils.boites import demander_oui_non, choisir_dossier
+from ..utils.reglages import reglages_application
 
 
 def _make_icon_toggle(btn, icon_name, icon_color):
@@ -232,12 +232,8 @@ class ExportConfigDialog(QDialog):
     CLE_COLONNES = "export_config/colonnes"
     TAILLE_DEFAUT = (1360, 860)
 
-    @staticmethod
-    def _reglages():
-        return QSettings("1001pieces", "autofill")
-
     def _restaurer_disposition(self):
-        reglages = self._reglages()
+        reglages = reglages_application()
         geometrie = reglages.value(self.CLE_GEOMETRIE)
         if not (geometrie and self.restoreGeometry(geometrie)):
             largeur, hauteur = self.TAILLE_DEFAUT
@@ -254,7 +250,7 @@ class ExportConfigDialog(QDialog):
 
     def done(self, resultat):
         # Fermeture par Annuler, Enregistrer, Échap ou la croix : toutes passent ici
-        reglages = self._reglages()
+        reglages = reglages_application()
         reglages.setValue(self.CLE_GEOMETRIE, self.saveGeometry())
         if self._separateurs:
             reglages.setValue(self.CLE_COLONNES, self._separateurs[0].saveState())

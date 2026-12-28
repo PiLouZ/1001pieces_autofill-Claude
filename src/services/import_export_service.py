@@ -11,23 +11,15 @@ from ..utils.qt_imports import pyqtSignal
 from ..core.logger import app_logger
 from .base_service import BaseService, service_operation, safe_operation
 from ..utils.boites import choisir_fichier_a_ouvrir
+from ..utils.reglages import reglages_application
 
 _CLE_DOSSIER_IMPORT = 'import/dernier_dossier'
-
-
-def _reglages():
-    """Réglages de l'application (fichier à part pendant les tests)."""
-    from PyQt5.QtCore import QSettings
-    fichier = os.environ.get('AUTOFILL_REGLAGES_INI')
-    if fichier:
-        return QSettings(fichier, QSettings.IniFormat)
-    return QSettings("1001pieces", "autofill")
 
 
 def dossier_import_initial() -> str:
     """Dossier où s'ouvre le sélecteur d'import : le dernier utilisé s'il existe
     encore (comme le faisait le sélecteur natif), sinon le Bureau."""
-    dossier = _reglages().value(_CLE_DOSSIER_IMPORT, '') or ''
+    dossier = reglages_application().value(_CLE_DOSSIER_IMPORT, '') or ''
     if dossier and os.path.isdir(dossier):
         return dossier
     bureau = os.path.expanduser('~/Desktop')
@@ -37,7 +29,7 @@ def dossier_import_initial() -> str:
 def memoriser_dossier_import(chemin: str):
     dossier = os.path.dirname(chemin or '')
     if dossier:
-        _reglages().setValue(_CLE_DOSSIER_IMPORT, dossier)
+        reglages_application().setValue(_CLE_DOSSIER_IMPORT, dossier)
 
 class ImportExportService(BaseService):
     """Service centralisé pour les opérations d'import et d'export"""

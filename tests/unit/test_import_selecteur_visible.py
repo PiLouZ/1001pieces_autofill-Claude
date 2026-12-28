@@ -13,6 +13,7 @@ import pytest
 
 from src.services import import_export_service as ies
 from src.utils.qt_imports import QFileDialog
+from src.utils.reglages import reglages_application
 
 
 pytestmark = pytest.mark.usefixtures('qapp')
@@ -28,9 +29,9 @@ def service(monkeypatch):
                         raising=False)
     monkeypatch.setattr(s, '_process_import_file', lambda chemin: s.importes.append(chemin),
                         raising=False)
-    ies._reglages().remove(ies._CLE_DOSSIER_IMPORT)
+    reglages_application().remove(ies._CLE_DOSSIER_IMPORT)
     yield s
-    ies._reglages().remove(ies._CLE_DOSSIER_IMPORT)
+    reglages_application().remove(ies._CLE_DOSSIER_IMPORT)
 
 
 def _dialogue(qapp):
@@ -41,7 +42,7 @@ def _dialogue(qapp):
 def test_selecteur_dessine_par_qt_et_import_a_la_validation(service, qapp, tmp_path):
     pdf = tmp_path / "C00308019.pdf"
     pdf.write_bytes(b"%PDF-1.4")
-    ies._reglages().setValue(ies._CLE_DOSSIER_IMPORT, str(tmp_path))
+    reglages_application().setValue(ies._CLE_DOSSIER_IMPORT, str(tmp_path))
 
     service._safe_import_file()
     dlg = _dialogue(qapp)
@@ -53,15 +54,15 @@ def test_selecteur_dessine_par_qt_et_import_a_la_validation(service, qapp, tmp_p
     dlg.accept()
     qapp.processEvents()
     assert service.importes == [str(pdf)]
-    assert ies._reglages().value(ies._CLE_DOSSIER_IMPORT) == str(tmp_path)
+    assert reglages_application().value(ies._CLE_DOSSIER_IMPORT) == str(tmp_path)
 
 
 def test_dossier_initial_sans_memoire_ou_dossier_disparu(tmp_path):
     attendu = os.path.expanduser('~/Desktop')
     if not os.path.isdir(attendu):
         attendu = os.path.expanduser('~')
-    ies._reglages().remove(ies._CLE_DOSSIER_IMPORT)
+    reglages_application().remove(ies._CLE_DOSSIER_IMPORT)
     assert ies.dossier_import_initial() == attendu
-    ies._reglages().setValue(ies._CLE_DOSSIER_IMPORT, str(tmp_path / "parti"))
+    reglages_application().setValue(ies._CLE_DOSSIER_IMPORT, str(tmp_path / "parti"))
     assert ies.dossier_import_initial() == attendu
-    ies._reglages().remove(ies._CLE_DOSSIER_IMPORT)
+    reglages_application().remove(ies._CLE_DOSSIER_IMPORT)

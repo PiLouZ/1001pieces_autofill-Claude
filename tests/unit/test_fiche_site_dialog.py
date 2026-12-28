@@ -7,6 +7,7 @@ import pytest
 from src.utils.agora.fiche import FicheSite
 from src.utils.calcul import est_un_calcul, evaluer
 from src.utils.prestashop.site import Referentiels, liens_fiche
+from src.utils.reglages import reglages_application
 
 
 # --- Calcul -----------------------------------------------------------------------------
@@ -672,7 +673,7 @@ def test_taille_memorisee(dialogue):
     assert dialogue.minimumWidth() == FicheSiteDialog.TAILLE_MINIMALE[0]
     dialogue.resize(1234, 777)
     dialogue.close()
-    reglages = FicheSiteDialog._reglages()
+    reglages = reglages_application()
     assert reglages.value(FicheSiteDialog.CLE_GEOMETRIE) is not None
     assert reglages.value(FicheSiteDialog.CLE_SEPARATEUR) is not None
 

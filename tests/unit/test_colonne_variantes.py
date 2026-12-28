@@ -2,10 +2,11 @@
 gabarits d'autres onglets, redirection avec retour, disposition mémorisée."""
 
 import pytest
-from PyQt5.QtCore import QSettings, Qt
+from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import QMessageBox
 
 from src.ui.colonne_variantes import ColonneVariantes
+from src.utils.reglages import reglages_application
 
 
 NOMS = ['Défaut', 'Zèbre', 'profil 10', 'Profil 2', 'alpha']
@@ -137,8 +138,7 @@ def dialogue(qapp, tmp_path, monkeypatch):
     monkeypatch.setattr(module.ExportConfigService, '_resolve_config_path',
                         staticmethod(lambda: str(tmp_path / 'export_config.json')))
     ini = str(tmp_path / 'reglages.ini')
-    monkeypatch.setattr(ExportConfigDialog, '_reglages',
-                        staticmethod(lambda: QSettings(ini, QSettings.IniFormat)))
+    monkeypatch.setenv('AUTOFILL_REGLAGES_INI', ini)
     d = ExportConfigDialog(module.ExportConfigService())
     yield d
     d.deleteLater()
@@ -198,7 +198,7 @@ def test_colonnes_alignees_et_disposition_memorisee(dialogue):
     dialogue._aligner_colonnes(premier)
     assert all(s.sizes() == premier.sizes() for s in autres)
     dialogue.done(0)
-    reglages = dialogue._reglages()
+    reglages = reglages_application()
     assert reglages.value(dialogue.CLE_GEOMETRIE) is not None
     assert reglages.value(dialogue.CLE_COLONNES) is not None
 
