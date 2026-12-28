@@ -2432,6 +2432,25 @@ class MainWindow(QMainWindow):
         pieces = results.get('pieces_associees') or []
         return f"     ==> Pièces : {', '.join(pieces)}\n" if len(pieces) > 1 else ""
 
+    @staticmethod
+    def _lignes_liaisons(results, retrait) -> str:
+        """Bloc d'historique des liaisons déclarées à l'import, à la suite du résumé :
+
+            Liaisons entre pièces :
+            ==> Successions enregistrées : 2
+            ==> Équivalences enregistrées : 1
+            ==> Pièces marquées obsolètes : 3
+
+        « Enregistrées » et non « créées » : une liaison déjà en base est confirmée et
+        comptée aussi. Les obsolètes sont les pièces réellement marquées : cases cochées,
+        plus les anciennes d'une lignée avec le panneau de relations. Vide si rien.
+        """
+        lignes = [f"\n{retrait}==> {libelle} : {results[cle]}" for cle, libelle in (
+            ('succession_created', 'Successions enregistrées'),
+            ('equivalences_created', 'Équivalences enregistrées'),
+            ('obsolete_marked', 'Pièces marquées obsolètes')) if results.get(cle)]
+        return "\nLiaisons entre pièces :" + ''.join(lignes) if lignes else ''
+
     @classmethod
     def _lignes_completions(cls, results, retrait):
         """Bloc d'historique des appareils existants complétés par l'import :
@@ -2706,6 +2725,7 @@ class MainWindow(QMainWindow):
         summary += MainWindow._ligne_pieces_associees(results)
         summary += f"     ==> Nouvelles : {results.get('associations_created', 0)}\n"
         summary += f"     ==> Déjà associées : {results.get('associations_existing', 0)}"
+        summary += MainWindow._lignes_liaisons(results, retrait="     ")
 
         # Ajouter SEULEMENT à l'historique (timestamp ajouté automatiquement)
         duration_ms = results.get('processing_time_ms')

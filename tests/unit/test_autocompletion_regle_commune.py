@@ -159,3 +159,79 @@ def test_import_et_bouton_proposent_la_meme_chose(db):
             assert donnees[ImportManager.CLE_AUTOCOMPLETION][champ] == {
                 'valeur': proposition.valeur, 'source': proposition.source,
                 'accord': proposition.accord, 'total': proposition.total}
+
+
+# ─── Majuscules et minuscules ignorées, comme à l'import ─────────────────────
+
+def _ajouter(db, *lignes):
+    conn = db.get_connection()
+    conn.executemany(
+        "INSERT INTO appareils (id, type, manufacturer, ref_modele, commercial_ref, "
+        "other_ref, notes, category) VALUES (?, ?, ?, ?, ?, '', '', '')", lignes)
+    conn.commit()
+
+
+@pytest.mark.parametrize('en_base, a_completer', [
+    ('WW001', 'ww001'), ('ww001', 'WW001'), ('Ww001', 'wW001'), ('Réf-é1', 'RÉF-É1')])
+def test_bouton_ignore_la_casse(db, en_base, a_completer):
+    _ajouter(db, (20, 'Lave-linge', 'Samsung', en_base, 'C20'), (21, '', '', a_completer, 'X21'))
+    assert _lancer_bouton(db, [21]).completed_count == 1
+    assert _appareil(db, 21) == {'type': 'Lave-linge', 'manufacturer': 'Samsung',
+                                 'ref_modele': a_completer, 'commercial_ref': 'X21'}
+    assert _traces(db, 21)['type'] == ('Lave-linge', en_base, 1, 1)
+
+
+def test_bouton_ecriture_exacte_prioritaire(db):
+    _ajouter(db, (20, 'Four', 'Bosch', 'ab1', ''), (22, 'Hotte', 'Elica', 'AB1', ''),
+             (23, 'Hotte', 'Elica', 'AB1', ''), (21, '', '', 'ab1', ''))
+    _lancer_bouton(db, [21])
+    assert _appareil(db, 21)['type'] == 'Four'
+
+
+def test_bouton_refus_respecte_sans_la_casse(db):
+    _ajouter(db, (20, 'Lave-linge', 'Samsung', 'WW001', ''), (21, '', '', 'ww001', ''))
+    db.enregistrer_refus([(21, 'type', 'LAVE-LINGE')])
+    _lancer_bouton(db, [21])
+    assert (_appareil(db, 21)['type'], _appareil(db, 21)['manufacturer']) == ('', 'Samsung')
+
+
+def test_bouton_valeur_exacte_refusee_pas_reprise_par_une_autre_ecriture(db):
+    _ajouter(db, (20, 'Four', 'Bosch', 'ab1', ''), (22, 'Four', 'Bosch', 'AB1', ''),
+             (21, '', 'Bosch', 'ab1', ''))
+    db.enregistrer_refus([(21, 'type', 'four')])
+    assert _lancer_bouton(db, [21]).completed_count == 0
+    assert _appareil(db, 21)['type'] == ''
+
+
+def test_bouton_lit_les_ecritures_une_fois_par_clic(db, monkeypatch):
+    """Jamais une lecture de table par appareil, et rien si tout est résolu à l'exact."""
+    lectures = []
+    vraie = db.references_avec_minuscules
+    monkeypatch.setattr(db, 'references_avec_minuscules',
+                        lambda: lectures.append(1) or vraie())
+    service = _service(db)
+
+    def cliquer(ids):
+        service.auto_complete_empty_fields([{'id': i, 'data': _appareil(db, i)} for i in ids])
+    cliquer([10])
+    assert lectures == []
+    _ajouter(db, *[(100 + i, '', '', f'inconnu{i}', '') for i in range(30)])
+    cliquer(range(100, 130))
+    assert len(lectures) == 1
+    # Clic suivant : relues, une source arrivée entre-temps est vue
+    _ajouter(db, (200, 'Four', 'Bosch', 'Inconnu3', ''))
+    cliquer(range(100, 130))
+    assert len(lectures) == 2 and _appareil(db, 103)['type'] == 'Four'
+
+
+@pytest.mark.parametrize('reference', ['ww001', 'WW001', 'wW001', 'autre'])
+def test_import_et_bouton_meme_resultat_sans_la_casse(db, qapp, reference):
+    from src.core.import_manager import ImportManager
+    _ajouter(db, (20, 'Lave-linge', 'Samsung', 'Ww001', ''), (21, '', '', reference, ''))
+    importeur = ImportManager(db_manager=db, parent_widget=None)
+    donnees = _appareil(db, 21)
+    importeur._try_auto_complete(donnees)
+    importeur._completer_sans_casse(donnees)
+    _lancer_bouton(db, [21])
+    obtenu = _appareil(db, 21)
+    assert (obtenu['type'], obtenu['manufacturer']) == (donnees['type'], donnees['manufacturer'])

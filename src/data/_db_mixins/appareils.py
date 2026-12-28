@@ -92,6 +92,15 @@ class DatabaseAppareilsMixin:
     """
         return self.execute_query(query, params)
 
+    def references_avec_minuscules(self) -> List[str]:
+        """Références modèle et commerciales distinctes qui ne sont pas tout en
+        majuscules (au moins celles-là : UPPER ne plie que l'ASCII, les autres lettres
+        sont laissées au tri de l'appelant). Deux lectures d'index, pas de la table."""
+        return [ligne[0] for colonne in ('ref_modele', 'commercial_ref')
+                for ligne in self.execute_query(
+                    f"SELECT DISTINCT {colonne} FROM appareils "
+                    f"WHERE {colonne} <> UPPER({colonne}) OR {colonne} GLOB '*[^ -~]*'")]
+
     # ── Normalisation de casse (marques, types) ──────────────────────────────
 
     def valeurs_frequentes_colonne(self, colonne: str) -> List[Tuple]:

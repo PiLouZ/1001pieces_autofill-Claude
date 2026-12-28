@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from ..utils.qt_imports import QDialog
 from src.core.logger import app_logger
 from src.utils.error_handler import handle_data_management_errors
-from src.services.proposition_type_fabricant import proposer_type_fabricant
+from src.services.proposition_type_fabricant import EcrituresReferences, proposer_type_fabricant
 from src.utils.ouverture_modale import ouvrir_modal
 
 @dataclass
@@ -44,6 +44,7 @@ class DataManagementService:
     def __init__(self, db_manager, main_window=None):
         self.db_manager = db_manager
         self.main_window = main_window  # Pour accès aux méthodes UI existantes
+        self._ecritures: Optional[EcrituresReferences] = None
         
     def auto_complete_empty_fields(self, table_data: List[Dict[str, Any]]) -> FieldCompletionResult:
         """
@@ -71,6 +72,7 @@ class DataManagementService:
         if not isinstance(refus, set):
             refus = None
 
+        self._ecritures = None      # relues à chaque clic, au premier besoin
         for row_data in table_data:
             success = self._safe_process_device_row(row_data, result, refus)
             if success:
@@ -101,6 +103,25 @@ class DataManagementService:
 
         return False
     
+    def _proposer(self, db_id: int, device_data: Dict[str, Any], refus) -> Dict[str, Any]:
+        """Propositions non refusées, comme à l'import : l'écriture exacte d'abord, puis
+        les autres écritures (casse) pour les champs encore vides. Les écritures connues
+        sont lues une fois par clic, jamais par appareil."""
+        def retenues(donnees, ecritures=None):
+            return {champ: p for champ, p in
+                    proposer_type_fabricant(self.db_manager, donnees, ecritures).items()
+                    if not refus or (db_id, champ, p.valeur.strip().lower()) not in refus}
+
+        propositions = retenues(device_data)
+        complete = {**device_data, **{champ: p.valeur for champ, p in propositions.items()}}
+        if all((complete.get(champ) or '').strip() for champ in self.LIBELLES_CHAMPS):
+            return propositions
+        if self._ecritures is None:
+            self._ecritures = EcrituresReferences(self.db_manager.references_avec_minuscules())
+        if self._ecritures.utiles(complete):
+            propositions.update(retenues(complete, self._ecritures))
+        return propositions
+
     @handle_data_management_errors(return_value=None)
     def _try_auto_complete_device(self, db_id: int, device_data: Dict[str, Any],
                                   refus: Optional[Set[Tuple[int, str, str]]] = None
@@ -108,8 +129,8 @@ class DataManagementService:
         """
         Tenter l'auto-complétion d'un appareil spécifique.
 
-        Même règle que l'import (`proposer_type_fabricant`) : correspondance exacte
-        sur les références non vides, auto-complétés non vérifiés exclus des
+        Même règle que l'import (`proposer_type_fabricant`) : correspondance exacte puis
+        sans la casse sur les références non vides, auto-complétés non vérifiés exclus des
         sources, combinaison la plus fréquente. Une valeur que l'utilisateur a
         refusée pour cet appareil (fenêtre « Auto-complétés à vérifier ») n'est pas
         reproposée. Chaque champ écrit est tracé, donc revu comme ceux de l'import.
@@ -123,10 +144,7 @@ class DataManagementService:
         Returns:
             Dict avec les champs complétés ou None si aucune complétion
         """
-        propositions = proposer_type_fabricant(self.db_manager, device_data)
-        if refus:
-            propositions = {champ: p for champ, p in propositions.items()
-                            if (db_id, champ, p.valeur.strip().lower()) not in refus}
+        propositions = self._proposer(db_id, device_data, refus)
         if not propositions:
             return None
 

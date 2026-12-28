@@ -274,7 +274,8 @@ class LogViewer(QDialog):
                 continue
             
             # Titres de sections dans l'import
-            if in_import_section and (line.endswith("Appareils :") or line.endswith("Associations de pièce :")):
+            if in_import_section and (line.endswith("Appareils :") or line.endswith("Associations de pièce :")
+                                      or line.endswith("Liaisons entre pièces :")):
                 if " | INFO     | " in line:
                     message_part = line.split(" | INFO     | ")[1]
                     formatted_lines.append(message_part)
@@ -290,7 +291,7 @@ class LogViewer(QDialog):
                 
             # Détecter la fin de la section d'import
             if in_import_section and not any(keyword in line for keyword in 
-                                           ["Fichier PDF", "Lignes traitées", "Appareils", "Associations", "==> "]):
+                                           ["Fichier PDF", "Lignes traitées", "Appareils", "Associations", "Liaisons", "==> "]):
                 in_import_section = False
             
             # Autres messages : garder tel quel
