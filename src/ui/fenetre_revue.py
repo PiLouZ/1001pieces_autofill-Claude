@@ -24,7 +24,7 @@ from PyQt5.QtCore import Qt, QEvent
 from PyQt5.QtGui import QColor, QBrush, QKeySequence
 from PyQt5.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit, QComboBox, QPushButton,
-    QTreeWidget, QHeaderView, QMenu, QShortcut, QApplication, QAbstractItemView,
+    QTreeWidget, QHeaderView, QShortcut, QApplication, QAbstractItemView,
     QSplitter, QTextBrowser, QToolButton, QButtonGroup, QMessageBox,
     QTreeWidgetItemIterator,
 )
@@ -32,6 +32,7 @@ import qtawesome as qta
 
 from src.core.config import pluralize
 from src.core.logger import app_logger
+from .menu_contextuel import Entree, entree_copier, ouvrir_menu, position_globale
 from .style_manager import StyleManager
 from .tri_colonnes import ItemTriable, ROLE_TRI, activer_tri, TriSuspendu
 from src.utils.pluriel import accorder
@@ -566,10 +567,10 @@ class FenetreRevue(QDialog):
         references = self._references_selectionnees()
         if not references:
             return
-        menu = QMenu(self)
-        menu.addAction(f"Copier {pluralize(len(references), 'référence')}",
-                       self._copier_references)
-        menu.exec_(self._arbre.viewport().mapToGlobal(position))
+        entree = (entree_copier(references[0], QKeySequence.Copy) if len(references) == 1 else
+                  Entree(f"Copier les {len(references)} références", self._copier_references,
+                         raccourci=QKeySequence.Copy))
+        ouvrir_menu(self, [[entree]], position_globale(self._arbre, position))
 
     def _reference(self, item) -> str:
         """Référence copiée pour une feuille (spécialisable)."""

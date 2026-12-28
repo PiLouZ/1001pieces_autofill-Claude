@@ -46,6 +46,7 @@ from src.utils.everyparts.envoi import (RESERVE, a_envoyer, appels_estimes, atte
 from src.utils.everyparts.referentiel import (QuotaInsuffisant, appels_chargement_complet,
                                               charger_complet, maj_recente, mettre_a_jour)
 from .everyparts_suivi import ENVOI, EXPORT, REFERENTIEL, VERIFICATION, duree as _duree, suivi
+from .menu_contextuel import Entree, ouvrir_menu, position_globale
 from .style_manager import StyleManager
 from src.utils.pluriel import accorder, forme
 
@@ -204,12 +205,10 @@ def brancher_copie(vue, menu: Callable[[], List[tuple]], copier_defaut: Callable
         entrees = menu()
         if not entrees:
             return
-        m = QMenu(vue)
-        for i, (libelle, fonction) in enumerate(entrees):
-            action = m.addAction(libelle, fonction)
-            if i == 0:
-                action.setShortcut(QKeySequence.Copy)        # rappel de la touche, déclenchée par la vue
-        m.popup(vue.viewport().mapToGlobal(position))
+        # Première entrée : rappel de la touche, déclenchée par la vue
+        ouvrir_menu(vue, [[Entree(libelle, fonction, raccourci=QKeySequence.Copy if i == 0 else None)
+                           for i, (libelle, fonction) in enumerate(entrees)]],
+                    position_globale(vue, position))
     vue.customContextMenuRequested.connect(_ouvrir)
     return raccourci
 

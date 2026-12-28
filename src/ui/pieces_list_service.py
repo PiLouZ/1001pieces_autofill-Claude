@@ -3,21 +3,28 @@ Service de gestion de la liste des pièces avec boutons d'action au survol
 Responsabilités:
 - Widget PieceItemWidget : affichage 2 lignes + boutons hover (✎ 🔍 ×)
 - PiecesListWidget : QListWidget utilisant setItemWidget
-- PiecesListService : factory + menu contextuel minimal
+- PiecesListService : factory + menu du clic droit
 - PieceRelationsPopup : popup de synthèse de toutes les relations d'une pièce
 """
 
 import qtawesome as qta
 from ..utils.qt_imports import (QWidget, QHBoxLayout, QVBoxLayout, QPushButton,
-                          QListWidget, QListWidgetItem, QLabel, QMenu,
+                          QListWidget, QListWidgetItem, QLabel,
                           QSize, Qt, QDialog, QScrollArea, QFrame,
-                          QTimer, QApplication, QPainter, QColor)
+                          QTimer, QPainter, QColor)
+from .menu_contextuel import Entree, entree_copier, ouvrir_menu, position_globale
 from .popup_positioning import PopupAuCurseurMixin
 from .style_manager import inline_icon_html
 from src.core.logger import app_logger
 from .style_manager import StyleManager
 
 
+
+
+def _groupes_menu_refs(refs: list, rechercher) -> list:
+    """Clic droit sur les références liées (remplace, remplacée par, équivalentes)."""
+    return [[entree_copier(r) for r in refs],
+            [Entree(f"Rechercher « {r} »", lambda r=r: rechercher(r)) for r in refs if rechercher]]
 
 
 def _parse_refs(refs_str: str) -> list:
@@ -233,15 +240,10 @@ def _make_relation_label(prefix: str, refs_str: str, color: str,
             lbl.setText(_build_html(shown, n_more, href))
 
         def _show_ctx_menu(pos):
-            menu = QMenu(lbl)
-            hovered_ref = (_last_hovered[0][6:]
-                           if _last_hovered[0].startswith('ref://') else None)
-            targets = [hovered_ref] if hovered_ref else shown
-            for r in targets:
-                action = menu.addAction(f"Copier  {r}")
-                action.triggered.connect(
-                    lambda checked, _r=r: QApplication.clipboard().setText(_r))
-            menu.exec_(lbl.mapToGlobal(pos))
+            survolee = (_last_hovered[0][6:]
+                        if _last_hovered[0].startswith('ref://') else None)
+            refs = [survolee] if survolee else shown
+            ouvrir_menu(lbl, _groupes_menu_refs(refs, search_callback), position_globale(lbl, pos))
 
         lbl.setContextMenuPolicy(Qt.CustomContextMenu)
         lbl.customContextMenuRequested.connect(_show_ctx_menu)
@@ -334,10 +336,8 @@ class PieceItemWidget(QWidget):
                 if href.startswith('ref://') else None)
 
             def _sup_ctx_menu(pos, lbl=lbl, r=ref_new):
-                menu = QMenu(lbl)
-                action = menu.addAction(f"Copier  {r}")
-                action.triggered.connect(lambda: QApplication.clipboard().setText(r))
-                menu.exec_(lbl.mapToGlobal(pos))
+                ouvrir_menu(lbl, _groupes_menu_refs([r], self._search_ref_in_main),
+                            position_globale(lbl, pos))
             lbl.setContextMenuPolicy(Qt.CustomContextMenu)
             lbl.customContextMenuRequested.connect(_sup_ctx_menu)
 
@@ -564,7 +564,7 @@ class PiecesListWidget(QListWidget):
 class PiecesListService:
     """
     Service pour la gestion de la liste des pièces.
-    Factory + menu contextuel minimal (multi-sélection uniquement).
+    Factory + menu du clic droit sur une pièce.
     """
 
     def __init__(self, main_window):
@@ -583,27 +583,29 @@ class PiecesListService:
         self.main_window._edit_piece(item)
 
     def _show_pieces_context_menu(self, position):
-        """Menu contextuel : uniquement pour la suppression multi-appareils."""
-        item = self.main_window.pieces_list.itemAt(position)
-        if not item:
-            return
+        """Clic droit sur une pièce du panneau de droite."""
+        liste = self.main_window.pieces_list
+        groupes = self._groupes_menu_piece(liste.itemAt(position))
+        if groupes:
+            ouvrir_menu(liste, groupes, position_globale(liste, position))
 
-        # Lignes réellement sélectionnées (Cmd+clic compris)
-        total_selected = len(self.main_window.table.lignes_selectionnees())
-
-        if total_selected <= 1:
-            return  # Rien de spécial à proposer pour sélection simple
-
-        widget = self.main_window.pieces_list.itemWidget(item)
-        if widget is not None and getattr(widget, '_status_info', {}).get('commune_par_lignee') is not None:
-            return  # Commune par lignée : réfs différentes selon l'appareil
-
-        menu = QMenu(self.main_window)
-        delete_all = menu.addAction(
-            qta.icon('fa5s.trash-alt', color='#c0392b'),
-            "Supprimer de tous les appareils sélectionnés"
-        )
-        delete_all.triggered.connect(
-            lambda: self.main_window._delete_piece_from_selected(item)
-        )
-        menu.exec_(self.main_window.pieces_list.mapToGlobal(position))
+    def _groupes_menu_piece(self, item):
+        """Entrées du clic droit ; aucune hors d'une pièce (« Aucune pièce commune… »)."""
+        mw = self.main_window
+        widget = mw.pieces_list.itemWidget(item) if item else None
+        if not isinstance(widget, PieceItemWidget):
+            return []
+        ref = widget.ref_piece
+        groupes = [
+            [entree_copier(ref)],
+            [Entree("Voir tous les appareils compatibles", widget._search_piece)],
+            [Entree("Modifier la pièce…", lambda: mw.piece_management_service.completer_libelle(ref)),
+             Entree("Ouvrir dans le gestionnaire de pièces", widget._edit_piece)],
+        ]
+        # Lignes réellement sélectionnées (Cmd+clic compris). Commune par lignée : réfs
+        # différentes selon l'appareil, la retirer par sa réf. courante échouerait.
+        nb = len(mw.table.lignes_selectionnees())
+        if nb and widget._status_info.get('commune_par_lignee') is None:
+            groupes.append([Entree("Retirer de l'appareil…" if nb == 1
+                                   else f"Retirer des {nb} appareils…", widget._delete_piece)])
+        return groupes

@@ -16,12 +16,13 @@ from typing import Iterable, List, Optional
 
 from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QKeySequence
-from PyQt5.QtWidgets import QAction, QHBoxLayout, QMessageBox, QWidget
+from PyQt5.QtWidgets import QHBoxLayout, QMessageBox, QWidget
 
 from src.core.config import pluralize
 from src.core.logger import app_logger
 from src.services.revue_propositions_service import (
     RevuePropositionsService, groupable, libelle_proposition_regle)
+from .menu_contextuel import Entree
 from .style_manager import StyleManager
 
 
@@ -178,27 +179,24 @@ class RevueNomenclature:
             controleur._goto_page_preserving_context(getattr(controleur, 'current_page', 1) or 1)
 
     # ── Clic droit sur le tableau ────────────────────────────────────────────
-    def ajouter_au_menu(self, menu, db_ids: Iterable[int]):
-        """Actions « Accepter / Refuser le type proposé » pour les lignes
-        sélectionnées qui en portent un."""
+    def entrees_menu(self, db_ids: Iterable[int]) -> list:
+        """Entrées « Accepter / Refuser le type proposé » du clic droit, pour les
+        lignes sélectionnées qui en portent un."""
         controleur = getattr(self.main, 'table_controller', None)
         model = getattr(controleur, 'model', None)
         if model is None or not hasattr(model, 'ids_types_proposes'):
-            return
-        ids = model.ids_types_proposes([i for i in db_ids if i is not None])
+            return []
+        ids = list(model.ids_types_proposes([i for i in db_ids if i is not None]))
         if not ids:
-            return
+            return []
         if len(ids) == 1:
-            proposition = model.proposition_type_de(ids[0])
-            accepter = QAction(f"Accepter le type proposé « {proposition['type']} »", menu)
-            refuser = QAction(f"Refuser le type proposé « {proposition['type']} »", menu)
+            propose = f"le type proposé « {model.proposition_type_de(ids[0])['type']} »"
+            accepter, refuser = f"Accepter {propose}", f"Refuser {propose}"
         else:
-            accepter = QAction(f"Accepter les types proposés ({len(ids)} appareils)…", menu)
-            refuser = QAction(f"Refuser les types proposés ({len(ids)} appareils)", menu)
-        accepter.triggered.connect(lambda checked=False, l=list(ids): self.accepter_depuis_tableau(l))
-        refuser.triggered.connect(lambda checked=False, l=list(ids): self.refuser_depuis_tableau(l))
-        menu.addAction(accepter)
-        menu.addAction(refuser)
+            accepter = f"Accepter les types proposés ({len(ids)})…"
+            refuser = f"Refuser les types proposés ({len(ids)})"
+        return [Entree(accepter, lambda: self.accepter_depuis_tableau(ids)),
+                Entree(refuser, lambda: self.refuser_depuis_tableau(ids))]
 
     def _propositions_de(self, ids):
         par_appareil = self.service.propositions_par_appareil()

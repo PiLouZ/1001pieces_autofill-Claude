@@ -14,7 +14,8 @@ import re
 from ..core.logger import app_logger
 from ..utils.apercu_site import afficher_comme_site
 from ..utils.correspondance_html import Correspondance, NonAlignable
-from ..utils.qt_imports import (QApplication, QKeySequence, QMenu, QTextBrowser, QTextCursor,
+from .menu_contextuel import Entree, ouvrir_menu
+from ..utils.qt_imports import (QApplication, QKeySequence, QTextBrowser, QTextCursor,
                                 QTimer, Qt, pyqtSignal)
 from PyQt5.QtGui import QInputMethodEvent
 
@@ -317,19 +318,12 @@ class ApercuModifiable(QTextBrowser):
         if self._corr is None:
             super().contextMenuEvent(event)
             return
-        menu = QMenu(self)
-        menu.setAttribute(Qt.WA_DeleteOnClose)
         selection = self.textCursor().hasSelection()
-        for libelle, commande, actif in (
-                ("Annuler", self.undo, bool(self._annuler)),
-                ("Rétablir", self.redo, bool(self._retablir)),
-                (None, None, None),
-                ("Couper", self.cut, selection), ("Copier", self.copy, selection),
-                ("Coller", self.paste, bool(QApplication.clipboard().text())),
-                (None, None, None),
-                ("Tout sélectionner", self.selectAll, True)):
-            if libelle is None:
-                menu.addSeparator()
-            else:
-                menu.addAction(libelle, commande).setEnabled(actif)
-        menu.popup(event.globalPos())
+        ouvrir_menu(self, [
+            [Entree("Annuler", self.undo, bool(self._annuler)),
+             Entree("Rétablir", self.redo, bool(self._retablir))],
+            [Entree("Couper", self.cut, selection), Entree("Copier", self.copy, selection),
+             Entree("Coller", self.paste, bool(QApplication.clipboard().text())),
+             Entree("Supprimer", self.effacer, selection)],
+            [Entree("Tout sélectionner", self.selectAll)],
+        ], event.globalPos())

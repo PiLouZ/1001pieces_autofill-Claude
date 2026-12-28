@@ -23,9 +23,10 @@ from typing import Callable, List, Optional
 import qtawesome as qta
 from ..utils.qt_imports import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QListWidget,
-    QListWidgetItem, QMenu, QMessageBox, QAbstractItemView, QStyledItemDelegate,
+    QListWidgetItem, QMessageBox, QAbstractItemView, QStyledItemDelegate,
     QStyleOptionViewItem, QEvent, Qt, QSize, QRect, QFont
 )
+from .menu_contextuel import Entree, ouvrir_menu, position_globale
 from .style_manager import StyleManager
 from .apercu_export_dialog import DelegueNomsReplies
 from src.utils.text_utils import cle_tri_naturel, strip_accents
@@ -470,16 +471,12 @@ class ColonneVariantes(QWidget):
         item = self.liste.itemAt(position)
         if item is not None and item is not self.liste.currentItem():
             self.liste.setCurrentItem(item)
-        menu = QMenu(self)
-        if item is not None:
-            menu.addAction("Renommer", self.editer_nom)
-            menu.addAction("Dupliquer", self.dupliquer)
-            defaut = menu.addAction("Définir par défaut", self.definir_defaut)
-            defaut.setEnabled(self._courant != self._defaut)
-            menu.addSeparator()
-        menu.addAction(self._un_nouveau().capitalize(), self.ajouter)
-        if item is not None:
-            menu.addSeparator()
-            supprimer = menu.addAction("Supprimer…", self.supprimer)
-            supprimer.setEnabled(len(self._profiles) > 1)
-        menu.popup(self.liste.viewport().mapToGlobal(position))
+        ajouter = Entree(self._un_nouveau().capitalize(), self.ajouter)
+        groupes = [[ajouter]] if item is None else [
+            [Entree("Renommer", self.editer_nom),
+             Entree("Dupliquer", self.dupliquer),
+             Entree("Définir par défaut", self.definir_defaut, self._courant != self._defaut)],
+            [ajouter],
+            [Entree("Supprimer…", self.supprimer, len(self._profiles) > 1)],
+        ]
+        ouvrir_menu(self, groupes, position_globale(self.liste, position))

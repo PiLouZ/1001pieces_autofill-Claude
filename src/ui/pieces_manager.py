@@ -17,7 +17,6 @@ from ..utils.qt_imports import (
     QSplitter,
     QApplication,
     QWidget,
-    QMenu,
     QCheckBox,
     Qt,
     QTimer,
@@ -120,6 +119,7 @@ def libelles_incoherents(libelles) -> bool:
 from ..core.config import Config, pluralize
 from ..utils.error_handler import handle_ui_errors
 from ..core.logger import app_logger
+from .menu_contextuel import Entree, entree_copier, ouvrir_menu, position_globale
 from .pieces_list_service import PieceRelationsPopup, _format_piece_edit_history
 from .style_manager import StyleManager, inline_icon_html
 from .piece_picker_dialog import PiecePickerDialog, RefTagList
@@ -1499,32 +1499,48 @@ class PiecesManagerWindow(QDialog):
             parent.activateWindow()
 
     def _on_chip_right_click(self, ref: str):
-        """Clic droit sur un chip de fieldset : copier ou rechercher dans l'app."""
-        menu = QMenu(self)
-        copy_action = menu.addAction(f"Copier  {ref}")
-        copy_action.triggered.connect(lambda: QApplication.clipboard().setText(ref))
-        search_action = menu.addAction(f"Rechercher dans l'app  {ref}")
-        search_action.triggered.connect(lambda: self._inject_ref_in_search(ref))
-        menu.exec_(QCursor.pos())
+        """Clic droit sur une référence liée du panneau latéral."""
+        ouvrir_menu(self, [
+            [entree_copier(ref)],
+            [Entree("Rechercher dans la fenêtre principale", lambda: self._inject_ref_in_search(ref)),
+             Entree("Afficher dans ce gestionnaire", lambda: self._search_in_manager(ref))],
+        ], QCursor.pos())
 
     def _show_table_context_menu(self, pos):
-        """Menu contextuel clic droit sur une ligne du tableau de pièces."""
-        row = self.pieces_table.rowAt(pos.y())
-        if row < 0:
-            return
-        item = self.pieces_table.item(row, 0)
+        """Clic droit sur une ligne du tableau de pièces."""
+        groupes = self._groupes_menu_piece(self.pieces_table.rowAt(pos.y()))
+        if groupes:
+            ouvrir_menu(self, groupes, position_globale(self.pieces_table, pos))
+
+    def _groupes_menu_piece(self, row: int) -> list:
+        """Entrées du clic droit pour la ligne `row`, ou pour toute la sélection
+        (persistante d'une recherche à l'autre) quand la ligne en fait partie."""
+        item = self.pieces_table.item(row, 0) if row >= 0 else None
         if not item:
-            return
+            return []
         ref = item.data(Qt.UserRole) or item.text()
-        menu = QMenu(self)
-        edit_action = menu.addAction("Modifier cette pièce")
-        edit_action.triggered.connect(lambda: self._edit_piece_at_row(row))
-        menu.addSeparator()
-        search_action = menu.addAction("Chercher dans l'app")
-        search_action.triggered.connect(lambda: self._inject_ref_in_search(ref))
-        copy_action = menu.addAction("Copier la référence")
-        copy_action.triggered.connect(lambda: QApplication.clipboard().setText(ref))
-        menu.exec_(QCursor.pos())
+        selection = self._get_selected_refs()
+        if ref not in selection or len(selection) < 2:
+            selection = [ref]
+        nb = len(selection)
+        obsoletes = all(self.db_manager.get_piece_status(r)['is_obsolete'] for r in selection)
+        obsolescence = ("Retirer l'obsolescence…" if obsoletes else
+                        "Marquer comme obsolète…" if nb == 1 else "Marquer comme obsolètes…")
+        if nb > 1:
+            return [
+                [Entree(f"Copier les {nb} références",
+                        lambda: QApplication.clipboard().setText("\n".join(selection)))],
+                [Entree("Modifier le libellé commun…", self._on_batch_edit_libelle),
+                 Entree(obsolescence, self._on_mark_obsolete)],
+                [Entree(f"Supprimer les {nb} pièces…", self._delete_selected_pieces)],
+            ]
+        return [
+            [entree_copier(ref)],
+            [Entree("Rechercher dans la fenêtre principale", lambda: self._inject_ref_in_search(ref))],
+            [Entree("Modifier la pièce…", lambda: self._edit_piece_at_row(row)),
+             Entree(obsolescence, lambda: self._on_obsolete_at_row(row))],
+            [Entree("Supprimer la pièce…", lambda: self._delete_piece_at_row(row))],
+        ]
 
     def _show_new_piece_dialog(self):
         """« + Nouvelle pièce » : fenêtre partagée avec la fenêtre principale
@@ -2200,7 +2216,12 @@ class PiecesManagerWindow(QDialog):
                     appareils_lines.append(f"  … et {pluralize(len(appareils) - 10, 'autre')}")
 
         label = f"'{refs[0]}'" if len(refs) == 1 else f"{len(refs)} pièces sélectionnées"
-        msg = f"Marquer {label} comme {forme(len(refs), 'obsolète')} (aucun remplacement) ?"
+        # Toutes déjà obsolètes : l'action est inverse, et la question le dit
+        if all(self.db_manager.get_piece_status(ref)['is_obsolete'] for ref in refs):
+            titre, msg = "Retirer l'obsolescence", f"Retirer l'obsolescence de {label} ?"
+        else:
+            titre = 'Marquer comme obsolète'
+            msg = f"Marquer {label} comme {forme(len(refs), 'obsolète')} (aucun remplacement) ?"
         if appareils_lines:
             msg += "\n\nAppareils concernés :" + "\n".join(appareils_lines)
 
@@ -2231,7 +2252,7 @@ class PiecesManagerWindow(QDialog):
             if errors:
                 QMessageBox.warning(self, "Erreur", "\n".join(errors))
 
-        demander_oui_non(self, 'Marquer comme obsolète', msg, _suite, defaut=None)
+        demander_oui_non(self, titre, msg, _suite, defaut=None)
 
     def _on_cancel_succession(self):
         """Annuler la relation de succession pour les pièces sélectionnées."""

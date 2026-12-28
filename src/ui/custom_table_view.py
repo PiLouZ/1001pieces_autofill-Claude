@@ -9,9 +9,11 @@ Phase 2 de la migration QTableWidget → QTableView.
 Production : non activé tant que Config.USE_TABLE_VIEW = False.
 """
 
-from PyQt5.QtWidgets import QTableView, QApplication, QTableWidgetItem, QAbstractItemView, QHeaderView, QMenu
+from PyQt5.QtWidgets import QTableView, QApplication, QTableWidgetItem, QAbstractItemView, QHeaderView
 from PyQt5.QtCore import Qt, QTimer, QItemSelection, QItemSelectionModel
 from PyQt5.QtGui import QKeyEvent, QPainter, QColor, QFont
+
+from .menu_contextuel import Entree, ouvrir_menu, position_globale
 
 
 class _SelectionRangeCompat:
@@ -534,11 +536,8 @@ class CustomTableView(QTableView):
         col = header.logicalIndexAt(pos)
         if col < 0:
             return
-        menu = QMenu(self)
-        action_select = menu.addAction("Sélectionner la colonne")
-        chosen = menu.exec_(header.mapToGlobal(pos))
-        if chosen is action_select:
-            self.select_column(col)
+        ouvrir_menu(self, [[Entree("Sélectionner la colonne", lambda: self.select_column(col))]],
+                    position_globale(header, pos))
 
     def keyboardSearch(self, search: str):
         """Désactiver la navigation type-ahead native de QAbstractItemView."""

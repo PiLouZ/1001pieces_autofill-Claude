@@ -19,8 +19,6 @@ from ..utils.qt_imports import (
     QTimer,
     QThread,
     pyqtSignal,
-    QMenu,
-    QAction,
     QPoint,
     QAbstractItemView,
     QSize,
@@ -40,6 +38,7 @@ from ..data.database_manager import DatabaseManager
 from ..data.filtre_traitement import (
     FiltreTraitement, genre_du_filtre, INCOMPLETES, SUGGESTIONS, TYPES_PROPOSES)
 from ..services.pieces_count_service import PiecesCountService
+from .menu_contextuel import Entree, abreger, ouvrir_menu
 from .pieces_list_service import PieceRelationsPopup
 from .style_manager import StyleManager
 
@@ -2534,39 +2533,17 @@ class TableController:
         if not self.search_history:
             return
 
-        menu = QMenu(self.history_btn)
-        menu.setStyleSheet("""
-            QMenu {
-                background-color: white;
-                border: 1px solid #ccc;
-                border-radius: 3px;
-                padding: 2px;
-            }
-            QMenu::item {
-                padding: 5px 16px;
-                border-radius: 2px;
-            }
-            QMenu::item:selected {
-                background-color: #e3f2fd;
-                color: #1565c0;
-            }
-        """)
+        def _reprendre(terme):
+            champ = getattr(self.parent_window, 'search_input', None) or self.advanced_search_input
+            if champ:
+                champ.setText(terme)
+                champ.setFocus()
 
-        for term in self.search_history:
-            display = term if len(term) <= 60 else term[:57] + "…"
-            action = QAction(display, menu)
-            action.setData(term)
-            menu.addAction(action)
+        ouvrir_menu(self.history_btn,
+                    [[Entree(abreger(terme, 60), lambda t=terme: _reprendre(t))
+                      for terme in self.search_history]],
+                    self.history_btn.mapToGlobal(QPoint(0, self.history_btn.height())))
 
-        chosen = menu.exec(self.history_btn.mapToGlobal(QPoint(0, self.history_btn.height())))
-        if chosen:
-            selected_term = chosen.data()
-            # Remplir le champ de recherche (utiliser la référence principale)
-            search_input = getattr(self.parent_window, 'search_input', None) or self.advanced_search_input
-            if search_input:
-                search_input.setText(selected_term)
-                search_input.setFocus()
-    
     def _toggle_incomplete_filter(self, checked: bool):
         """Basculer le filtre pour afficher seulement les lignes incomplètes"""
         if hasattr(self.parent_window, 'show_incomplete_only'):
