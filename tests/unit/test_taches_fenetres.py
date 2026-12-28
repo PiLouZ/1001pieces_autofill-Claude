@@ -448,7 +448,11 @@ def test_export_progression_fin_puis_erreur(export, qtbot):
     d, service, mod = export
     noter = d.main_window.user_interaction_service.add_to_history
 
+    # Le fil part dans d.exporter() : il attend que le test écoute sa progression
+    a_l_ecoute = threading.Event()
+
     def exporter(_p, _d, _s, progression, annule, vers_api=False):
+        assert a_l_ecoute.wait(5)
         progression(1, 1, "R1")
         assert annule() is False
         return _resultat()
@@ -456,6 +460,7 @@ def test_export_progression_fin_puis_erreur(export, qtbot):
     d.exporter()
     textes = []
     d._export.progression.connect(lambda *_: textes.append(d.etat.text()))
+    a_l_ecoute.set()
     assert not d.barre.isHidden()
     qtbot.waitUntil(lambda: d._export is None, timeout=5000)
     assert textes == ["Export : R1"] and d.barre.isHidden()
