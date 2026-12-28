@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional, Tuple
 from xml.sax.saxutils import escape
 
-from src.utils.agora.fiche import TVA
+from src.core.constants import Prix
 
 from . import caracteristiques as carac
 from .client import ClientPrestaShop, ErreurPrestaShop
@@ -55,7 +55,7 @@ class ProduitSite:
     @property
     def prix_ttc(self) -> Optional[float]:
         """Prix TTC au centime, comme le champ Prix TTC de la fiche (None si nul)."""
-        return (round(self.prix_ht * TVA, 2) or None) if self.prix_ht else None
+        return (round(self.prix_ht * Prix.TVA, 2) or None) if self.prix_ht else None
 
 
 @dataclass
@@ -433,11 +433,13 @@ def _normaliser(texte: str) -> str:
     return re.sub(r'\s+', ' ', (texte or '').replace('\r', '')).strip()
 
 
-def _euros(ht) -> str:
+def euros_ttc_ht(ht) -> str:
+    """« 45,00 € TTC (37,50 € HT) » d'après le prix HT, nombre ou texte du site
+    (« 37.500000 ») ; '' sans prix."""
     if not ht:
         return ''
     ht = float(ht)
-    return f"{ht * 1.2:.2f} € TTC ({ht:.2f} € HT)".replace('.', ',')
+    return f"{ht * Prix.TVA:.2f} € TTC ({ht:.2f} € HT)".replace('.', ',')
 
 
 def _kg(poids) -> str:
@@ -459,7 +461,7 @@ def comparer(produit: dict, fiche, categorie_actuelle: str, fabricant_actuel: st
         BlocMaj('description', "Description", _texte(produit.get('description')), fiche.description),
         BlocMaj('metas', "Méta title et description", metas_avant,
                 f"{fiche.meta_title}\n{fiche.meta_description}"),
-        BlocMaj('prix', "Prix", _euros(produit.get('price')), _euros(fiche.prix_ht)),
+        BlocMaj('prix', "Prix", euros_ttc_ht(produit.get('price')), euros_ttc_ht(fiche.prix_ht)),
         # Sans poids saisi dans l'outil, le poids du site reste (bloc identique)
         BlocMaj('poids', "Poids", _kg(produit.get('weight')),
                 _kg(fiche.poids) if getattr(fiche, 'poids', None) else _kg(produit.get('weight'))),

@@ -42,7 +42,8 @@ from src.utils.everyparts.base import (ATTENTE, ENVOYEE, MODELE_INCONNU, PREFIXE
 from src.utils.everyparts.client import (TAILLE_LOT, URL_PAR_DEFAUT, ConfigAbsente, lire_config,
                                          quota_configure)
 from src.utils.everyparts.envoi import (RESERVE, a_envoyer, appels_estimes, attente_estimee, client_compte,
-                                        a_verifier, debut_du_jour, envoyer_file, verifier_envois)
+                                        a_verifier, envoyer_file, fiche_prete, limite_ajout,
+                                        verifier_envois)
 from src.utils.everyparts.referentiel import (QuotaInsuffisant, appels_chargement_complet,
                                               charger_complet, maj_recente, mettre_a_jour)
 from .everyparts_suivi import ENVOI, EXPORT, REFERENTIEL, VERIFICATION, duree as _duree, suivi
@@ -132,12 +133,12 @@ def _vivant(widget) -> bool:
 
 def classer(produits: List[Dict], maintenant: Optional[datetime] = None) -> Dict[str, List[Dict]]:
     """Fiches de chaque onglet (une fiche peut être dans plusieurs : en partie envoyée,
-    en partie refusée…). Même règle que `a_envoyer` : prête si reprise ou ajoutée avant minuit."""
-    minuit = debut_du_jour(maintenant).strftime('%Y-%m-%d %H:%M:%S')
+    en partie refusée…). Prête ou non : `fiche_prete`, comme à l'envoi."""
+    limite = limite_ajout(maintenant)
     onglets = {o: [] for o in ONGLETS}
     for p in produits:
         if p['attente']:
-            onglets[PRETS if p['origine'] == REPRISE or p['ajoute_le'] < minuit else NUIT].append(p)
+            onglets[PRETS if fiche_prete(p, limite) else NUIT].append(p)
         if p['envoyees']:
             onglets[ENVOYEES].append(p)
         if p['refusees']:

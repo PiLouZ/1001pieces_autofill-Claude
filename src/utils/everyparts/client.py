@@ -17,6 +17,8 @@ import os
 import time
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
+from src.utils.connexions import envoyer_https, lignes_env
+
 USER_AGENT = '1001pieces-autofill (Ukoo)'
 DELAI = 300                       # une page de 10 000 modèles met près de 2 minutes
 URL_PAR_DEFAUT = 'https://1001pieces.every.parts'
@@ -42,20 +44,8 @@ class QuotaEveryParts(ErreurEveryParts):
     """Quota mensuel épuisé, ou limite de débit encore atteinte après une pause."""
 
 
-def _dossier_data(dossier_data: Optional[str]) -> str:
-    if dossier_data is not None:
-        return dossier_data
-    from src.core.config import Config
-    return os.path.dirname(os.path.abspath(Config.DB_FILE))
-
-
 def _valeurs_fichier(dossier_data: Optional[str] = None) -> Dict[str, str]:
-    chemin = os.path.join(_dossier_data(dossier_data), 'everyparts.env')
-    if not os.path.exists(chemin):
-        return {}
-    with open(chemin, encoding='utf-8') as f:
-        return {k.strip(): v.strip().strip('"\'') for k, v in
-                (l.strip().split('=', 1) for l in f if '=' in l and not l.lstrip().startswith('#'))}
+    return {k.strip(): v.strip().strip('"\'') for k, v in lignes_env('everyparts.env', dossier_data)}
 
 
 def lire_config(dossier_data: Optional[str] = None) -> Tuple[str, str, int]:
@@ -85,19 +75,7 @@ def quota_configure(dossier_data: Optional[str] = None) -> int:
 
 def _transport_urllib(methode: str, url: str, entetes: Dict[str, str],
                       corps: Optional[bytes]) -> Tuple[int, bytes]:
-    from urllib.error import HTTPError
-    from urllib.request import Request, urlopen
-    try:
-        from src.utils.certificats import contexte_ssl
-        contexte = contexte_ssl()
-    except Exception:
-        contexte = None
-    requete = Request(url, data=corps, headers=entetes, method=methode)
-    try:
-        with urlopen(requete, timeout=DELAI, context=contexte) as r:
-            return r.status, r.read()
-    except HTTPError as e:
-        return e.code, e.read() or b''
+    return envoyer_https(methode, url, entetes, corps, DELAI)
 
 
 def _message(meta: Dict[str, Any], doc: Any, code: int) -> str:

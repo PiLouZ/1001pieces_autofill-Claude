@@ -15,6 +15,8 @@ import uuid
 from typing import Any, Callable, Dict, Optional, Tuple
 from urllib.parse import urlencode
 
+from src.utils.connexions import envoyer_https, lignes_env
+
 USER_AGENT = '1001pieces-autofill (Ukoo)'
 DELAI = 90
 
@@ -33,14 +35,7 @@ class ConfigAbsente(ErreurPrestaShop):
 
 
 def _valeurs_fichier(dossier_data: Optional[str] = None) -> Dict[str, str]:
-    if dossier_data is None:
-        from src.core.config import Config
-        dossier_data = os.path.dirname(os.path.abspath(Config.DB_FILE))
-    chemin = os.path.join(dossier_data, 'prestashop.env')
-    if not os.path.exists(chemin):
-        return {}
-    with open(chemin, encoding='utf-8') as f:
-        return dict(l.strip().split('=', 1) for l in f if '=' in l and not l.startswith('#'))
+    return dict(lignes_env('prestashop.env', dossier_data))
 
 
 def lire_dossier_admin(dossier_data: Optional[str] = None) -> str:
@@ -54,15 +49,9 @@ def lire_config(dossier_data: Optional[str] = None) -> Tuple[str, str]:
     """(adresse du site, clé), d'après PS_URL / PS_KEY (environnement, sinon fichier)."""
     url, cle = os.environ.get('PS_URL', ''), os.environ.get('PS_KEY', '')
     if not (url and cle):
-        if dossier_data is None:
-            from src.core.config import Config
-            dossier_data = os.path.dirname(os.path.abspath(Config.DB_FILE))
-        chemin = os.path.join(dossier_data, 'prestashop.env')
-        if os.path.exists(chemin):
-            with open(chemin, encoding='utf-8') as f:
-                valeurs = dict(l.strip().split('=', 1) for l in f if '=' in l and not l.startswith('#'))
-            url = url or valeurs.get('PS_URL', '')
-            cle = cle or valeurs.get('PS_KEY', '')
+        valeurs = _valeurs_fichier(dossier_data)
+        url = url or valeurs.get('PS_URL', '')
+        cle = cle or valeurs.get('PS_KEY', '')
     url, cle = url.strip().strip('"\'').rstrip('/'), cle.strip().strip('"\'')
     if not (url and cle):
         raise ConfigAbsente("webservice PrestaShop non configuré (data/prestashop.env : PS_URL=…, PS_KEY=…)")
@@ -71,20 +60,7 @@ def lire_config(dossier_data: Optional[str] = None) -> Tuple[str, str]:
 
 def _transport_urllib(methode: str, url: str, entetes: Dict[str, str],
                       corps: Optional[bytes]) -> Tuple[int, bytes]:
-    from urllib.error import HTTPError
-    from urllib.request import Request, urlopen
-    contexte = None
-    try:
-        from src.utils.certificats import contexte_ssl
-        contexte = contexte_ssl()
-    except Exception:
-        contexte = None
-    requete = Request(url, data=corps, headers=entetes, method=methode)
-    try:
-        with urlopen(requete, timeout=DELAI, context=contexte) as r:
-            return r.status, r.read()
-    except HTTPError as e:
-        return e.code, e.read()
+    return envoyer_https(methode, url, entetes, corps, DELAI)
 
 
 def _message_erreur(code: int, corps: bytes) -> str:

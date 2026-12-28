@@ -25,6 +25,7 @@ from PyQt5.QtWidgets import (
 )
 import qtawesome as qta
 
+from src.core.constants import Prix
 from src.core.logger import app_logger
 from src.utils.agora.conversion import code_emg_propose, prix_emg
 from src.utils.agora.fiche import (FABRICANTS_SITE, CategoriesSite, FicheSite,
@@ -783,7 +784,7 @@ class FicheSiteDialog(QDialog):
         ttc = _prix(self.champ_prix.text())
         self.apercu_prix.setText(
             f"<span style='{StyleManager.APERCU_PRIX_TTC}'>{_euros(ttc)} € TTC</span>"
-            f"&nbsp;&nbsp;<span style='color:#6c757d'>{_euros(ttc / 1.2)} € HT</span>"
+            f"&nbsp;&nbsp;<span style='color:#6c757d'>{_euros(ttc / Prix.TVA)} € HT</span>"
             if ttc else "<span style='color:#b45309'>prix à saisir</span>")
         titre, desc = self.champ_meta_title.text().strip(), self.champ_meta_description.text().strip()
         self.apercu_meta_title.setText(html.escape(titre) or "méta title à saisir")
@@ -1053,7 +1054,7 @@ class FicheSiteDialog(QDialog):
                                  else "calcul incompréhensible")
             return
         resultat = f"= {_euros(ttc)} € TTC, " if est_un_calcul(texte) else ''
-        self.prix_ht.setText(f"{resultat}soit {_euros(ttc / 1.2)} € HT{self._autre_prix(ttc)}")
+        self.prix_ht.setText(f"{resultat}soit {_euros(ttc / Prix.TVA)} € HT{self._autre_prix(ttc)}")
 
     def _autre_prix(self, ttc: float) -> str:
         """Fiche en ligne choisie : l'autre prix, pour comparer (celui du site si le champ

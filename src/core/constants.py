@@ -211,6 +211,12 @@ class TypesAppareils:
     DESIGNATIONS_DE_GAMME = frozenset({"Chauffage", "Chauffe-eau"})
 
 
+class Prix:
+    """Prix de vente."""
+
+    TVA = 1.20          # prix TTC = prix HT × TVA
+
+
 class AliasMarques:
     """Écritures d'une marque ramenées à son nom en base (ménage des marques,
     décision client du 2026-11-24). Clé comparée sans casse, accents, espaces ni

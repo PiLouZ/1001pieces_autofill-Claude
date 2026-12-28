@@ -18,6 +18,8 @@ import re
 from dataclasses import dataclass
 from typing import Any, Callable, Optional, Tuple
 
+from src.utils.connexions import lignes_env
+
 from .stockage import BaseAgora, cle_ref
 
 URL_API = 'https://api.agoraplus.com/'
@@ -58,15 +60,9 @@ def lire_cle(dossier_data: Optional[str] = None) -> Optional[str]:
     cle = os.environ.get('AGORA_KEY', '').strip()
     if cle:
         return cle
-    if dossier_data is None:
-        from src.core.config import Config
-        dossier_data = os.path.dirname(os.path.abspath(Config.DB_FILE))
-    chemin = os.path.join(dossier_data, 'agora.env')
-    if os.path.exists(chemin):
-        with open(chemin, encoding='utf-8') as f:
-            for ligne in f:
-                if ligne.strip().startswith('AGORA_KEY='):
-                    return ligne.split('=', 1)[1].strip().strip('"\'') or None
+    for nom, valeur in lignes_env('agora.env', dossier_data):
+        if nom == 'AGORA_KEY':
+            return valeur.strip().strip('"\'') or None
     return None
 
 
