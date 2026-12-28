@@ -149,18 +149,15 @@ class CorrectionTypesService(BaseService):
     # Lecture (rien n'est écrit)
     # ------------------------------------------------------------------
     def comptage_par_type(self) -> Counter:
-        return Counter({t: n for t, n in self.db.execute_query(
-            "SELECT type, COUNT(*) FROM appareils GROUP BY type")})
+        return Counter({t: n for t, n in self.db.compter_appareils_par_type()})
 
     def _lire_appareils(self, ids: List[int]) -> Dict[int, Tuple[Optional[str], str, str]]:
         """id → (type, ref_modele, commercial_ref) des appareils présents."""
         trouves: Dict[int, Tuple[Optional[str], str, str]] = {}
         for debut in range(0, len(ids), _TAILLE_PAQUET):
             paquet = ids[debut:debut + _TAILLE_PAQUET]
-            marques = ','.join('?' * len(paquet))
-            for ident, type_, ref, commerciale in self.db.execute_query(
-                    f"SELECT id, type, ref_modele, commercial_ref FROM appareils "
-                    f"WHERE id IN ({marques})", paquet):
+            for ident, type_, ref, commerciale in self.db.lire_colonnes_appareils(
+                    paquet, ('type', 'ref_modele', 'commercial_ref')):
                 trouves[ident] = (type_, ref or '', commerciale or '')
         return trouves
 

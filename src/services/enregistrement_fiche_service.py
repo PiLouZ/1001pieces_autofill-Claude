@@ -353,8 +353,7 @@ class EnregistrementFicheService(BaseService):
             if produit:
                 precedente = produit.get('ref_interne_precedente')
                 if precedente:      # réf. interne changée sur le site : le site fait foi
-                    db.cursor.execute("DELETE FROM produits_site WHERE ref_interne = ?",
-                                      [precedente])
+                    db._supprimer_produit_site(precedente)
                 db._enregistrer_produit_site(produit['ref_interne'], produit['id_product'],
                                              produit['ref_piece'], produit['ean'], produit['lu_le'])
             le = produit['lu_le'] if produit else None

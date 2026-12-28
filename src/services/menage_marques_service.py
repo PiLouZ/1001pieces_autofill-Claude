@@ -205,21 +205,18 @@ class MenageMarquesService(BaseService):
         self.db = db_manager
 
     def lire_appareils(self) -> List[Tuple]:
-        return list(self.db.execute_query(
-            "SELECT id, type, manufacturer, ref_modele, commercial_ref FROM appareils") or [])
+        return list(self.db.lire_references_appareils() or [])
 
     def _nb_appareils(self) -> int:
-        return self.db.execute_query("SELECT COUNT(*) FROM appareils")[0][0]
+        return self.db.compter_appareils()
 
     def _lire(self, ids: List[int]) -> Dict[int, Dict[str, str]]:
         trouves: Dict[int, Dict[str, str]] = {}
         ids = sorted(set(ids))
         for debut in range(0, len(ids), _TAILLE_PAQUET):
             paquet = ids[debut:debut + _TAILLE_PAQUET]
-            marques = ','.join('?' * len(paquet))
-            for ident, marque, ref, com in self.db.execute_query(
-                    f"SELECT id, manufacturer, ref_modele, commercial_ref FROM appareils "
-                    f"WHERE id IN ({marques})", paquet):
+            for ident, marque, ref, com in self.db.lire_colonnes_appareils(
+                    paquet, ('manufacturer', 'ref_modele', 'commercial_ref')):
                 trouves[ident] = {'manufacturer': (marque or '').strip(),
                                   'ref_modele': (ref or '').strip(),
                                   'commercial_ref': (com or '').strip()}

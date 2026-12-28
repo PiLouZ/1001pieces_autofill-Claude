@@ -22,7 +22,6 @@ une fenêtre rouverte le retrouve.
 
 import os
 import threading
-import time
 from datetime import datetime
 from typing import Callable, Dict, List, Optional
 
@@ -161,20 +160,16 @@ def libelle_depuis_base(db, p: Dict) -> str:
     repris du site, sinon la référence la plus longue qui termine le code produit
     (code = préfixe fournisseur + référence de la pièce)."""
     try:
-        rows = db.execute_query(
-            "SELECT p.description FROM produits_site s JOIN pieces p ON p.ref_piece = s.ref_piece "
-            "WHERE s.id_product = ? AND COALESCE(p.description, '') != '' LIMIT 1", [int(p['id_product'])])
-        if rows:
-            return rows[0][0]
+        libelle = db.libelle_produit_site(int(p['id_product']))
+        if libelle:
+            return libelle
         code = (p.get('code') or '').strip()
         suffixes = [code[i:] for i in range(len(code)) if len(code) - i >= 5]
         # Référence enregistrée avec ses zéros de tête (00778368 pour GAU778368)
         suffixes += ['0' * k + x for x in list(suffixes) if x.isdigit() for k in (1, 2)]
         if not suffixes:
             return ''
-        rows = db.execute_query(
-            f"SELECT ref_piece, description FROM pieces WHERE ref_piece IN ({','.join('?' * len(suffixes))}) "
-            "AND COALESCE(description, '') != ''", suffixes)
+        rows = db.libelles_pieces(suffixes)
         return max(rows, key=lambda r: len(r[0]))[1] if rows else ''
     except Exception as e:
         app_logger.debug(f"[EveryParts] libellé de {p.get('code')} introuvable : {e}")

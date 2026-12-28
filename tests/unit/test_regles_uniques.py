@@ -9,6 +9,7 @@ import io
 import urllib.error
 import urllib.request
 from datetime import datetime
+from pathlib import Path
 
 import pytest
 
@@ -146,8 +147,11 @@ def test_env_prestashop(tmp_path, env_vide):
     env_vide.setenv('PS_KEY', 'ENV')                                  # l'environnement l'emporte
     assert lire() == ('https://x.test', 'ENV')
     env_vide.delenv('PS_KEY')
-    # Différence gardée : ici, un espace avant « = » n'est pas toléré
-    f.write_text("PS_URL=https://x.test\nPS_KEY =abc\n", encoding='utf-8')
+    # Espaces autour de « = » acceptés, comme pour EveryParts
+    f.write_text("PS_URL = https://x.test\nPS_KEY =abc\nPS_ADMIN\t= adm2\n", encoding='utf-8')
+    assert lire() == ('https://x.test', 'abc')
+    assert client_ps.lire_dossier_admin(str(tmp_path)) == 'adm2'
+    f.write_text("PS_KEY =abc\n", encoding='utf-8')
     with pytest.raises(client_ps.ConfigAbsente) as e:
         lire()
     assert 'abc' not in str(e.value)
@@ -165,8 +169,13 @@ def test_env_everyparts(tmp_path, env_vide):
     f.write_text("EP_TOKEN=x\nEP_QUOTA=1000\n", encoding='utf-8')
     env_vide.setenv('EP_QUOTA', '700')
     assert lire()[2] == 700
-    # Différence gardée : pour l'affichage du quota, c'est le fichier qui l'emporte
-    assert client_ep.quota_configure(str(tmp_path)) == 1000
+    assert client_ep.quota_configure(str(tmp_path)) == 700            # même règle
+    env_vide.setenv('EP_QUOTA', '"900"')
+    assert lire()[2] == client_ep.quota_configure(str(tmp_path)) == 900
+    env_vide.delenv('EP_QUOTA')
+    assert lire()[2] == client_ep.quota_configure(str(tmp_path)) == 1000
+    f.write_text("EP_QUOTA=1200\n", encoding='utf-8')                 # sans jeton
+    assert client_ep.quota_configure(str(tmp_path)) == 1200
 
 
 def test_env_agora(tmp_path, env_vide):
@@ -177,8 +186,8 @@ def test_env_agora(tmp_path, env_vide):
     assert lire_cle(str(tmp_path)) == 'un=1'                          # la première ligne gagne
     f.write_text("AGORA_KEY=\nAGORA_KEY=deux\n", encoding='utf-8')
     assert lire_cle(str(tmp_path)) is None
-    f.write_text("AGORA_KEY =x\n", encoding='utf-8')
-    assert lire_cle(str(tmp_path)) is None
+    f.write_text("AGORA_KEY = x\n", encoding='utf-8')                  # espaces acceptés
+    assert lire_cle(str(tmp_path)) == 'x'
 
 
 class _Reponse(io.BytesIO):
@@ -288,3 +297,64 @@ def test_obsoletes_comptes_sous_le_meme_nom(manager):
         _config_import(relations_groups=[], relations_cards=cartes), panneau)
     assert sans_panneau == {'obsolete_marked': 1}
     assert panneau == {'succession_created': 1, 'equivalences_created': 0, 'obsolete_marked': 2}
+
+
+# ─── SQL : dans src/data seulement ───────────────────────────────────────────
+
+def test_pas_de_requete_dans_les_services_ni_les_fenetres():
+    """Les requêtes sur la base de l'application vivent dans src/data. agora.db et
+    everyparts.db ont leurs propres modules, sous src/utils."""
+    import ast
+    import re
+    requete = re.compile(r'\s*(SELECT\s.+\sFROM\s|INSERT\s+(OR \w+ )?INTO\s|DELETE\s+FROM\s'
+                         r'|UPDATE\s+\w+\s+SET\s)', re.S)
+    src = Path(__file__).resolve().parents[2] / 'src'
+    trouvees = [f"{f.relative_to(src)}:{n.lineno}"
+                for dossier in ('services', 'ui') for f in sorted((src / dossier).rglob('*.py'))
+                for n in ast.walk(ast.parse(f.read_text(encoding='utf-8')))
+                if isinstance(n, ast.Constant) and isinstance(n.value, str) and requete.match(n.value)]
+    assert trouvees == []
+
+
+def test_requetes_deplacees_sur_une_petite_base(test_db_manager):
+    db = test_db_manager
+    c = db.get_connection()
+    c.executemany("INSERT INTO appareils (id, type, manufacturer, ref_modele, commercial_ref, "
+                  "other_ref, notes, category) VALUES (?, ?, ?, ?, ?, ?, '', '')",
+                  [(1, 'Four', 'Bosch', 'B2', 'C1', ''), (2, 'Four', 'bosch', 'A1', '', 'Autre'),
+                   (3, None, 'Aeg', 'Z9', '', '')])
+    c.executemany("INSERT INTO pieces (id, ref_piece, description) VALUES (?, ?, ?)",
+                  [(1, 'AB-12 3.4', 'Joint'), (2, '00778368', 'Pompe'), (3, 'VIDE', '')])
+    c.executemany("INSERT INTO piece_associations (piece_id, appareil_id) VALUES (?, ?)",
+                  [(1, 1), (1, 2), (2, 3), (2, 1)])
+    c.execute("INSERT INTO produits_site (ref_interne, id_product, ref_piece, lu_le) "
+              "VALUES ('GAU1', 7, 'AB-12 3.4', '2026-01-01')")
+    c.commit()
+    assert db.compter_appareils() == 3
+    assert dict(db.compter_appareils_par_type()) == {'Four': 2, None: 1}
+    assert [tuple(r) for r in db.lire_references_appareils()][2] == (3, None, 'Aeg', 'Z9', '')
+    assert sorted(map(tuple, db.lire_colonnes_appareils([1, 3, 99], ('type', 'ref_modele')))) == \
+        [(1, 'Four', 'B2'), (3, None, 'Z9')]
+    assert [r[0] for r in db.appareils_des_pieces(['AB-12 3.4', '00778368'])] == [3, 2, 1, 1]
+    assert [db.appareil_existe(x) for x in ('b2', 'c1', 'AUTRE', 'B')] == [True, True, True, False]
+    assert [tuple(r) for r in db.pieces_par_ref_compacte(['AB1234'])] == [('AB-12 3.4', 2)]
+    assert [tuple(r) for r in db.produits_site_par_ref_compacte(['AB1234'])] == [('GAU1', 7, 'AB-12 3.4')]
+    assert (db.libelle_produit_site(7), db.libelle_produit_site(8)) == ('Joint', '')
+    assert [tuple(r) for r in db.libelles_pieces(['00778368', 'VIDE', 'X'])] == [('00778368', 'Pompe')]
+
+
+# ─── Services : tableau créé après l'import ──────────────────────────────────
+
+def test_service_d_import_sans_avertissement_au_demarrage(qapp, monkeypatch):
+    """Le tableau n'existe pas encore quand le service s'initialise ; il est lu au besoin."""
+    from src.services import base_service
+    from src.services.import_export_service import ImportExportService
+    alertes = []
+    monkeypatch.setattr(base_service.app_logger, 'warning', alertes.append)
+    fenetre = type('Fenetre', (), dict.fromkeys(
+        ('export_manager', 'db_manager', 'import_manager', 'file_processing_service'), object()))()
+    service = ImportExportService(fenetre)
+    service.initialize_services()
+    assert alertes == [] and service.table_controller is None
+    fenetre.table_controller = 'tableau'
+    assert service.table_controller == 'tableau'

@@ -84,16 +84,7 @@ class ExportFichesReprisesService(BaseService):
     def lignes(self, ref_piece: str) -> List[Tuple]:
         """Appareils de la pièce et de sa lignée, une fois chacun :
         (type, marque, réf. modèle, nom commercial, autre réf., réf. de la pièce)."""
-        refs = self.references(ref_piece)
-        q = ','.join('?' * len(refs))
-        with self.db._query_lock:
-            rows = self.db.conn.execute(
-                f"SELECT a.id, a.type, a.manufacturer, a.ref_modele, a.commercial_ref, "
-                f"a.other_ref FROM piece_associations pa "
-                f"JOIN pieces p ON p.id = pa.piece_id JOIN appareils a ON a.id = pa.appareil_id "
-                f"WHERE p.ref_piece IN ({q}) "
-                f"ORDER BY a.manufacturer COLLATE NOCASE, a.ref_modele COLLATE NOCASE, a.id",
-                refs).fetchall()
+        rows = self.db.appareils_des_pieces(self.references(ref_piece))
         vus, lignes = set(), []
         for ident, type_, marque, ref, nom, autre in rows:
             if ident in vus:

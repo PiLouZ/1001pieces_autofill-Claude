@@ -1844,11 +1844,7 @@ class TableController:
         ou autre), sans casse, tous filtres et recherche confondus ? En cas
         d'échec de la requête : False (le bouton reste proposé, comme avant)."""
         try:
-            lignes = self.db_manager.execute_custom_query(
-                "SELECT 1 FROM appareils WHERE ref_modele = ? COLLATE NOCASE "
-                "OR commercial_ref = ? COLLATE NOCASE OR other_ref = ? COLLATE NOCASE LIMIT 1",
-                [reference, reference, reference])
-            return bool(lignes)
+            return self.db_manager.appareil_existe(reference)
         except Exception as e:
             app_logger.warning(f"Existence de l'appareil « {reference} » non vérifiée : {e}")
             return False

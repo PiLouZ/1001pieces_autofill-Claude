@@ -456,15 +456,8 @@ class SaisieAgora(QDialog):
         if not cles:
             return {'outil': [], 'site': []}
         db = self.main_window.db_manager
-        marques = ','.join('?' * len(cles))
-        expr = "UPPER(REPLACE(REPLACE(REPLACE(ref_piece, ' ', ''), '-', ''), '.', ''))"
-        outil = db.execute_query(
-            f"SELECT p.ref_piece, (SELECT COUNT(*) FROM piece_associations a WHERE a.piece_id = p.id) "
-            f"FROM pieces p WHERE {expr} IN ({marques})", cles) or []
-        site = db.execute_query(
-            f"SELECT ref_interne, id_product, ref_piece FROM produits_site WHERE {expr} IN ({marques})",
-            cles) or []
-        return {'outil': list(outil), 'site': list(site)}
+        return {'outil': list(db.pieces_par_ref_compacte(cles) or []),
+                'site': list(db.produits_site_par_ref_compacte(cles) or [])}
 
     def _texte_famille(self, f: FamilleAgora, doublons: Dict[str, list]) -> str:
         e = html.escape
@@ -521,9 +514,7 @@ class SaisieAgora(QDialog):
 
     def _marques_connues(self) -> Dict[str, str]:
         if self._marques is None:
-            rows = self.main_window.db_manager.execute_query(
-                "SELECT manufacturer, COUNT(*) AS n FROM appareils WHERE manufacturer != '' "
-                "GROUP BY manufacturer ORDER BY n DESC") or []
+            rows = self.main_window.db_manager.valeurs_frequentes_colonne('manufacturer') or []
             self._marques = {}
             for marque, _n in rows:
                 self._marques.setdefault(cle_marque(marque), marque)

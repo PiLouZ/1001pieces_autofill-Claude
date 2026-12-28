@@ -44,33 +44,33 @@ class QuotaEveryParts(ErreurEveryParts):
     """Quota mensuel épuisé, ou limite de débit encore atteinte après une pause."""
 
 
-def _valeurs_fichier(dossier_data: Optional[str] = None) -> Dict[str, str]:
-    return {k.strip(): v.strip().strip('"\'') for k, v in lignes_env('everyparts.env', dossier_data)}
+def _lecteur(dossier_data: Optional[str] = None) -> Callable[[str], str]:
+    """Lecture d'un réglage : l'environnement, sinon data/everyparts.env, sinon ''."""
+    valeurs = dict(lignes_env('everyparts.env', dossier_data))
+    return lambda cle: (os.environ.get(cle) or valeurs.get(cle) or '').strip().strip('"\'')
+
+
+def _quota(lire: Callable[[str], str]) -> int:
+    try:
+        return int(lire('EP_QUOTA') or QUOTA_PAR_DEFAUT)
+    except ValueError:
+        return QUOTA_PAR_DEFAUT
 
 
 def lire_config(dossier_data: Optional[str] = None) -> Tuple[str, str, int]:
     """(adresse, jeton, quota mensuel), d'après EP_URL / EP_TOKEN / EP_QUOTA
     (environnement, sinon fichier). Sans jeton : ConfigAbsente."""
-    valeurs = _valeurs_fichier(dossier_data)
-    lire = lambda cle: (os.environ.get(cle) or valeurs.get(cle) or '').strip().strip('"\'')
+    lire = _lecteur(dossier_data)
     url = (lire('EP_URL') or URL_PAR_DEFAUT).rstrip('/')
     jeton = lire('EP_TOKEN')
-    try:
-        quota = int(lire('EP_QUOTA') or QUOTA_PAR_DEFAUT)
-    except ValueError:
-        quota = QUOTA_PAR_DEFAUT
     if not jeton:
         raise ConfigAbsente("API EveryParts non configurée (data/everyparts.env : EP_TOKEN=…)")
-    return url, jeton, quota
+    return url, jeton, _quota(lire)
 
 
 def quota_configure(dossier_data: Optional[str] = None) -> int:
-    """Quota mensuel annoncé (EP_QUOTA), même sans jeton."""
-    try:
-        return int(_valeurs_fichier(dossier_data).get('EP_QUOTA') or os.environ.get('EP_QUOTA')
-                   or QUOTA_PAR_DEFAUT)
-    except ValueError:
-        return QUOTA_PAR_DEFAUT
+    """Quota mensuel annoncé (EP_QUOTA), même sans jeton ; même règle que lire_config."""
+    return _quota(_lecteur(dossier_data))
 
 
 def _transport_urllib(methode: str, url: str, entetes: Dict[str, str],
