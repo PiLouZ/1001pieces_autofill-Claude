@@ -4,6 +4,7 @@ disparaissaient pendant chaque « N lignes chargées »."""
 
 from src.ui.message_status_bar import MessageStatusBar
 from src.utils.qt_imports import QLabel, QStatusBar, QWidget
+from tests.unit.attente import attendre_que
 
 
 def _barre(qapp):
@@ -48,8 +49,7 @@ def test_expiration_et_effacement(qapp):
     recus = []
     bar.messageChanged.connect(recus.append)
     bar.showMessage("bref", 50)
-    QTest.qWait(120)
-    assert bar.currentMessage() == ""
+    assert attendre_que(lambda: bar.currentMessage() == "", 5000)
     bar.showMessage("persistant")
     QTest.qWait(80)
     assert bar.currentMessage() == "persistant"

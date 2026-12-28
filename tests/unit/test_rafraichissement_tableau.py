@@ -65,6 +65,12 @@ for i in ids[:4]:                       # WAE5 n'a pas la pièce
     db.add_piece('22006747', i, 'Tambour')
 attendre()
 
+def saisir_recherche(texte):
+    # Le test charge lui-même le tableau : sans cet arrêt, la recherche différée de la
+    # frappe (0,5 s) passait par-dessus sur une machine lente et ôtait la ligne courante
+    fen.search_input.setText(texte)
+    fen.advanced_search_service.search_timer.stop()
+
 def ids_affiches():
     return [model.get_db_id(r) for r in range(model.rowCount())]
 
@@ -101,7 +107,7 @@ item = QListWidgetItem('22006747')
 item.setData(Qt.UserRole, '22006747')
 
 # Filtré sur la référence
-fen.search_input.setText('22006747')
+saisir_recherche('22006747')
 tc.load_data('22006747', is_search=True)
 attendre()
 res['depart'] = refs_affichees()
@@ -128,7 +134,7 @@ tc.load_data('', is_search=True)
 attendre()
 selectionner(['WAE5'], 'WAE5')
 fen.piece_input.setText('22006747')
-fen.search_input.setText('22006747')
+saisir_recherche('22006747')
 tc.current_search_term = '22006747'
 tc.pending_search_term = '22006747'
 fen.piece_management_service.add_piece()

@@ -119,9 +119,8 @@ def test_lignes_et_pastilles_alignees(vue, qtbot):
 def test_bouton_du_tableau_vide_centre_sur_les_lignes(vue, qtbot):
     vue.definir_action_si_vide("Créer l'appareil")
     vue.resize(900, 300)
-    qtbot.wait(20)
     b = vue._bouton_vide
-    assert abs(b.geometry().center().x() - vue.viewport().rect().center().x()) <= 1
+    qtbot.waitUntil(lambda: abs(b.geometry().center().x() - vue.viewport().rect().center().x()) <= 1)
     assert b.mapTo(vue, QPoint(b.width(), 0)).x() < vue._frozen_view.x()
 
 
@@ -129,7 +128,7 @@ def test_tableau_minuscule_puis_agrandi(vue, qtbot):
     for largeur in (60, 90, 40, 700):
         vue.resize(largeur, 300)
         qtbot.wait(10)
-    assert _bord(vue) == 0
+    qtbot.waitUntil(lambda: _bord(vue) == 0)
 
 
 def test_sans_colonne_figee_rien_ne_change(qapp, qtbot):
