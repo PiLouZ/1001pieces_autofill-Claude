@@ -13,9 +13,10 @@ from typing import Dict, List, Tuple
 import qtawesome as qta
 from PyQt5.QtCore import QPointF, Qt, pyqtSignal
 from PyQt5.QtGui import QColor, QPainter, QPen, QPolygonF
-from PyQt5.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel, QMenu, QPushButton,
+from PyQt5.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton,
                              QSizePolicy, QVBoxLayout, QWidget)
 
+from .menu_contextuel import Entree, entree_copier, ouvrir_menu
 from .ref_chips_input import RefChipsInput
 from .style_manager import StyleManager
 
@@ -367,11 +368,11 @@ class FriseLiaisons(QWidget):
         actions = self.actions_menu(famille, ref)
         if not actions:
             return
-        menu = QMenu(self)
-        for texte, action in actions:
-            menu.addAction(texte).triggered.connect(lambda _=False, a=action: a())
-        menu.aboutToHide.connect(menu.deleteLater)
-        menu.popup(point)                       # jamais exec_ (gel macOS)
+        # Changer de zone (ou ouvrir le gestionnaire), puis retirer, à part
+        retirer = [a for a in actions if a[0] == f"Retirer {ref}"]
+        ouvrir_menu(self, [[entree_copier(ref)],
+                           [Entree(*a) for a in actions if a not in retirer],
+                           [Entree(*a) for a in retirer]], point)
 
 
 class FriseCarte(FriseLiaisons):

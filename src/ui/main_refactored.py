@@ -18,7 +18,7 @@ from ..utils.qt_imports import (
     QAction,
     QSplitter,
     QListWidgetItem,
-    QMenu,
+    QKeySequence,
     QTextBrowser,
     QIcon,
     Qt,
@@ -36,6 +36,7 @@ from pathlib import Path
 
 # Helpers et utilitaires refactorisés
 from .message_helper import MessageHelper
+from .menu_contextuel import Entree, abreger, entree_copier, ouvrir_menu, position_globale
 from ..utils.apparence_claire import imposer_apparence_claire
 from ..utils.traduction_qt import installer_traduction_francaise
 from ..utils.ouverture_modale import ouvrir_modal
@@ -2007,10 +2008,9 @@ class MainWindow(QMainWindow):
         self._safe_handle_history_link(url_str)
 
     def _show_history_context_menu(self, pos):
-        """Menu contextuel du panneau Historique : ajoute une entrée pour rechercher
-        le texte sélectionné (ou, à défaut, le mot sous le curseur) dans le champ
-        Recherche par pièce — sans dupliquer le menu standard (copier, tout
-        sélectionner...) fourni nativement par QTextBrowser."""
+        """Clic droit du panneau Historique : « Rechercher » le texte sélectionné (ou, à
+        défaut, le mot sous le curseur) dans Recherche par pièce, puis le menu standard
+        de QTextBrowser (copier, tout sélectionner)."""
         from ..utils.qt_imports import QTextCursor
 
         cursor = self.history_list.textCursor()
@@ -2021,13 +2021,18 @@ class MainWindow(QMainWindow):
             term = cursor.selectedText().strip()
 
         menu = self.history_list.createStandardContextMenu(pos)
+        menu.setAttribute(Qt.WA_DeleteOnClose)
         if term:
-            menu.addSeparator()
-            search_action = menu.addAction(f"Rechercher « {term} » dans le champ pièce")
-            search_action.triggered.connect(
-                lambda checked=False, t=term: self._search_piece_from_history(t)
-            )
-        menu.exec_(self.history_list.viewport().mapToGlobal(pos))
+            standard = menu.actions()
+            rechercher = QAction(f"Rechercher « {abreger(term)} »".replace('&', '&&'), menu)
+            rechercher.triggered.connect(
+                lambda checked=False, t=term: self._search_piece_from_history(t))
+            menu.insertAction(standard[0] if standard else None, rechercher)
+            if standard:
+                menu.insertSeparator(standard[0])
+        # Référence gardée : ce menu appartient à Python, qui le détruirait en sortant d'ici
+        self._menu_historique = menu
+        menu.popup(position_globale(self.history_list, pos))
 
     def _search_piece_from_history(self, term: str):
         """Reporter un terme de l'historique dans le champ Recherche par pièce et
@@ -3586,95 +3591,59 @@ class MainWindow(QMainWindow):
                 self.drag_overlay_label.hide()
     
     def _show_table_context_menu(self, position):
-        """Afficher le menu contextuel du tableau"""
-        selected_rows = list(set([item.row() for item in self.table.selectedItems()]))
-        if not selected_rows:
-            return
+        """Clic droit sur le tableau des appareils."""
+        groupes = self._groupes_menu_tableau(self.table.indexAt(position))
+        if groupes:
+            ouvrir_menu(self, groupes, position_globale(self.table, position))
 
-        clicked_index = self.table.indexAt(position)
-        context_menu = QMenu(self)
+    def _groupes_menu_tableau(self, index):
+        """Entrées du clic droit sur la cellule `index`, pour les lignes sélectionnées."""
+        cellules = self.table.selectedItems()
+        lignes = sorted({item.row() for item in cellules})
+        if not lignes:
+            return []
+        mdl = self.table.model()
+        valeur = (mdl.data(index, Qt.DisplayRole) or "") if index.isValid() else ""
 
-        # — Copier la valeur de la cellule cliquée ——————————————
-        if clicked_index.isValid():
-            cell_value = (self.table.model().data(clicked_index, Qt.DisplayRole) or "")
-            copy_cell_action = QAction("Copier la valeur de la cellule", self)
-            copy_cell_action.triggered.connect(
-                lambda checked=False, v=cell_value: QApplication.clipboard().setText(v)
-            )
-            context_menu.addAction(copy_cell_action)
-
-        # — Copier toute la ligne (tab-séparé) ———————————————————
-        if len(selected_rows) == 1:
-            row = selected_rows[0]
-            mdl = self.table.model()
-            row_values = [
-                mdl.data(mdl.index(row, c), Qt.DisplayRole) or ""
-                for c in range(mdl.columnCount())
-            ]
-            row_text = "\t".join(row_values)
-            copy_row_action = QAction("Copier toute la ligne", self)
-            copy_row_action.triggered.connect(
-                lambda checked=False, t=row_text: QApplication.clipboard().setText(t)
-            )
-            context_menu.addAction(copy_row_action)
-
-        # — Copier la sélection complète (comportement existant) ——
-        copy_action = QAction("Copier la sélection", self)
-        copy_action.triggered.connect(self._handle_copy)
-        context_menu.addAction(copy_action)
+        # — Copier : ⌘C copie la sélection, donc la cellule quand elle est seule —————
+        copier = []
+        if len(lignes) == 1 and valeur:
+            copier.append(entree_copier(valeur, QKeySequence.Copy if len(cellules) == 1 else None))
+        if len(cellules) > 1:
+            copier.append(Entree("Copier la sélection", self._handle_copy, raccourci=QKeySequence.Copy))
+        if len(lignes) == 1:
+            ligne = "\t".join(mdl.data(mdl.index(lignes[0], c), Qt.DisplayRole) or ""
+                              for c in range(mdl.columnCount()))
+            copier.append(Entree("Copier la ligne", lambda: QApplication.clipboard().setText(ligne)))
 
         # — Filtrer sur la valeur de la cellule ———————————————————
-        if clicked_index.isValid():
-            col = clicked_index.column()
-            cell_value = (self.table.model().data(clicked_index, Qt.DisplayRole) or "")
-            has_filter_widget = col in getattr(self.table_controller, 'filter_widgets', {})
-            if has_filter_widget and cell_value:
-                label = cell_value if len(cell_value) <= 22 else cell_value[:20] + "…"
-                filter_action = QAction(f"Filtrer sur \"{label}\"", self)
-                filter_action.triggered.connect(
-                    lambda checked=False, c=col, v=cell_value: self._set_column_filter(c, v)
-                )
-                context_menu.addAction(filter_action)
+        filtrer = []
+        if valeur and index.column() in getattr(self.table_controller, 'filter_widgets', {}):
+            colonne = index.column()
+            filtrer.append(Entree(f"Filtrer sur « {abreger(valeur)} »",
+                                  lambda: self._set_column_filter(colonne, valeur)))
 
-        # — Suggérer Type/Marque par similarité (si lignes incomplètes) ————
-        mdl = self.table.model()
-        has_incomplete = any(
-            not ((mdl.data(mdl.index(r, 0), Qt.DisplayRole) or '').strip()
-                 and (mdl.data(mdl.index(r, 1), Qt.DisplayRole) or '').strip())
-            for r in selected_rows
-        )
-        if has_incomplete:
-            suggest_action = QAction("Suggérer Type/Marque par similarité", self)
-            suggest_action.triggered.connect(
-                lambda checked=False, rows=list(selected_rows): self._suggest_similarity_for_rows(rows)
-            )
-            context_menu.addAction(suggest_action)
-
-        # — Auto-complétés à vérifier (cellules en italique) ———————————————
+        # — Type et marque : suggérer, vérifier, types des règles de nomenclature —————
+        modifier = []
+        if any(not ((mdl.data(mdl.index(r, 0), Qt.DisplayRole) or '').strip()
+                    and (mdl.data(mdl.index(r, 1), Qt.DisplayRole) or '').strip()) for r in lignes):
+            modifier.append(Entree("Suggérer le type et la marque",
+                                   lambda: self._suggest_similarity_for_rows(lignes)))
         if hasattr(mdl, 'ids_autocompletes'):
             a_verifier = mdl.ids_autocompletes(
-                [i for i in (mdl.get_db_id(r) for r in selected_rows) if i is not None])
+                [i for i in (mdl.get_db_id(r) for r in lignes) if i is not None])
             if a_verifier:
-                libelle = ("Marquer comme vérifié" if len(a_verifier) == 1
-                           else f"Marquer comme vérifiés ({len(a_verifier)} appareils)")
-                verifier_action = QAction(libelle, self)
-                verifier_action.triggered.connect(
-                    lambda checked=False, ids=a_verifier: self._marquer_lignes_verifiees(ids))
-                context_menu.addAction(verifier_action)
-
-        # — Types proposés par les règles de nomenclature (lot 4) ———————————
+                modifier.append(Entree("Marquer comme vérifié" if len(a_verifier) == 1
+                                       else f"Marquer comme vérifiés ({len(a_verifier)})",
+                                       lambda: self._marquer_lignes_verifiees(a_verifier)))
         revue = getattr(self, 'revue_nomenclature', None)
         if revue is not None and hasattr(mdl, 'get_db_id'):
-            revue.ajouter_au_menu(context_menu, [mdl.get_db_id(r) for r in selected_rows])
+            modifier += revue.entrees_menu([mdl.get_db_id(r) for r in lignes])
 
-        context_menu.addSeparator()
-
-        # — Supprimer ——————————————————————————————————————————————
-        delete_action = QAction("Supprimer la/les ligne(s) sélectionnée(s)", self)
-        delete_action.triggered.connect(lambda: self._delete_selected_rows(selected_rows))
-        context_menu.addAction(delete_action)
-
-        context_menu.exec_(self.table.mapToGlobal(position))
+        supprimer = [Entree("Supprimer l'appareil…" if len(lignes) == 1
+                            else f"Supprimer les {len(lignes)} appareils…",
+                            lambda: self._delete_selected_rows(lignes))]
+        return [copier, filtrer, modifier, supprimer]
 
     def _suggest_similarity_for_rows(self, selected_rows):
         """Calcule à la demande des suggestions Type/Marque pour les lignes

@@ -67,34 +67,20 @@ class KeyboardTreeWidget(QTreeWidget):
         if not item:
             return
 
-        from ..utils.qt_imports import QMenu, QAction
+        from ..ui.menu_contextuel import Entree, entree_copier, ouvrir_menu
 
         if item.parent() is not None:  # C'est un appareil (pas un groupe)
-            menu = QMenu(self)
-            copy_action = QAction("Copier", self)
-            copy_action.triggered.connect(lambda: self._copy_cell_value(item, self.currentColumn()))
-            menu.addAction(copy_action)
-            menu.exec_(event.globalPos())
+            colonne = self.columnAt(event.pos().x())
+            valeur = item.text(colonne) if colonne >= 0 else ''
+            ouvrir_menu(self, [[entree_copier(valeur)] if valeur else []], event.globalPos())
             return
 
         # Item parent (groupe) : déléguer au callback si présent
         on_group = getattr(self, 'on_group_context_menu', None)
         if callable(on_group):
-            menu = QMenu(self)
-            distinct_action = QAction("Marquer ce groupe comme distinct (faux doublon)", self)
-            distinct_action.triggered.connect(lambda: on_group(item))
-            menu.addAction(distinct_action)
-            menu.exec_(event.globalPos())
+            ouvrir_menu(self, [[Entree("Marquer ce groupe comme distinct (faux doublon)…",
+                                       lambda: on_group(item))]], event.globalPos())
 
-    def _copy_cell_value(self, item, column):
-        """Copier la valeur d'une cellule dans le presse-papier"""
-        if item and 0 <= column < item.columnCount():
-            text = item.text(column)
-            if text:
-                from ..utils.qt_imports import QApplication
-                clipboard = QApplication.clipboard()
-                clipboard.setText(text)
-                app_logger.info(f"Valeur copiée: {text}")
 
 class CleanupStatsWidget(QWidget):
     """Widget pour afficher les statistiques de nettoyage"""

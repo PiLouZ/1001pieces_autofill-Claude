@@ -151,13 +151,9 @@ class TestPanneauCommunesParLignee:
         ids = [_appareil(db, 'M1', ['OLD']), _appareil(db, 'M2', ['NEW'])]
         fenetre, lignes = _panneau(db, ids)
         fenetre._delete_piece_from_selected = Mock()
-        fenetre.pieces_list.itemAt = Mock(return_value=fenetre.pieces_list.item(0))
 
-        # Le menu ne doit même pas être construit : retour avant QMenu
-        import src.ui.pieces_list_service as module
-        module_qmenu = module.QMenu
-        module.QMenu = Mock(side_effect=AssertionError("menu construit"))
-        try:
-            PiecesListService(fenetre)._show_pieces_context_menu(None)
-        finally:
-            module.QMenu = module_qmenu
+        # Le reste du menu est proposé, mais pas « Retirer des 2 appareils… »
+        groupes = PiecesListService(fenetre)._groupes_menu_piece(fenetre.pieces_list.item(0))
+        textes = [e.texte for g in groupes for e in g]
+        assert "Modifier la pièce…" in textes
+        assert not [t for t in textes if t.startswith("Retirer")]
