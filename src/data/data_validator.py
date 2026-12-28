@@ -110,40 +110,6 @@ class DataValidator:
         
         return ValidationResult(is_valid=True)
     
-    def validate_record(self, record: Dict[str, str], 
-                       context: Optional[Dict[str, Any]] = None) -> ValidationResult:
-        """Valider un enregistrement complet"""
-        errors = []
-        warnings = []
-        suggestions = []
-        
-        # Valider chaque champ
-        for field_name, value in record.items():
-            if field_name in self.validation_rules:
-                result = self.validate_field(field_name, value, context)
-                if not result.is_valid:
-                    errors.append(result.error_message)
-                if result.warning_message:
-                    warnings.append(result.warning_message)
-                if result.suggestions:
-                    suggestions.extend(result.suggestions)
-        
-        # Validations inter-champs
-        cross_field_result = self._validate_cross_fields(record, context)
-        if not cross_field_result.is_valid:
-            errors.append(cross_field_result.error_message)
-        if cross_field_result.warning_message:
-            warnings.append(cross_field_result.warning_message)
-        if cross_field_result.suggestions:
-            suggestions.extend(cross_field_result.suggestions)
-        
-        return ValidationResult(
-            is_valid=len(errors) == 0,
-            error_message='; '.join(errors) if errors else None,
-            warning_message='; '.join(warnings) if warnings else None,
-            suggestions=suggestions if suggestions else None
-        )
-    
     def _validate_reference_format(self, value: str, 
                                   context: Optional[Dict[str, Any]] = None) -> ValidationResult:
         """Validation personnalisée pour les références - TRÈS PERMISSIVE"""
@@ -182,41 +148,5 @@ class DataValidator:
         
         return ValidationResult(
             is_valid=True,
-            suggestions=suggestions if suggestions else None
-        )
-    
-    def _validate_cross_fields(self, record: Dict[str, str], 
-                              context: Optional[Dict[str, Any]] = None) -> ValidationResult:
-        """Validations entre plusieurs champs"""
-        warnings = []
-        suggestions = []
-        
-        # Vérifier qu'au moins un champ critique est rempli
-        critical_fields = ['type', 'manufacturer', 'ref_modele', 'commercial_ref']
-        filled_critical = sum(1 for field in critical_fields if record.get(field, '').strip())
-        
-        if filled_critical == 0:
-            return ValidationResult(
-                is_valid=False,
-                error_message="Au moins un champ parmi Type, Fabricant, ou Référence doit être rempli"
-            )
-        
-        # Suggestions d'amélioration
-        if not record.get('type', '').strip():
-            suggestions.append("Renseigner le type d'appareil")
-        
-        if not record.get('manufacturer', '').strip():
-            suggestions.append("Renseigner le fabricant")
-        
-        # Vérifier la cohérence des références
-        refs = [record.get('ref_modele', ''), record.get('commercial_ref', ''), record.get('other_ref', '')]
-        unique_refs = set(ref.strip() for ref in refs if ref.strip())
-        
-        if len(unique_refs) < len([ref for ref in refs if ref.strip()]):
-            warnings.append("Certaines références sont identiques")
-        
-        return ValidationResult(
-            is_valid=True,
-            warning_message='; '.join(warnings) if warnings else None,
             suggestions=suggestions if suggestions else None
         )

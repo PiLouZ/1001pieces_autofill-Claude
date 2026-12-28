@@ -119,9 +119,8 @@ def test_lignes_et_pastilles_alignees(vue, qtbot):
 def test_bouton_du_tableau_vide_centre_sur_les_lignes(vue, qtbot):
     vue.definir_action_si_vide("Créer l'appareil")
     vue.resize(900, 300)
-    qtbot.wait(20)
     b = vue._bouton_vide
-    assert abs(b.geometry().center().x() - vue.viewport().rect().center().x()) <= 1
+    qtbot.waitUntil(lambda: abs(b.geometry().center().x() - vue.viewport().rect().center().x()) <= 1)
     assert b.mapTo(vue, QPoint(b.width(), 0)).x() < vue._frozen_view.x()
 
 
@@ -129,7 +128,7 @@ def test_tableau_minuscule_puis_agrandi(vue, qtbot):
     for largeur in (60, 90, 40, 700):
         vue.resize(largeur, 300)
         qtbot.wait(10)
-    assert _bord(vue) == 0
+    qtbot.waitUntil(lambda: _bord(vue) == 0)
 
 
 def test_sans_colonne_figee_rien_ne_change(qapp, qtbot):
@@ -198,6 +197,16 @@ def ecarts():
     res.append(abs(centre - x(t._frozen_view) - t._frozen_view.width() / 2))
     return res
 
+def en_place(lignes, limite=15):
+    # L'ascenseur arrive un instant après les lignes, puis les champs suivent : attendre
+    # cet état, pas une durée (machine lente). Un vrai décalage reste mesuré à la limite.
+    fin = time.time() + limite
+    while time.time() < fin and not (
+            t.rowCount() == lignes and t.verticalScrollBar().isVisible() == (lignes == 115)
+            and max(ecarts()) <= 1):
+        tourner(0.02)
+    tourner(0.1)
+
 res = {'replies': visibles()}
 appliquer(Notes=True)
 res['apres_appliquer'] = visibles()
@@ -210,7 +219,7 @@ for nom, coches in (('Notes', dict(Notes=True)), ('deux', dict(Notes=True, Caté
     appliquer(**coches)
     for type_ in ('Four', 'Hotte'):
         tc.filter_widgets[0].setEditText(type_)
-        tourner(0.5)
+        en_place(5 if type_ == 'Four' else 115)
         res['ecarts'][f'{nom} {type_} {t.rowCount()}'] = max(ecarts())
 print('RESULTAT ' + json.dumps(res), flush=True)
 fen.close()

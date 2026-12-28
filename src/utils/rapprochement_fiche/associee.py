@@ -77,8 +77,3 @@ def autres_origines(origine: str) -> str:
     """« Indesit ou Beko » pour Whirlpool, etc."""
     autres = [o for o in ORIGINES_ASSOCIEES if o != origine]
     return ' ou '.join(autres)
-
-
-def valeur_associee(associee: Optional[str]) -> str:
-    """Texte d'historique d'une réponse : la référence, ou « aucune »."""
-    return associee if associee else 'aucune'

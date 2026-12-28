@@ -7,6 +7,7 @@ from PyQt5.QtTest import QTest
 
 from src.ui.bouton_gabarit import BoutonGabarit
 from src.ui.menu_gabarits import lire_recents
+from tests.unit.attente import attendre_que
 from tests.unit.test_menu_gabarits import ReglagesFactices
 
 CLE = 'fiche_site/recents/test'
@@ -92,8 +93,11 @@ def _ouvrir(bouton):
     return menu
 
 
-def _attendre_apercu():
-    QTest.qWait(BoutonGabarit.DELAI_APERCU_MS + 60)
+def _attendre_apercu(bouton):
+    """La minuterie, partie dès la touche, a sonné : pas de durée fixe (machine lente)."""
+    minuterie = bouton._minuterie_apercu
+    assert minuterie.isActive()
+    assert attendre_que(lambda: not minuterie.isActive(), 5000)
 
 
 def test_parcours_au_clavier_demande_un_apercu_puis_echap_revient(bouton):
@@ -101,7 +105,7 @@ def test_parcours_au_clavier_demande_un_apercu_puis_echap_revient(bouton):
     bouton.apercuDemande.connect(demandes.append)
     menu = _ouvrir(bouton)
     QTest.keyClick(menu.champ_filtre, Qt.Key_Down)        # Fiche standard → abc 2
-    _attendre_apercu()
+    _attendre_apercu(bouton)
     assert demandes == ['abc 2']
     QTest.keyClick(menu.champ_filtre, Qt.Key_Escape)
     assert demandes == ['abc 2', '']
@@ -114,7 +118,7 @@ def test_parcours_rapide_un_seul_rendu(bouton):
     menu = _ouvrir(bouton)
     for _ in range(3):
         QTest.keyClick(menu.champ_filtre, Qt.Key_Down)
-    _attendre_apercu()
+    _attendre_apercu(bouton)
     assert demandes == ['Informations']
     menu.close()
 
@@ -124,9 +128,9 @@ def test_retour_sur_le_courant_rend_le_rendu_en_cours(bouton):
     bouton.apercuDemande.connect(demandes.append)
     menu = _ouvrir(bouton)
     QTest.keyClick(menu.champ_filtre, Qt.Key_Down)
-    _attendre_apercu()
+    _attendre_apercu(bouton)
     QTest.keyClick(menu.champ_filtre, Qt.Key_Up)          # retour sur Fiche standard
-    _attendre_apercu()
+    _attendre_apercu(bouton)
     assert demandes == ['abc 2', '']
     menu.close()
     assert demandes == ['abc 2', '']                      # déjà revenu : pas de 2e retour
@@ -138,6 +142,6 @@ def test_entree_fin_d_apercu_avant_le_choix(bouton):
     bouton.currentTextChanged.connect(lambda n: evenements.append(('choix', n)))
     menu = _ouvrir(bouton)
     QTest.keyClicks(menu.champ_filtre, 'zeb')
-    _attendre_apercu()
+    _attendre_apercu(bouton)
     QTest.keyClick(menu.champ_filtre, Qt.Key_Return)
     assert evenements == [('apercu', 'Zèbre'), ('apercu', ''), ('choix', 'Zèbre')]

@@ -15,7 +15,6 @@ Un fichier mal trié est refusé (`ExportNonTrie`) : la reprise par
 """
 
 import csv
-import os
 import sys
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -188,10 +187,3 @@ def prochain_lot(produits: Iterable[ProduitExport], taille: int = 100) -> Option
     if premier is None:
         return None
     return LotExport(lot, premier, dernier, sans_contenu, fin_export=True)
-
-
-def taille_fichier(chemin) -> int:
-    try:
-        return os.path.getsize(chemin)
-    except OSError:
-        return 0

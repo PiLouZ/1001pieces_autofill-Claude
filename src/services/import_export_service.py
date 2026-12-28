@@ -4,8 +4,6 @@ Extrait de main_refactored.py pour centraliser la logique d'import/export
 """
 
 import os
-from typing import Dict, Any
-
 from ..utils.qt_imports import pyqtSignal
 
 from ..core.logger import app_logger
@@ -35,7 +33,6 @@ class ImportExportService(BaseService):
     """Service centralisé pour les opérations d'import et d'export"""
 
     # Signaux pour notifier les changements
-    import_completed = pyqtSignal(dict)  # résultat_import
     export_completed = pyqtSignal(str)   # chemin_fichier_exporté
     operation_progress = pyqtSignal(int)  # pourcentage
 
@@ -163,90 +160,6 @@ class ImportExportService(BaseService):
             self.import_pdf_from_path(file_path)
         else:
             app_logger.error(f"Format de fichier non supporté: {ext}")
-
-    def _show_import_results_new(self, result: Dict[str, Any]):
-        """Traitement des résultats du nouveau système ImportManager"""
-        return self._safe_show_import_results_new(result)
-
-    @safe_operation("show_import_results")
-    def _safe_show_import_results_new(self, result: Dict[str, Any]):
-        """Helper sécurisé pour affichage résultats import"""
-        if result.get('success', False):
-            # Import réussi
-            self._show_import_summary(result)
-            self._log_import_to_history(result)
-
-            # Recharger la table
-            if self.table_controller:
-                self.table_controller.load_data()
-
-            # Émettre le signal
-            self.import_completed.emit(result)
-
-        else:
-            # Erreur d'import
-            error_msg = result.get('error', 'Erreur inconnue')
-            app_logger.error(f"Échec import: {error_msg}")
-            if self.dialog_service:
-                self.dialog_service.show_error("Erreur Import", f"L'import a échoué: {error_msg}")
-
-    def _show_import_summary(self, result: Dict[str, Any]):
-        """Affichage formaté des résultats d'import"""
-        return self._safe_show_import_summary(result)
-
-    @safe_operation("show_import_summary")
-    def _safe_show_import_summary(self, result: Dict[str, Any]):
-        """Helper sécurisé pour affichage résumé"""
-        if not self.dialog_service:
-            return
-
-        summary = self._generate_console_summary(result)
-
-        self.dialog_service.show_info("Import Terminé", summary)
-
-    def _generate_console_summary(self, result: Dict[str, Any]) -> str:
-        """Génération du résumé au format console"""
-        return self._safe_generate_console_summary(result)
-
-    @safe_operation("generate_console_summary", default_return="Résumé non disponible")
-    def _safe_generate_console_summary(self, result: Dict[str, Any]) -> str:
-        """Helper sécurisé pour génération résumé"""
-        stats = result.get('stats', {})
-
-        summary = f"""Import terminé avec succès !
-
-Statistiques:
-• Total traité: {stats.get('total_processed', 0)}
-• Ajoutés: {stats.get('added', 0)}
-• Mis à jour: {stats.get('updated', 0)}
-• Ignorés: {stats.get('skipped', 0)}
-• Erreurs: {stats.get('errors', 0)}
-
-Durée: {result.get('duration', 'N/A')}
-Fichier: {result.get('file_path', 'N/A')}
-"""
-
-        if result.get('warnings'):
-            summary += f"\nAvertissements: {len(result['warnings'])}"
-
-        return summary
-
-    def _log_import_to_history(self, result: Dict[str, Any]):
-        """Enregistrement dans l'historique et logs"""
-        return self._safe_log_import_to_history(result)
-
-    @safe_operation("log_import_history")
-    def _safe_log_import_to_history(self, result: Dict[str, Any]):
-        """Helper sécurisé pour log historique import"""
-        if self.user_interaction_service:
-            stats = result.get('stats', {})
-            file_name = os.path.basename(result.get('file_path', 'Fichier inconnu'))
-
-            history_entry = f"Import {file_name}: {stats.get('added', 0)} ajoutés, {stats.get('updated', 0)} mis à jour"
-
-            self.user_interaction_service.add_to_history(history_entry)
-
-        app_logger.info(f"Import terminé: {result}")
 
     # ================================
     # MÉTHODES HÉRITÉES (À ADAPTER)

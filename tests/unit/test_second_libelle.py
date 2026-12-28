@@ -16,6 +16,7 @@ from src.ui.seo_service import SEOService
 from src.ui.titre_produit_service import TitreProduitService
 from src.utils.noms_pieces import ajoute_donnee_technique
 from src.utils.qt_imports import QWidget
+from tests.unit.attente import attendre_que
 
 REF = "00361127"
 
@@ -234,11 +235,9 @@ def test_fiche_deja_variee_a_l_ouverture(fiche, fenetre, db):
 
 
 def test_fiche_suit_la_frappe(fiche, fenetre, db):
-    from PyQt5.QtTest import QTest
     nom, title = fiche.champ_nom.text(), fiche.champ_meta_title.text()
     fiche.champ_second_libelle.setText("Soufflet de porte")
-    QTest.qWait(450)
-    assert "soufflet de porte" in _h_description(fiche)
+    assert attendre_que(lambda: "soufflet de porte" in _h_description(fiche), 5000)
     assert "soufflet de porte" in fiche.champ_meta_description.text().lower()
     assert (fiche.champ_nom.text(), fiche.champ_meta_title.text()) == (nom, title)
     assert db.get_second_libelle(REF) == ""                         # écrit à la sortie du champ

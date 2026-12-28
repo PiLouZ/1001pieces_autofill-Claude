@@ -2,3 +2,5 @@
 PyQt5>=5.15.0
 camelot-py[cv]
 qtawesome>=1.3.0
+chardet
+pdfminer.six

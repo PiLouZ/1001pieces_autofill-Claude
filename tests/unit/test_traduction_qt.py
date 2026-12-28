@@ -7,6 +7,7 @@ from PyQt5.QtWidgets import (QApplication, QLabel, QLineEdit, QPlainTextEdit, QS
 from PyQt5.QtCore import Qt
 
 from src.utils import traduction_qt
+from tests.unit.attente import attendre_que
 
 
 @pytest.fixture
@@ -59,8 +60,7 @@ def test_menus_ouverts_au_clic_droit(francais):
         QApplication.sendEvent(widget, QContextMenuEvent(QContextMenuEvent.Mouse, QPoint(3, 3),
                                                          widget.mapToGlobal(QPoint(3, 3))))
         if not vus:
-            from PyQt5.QtTest import QTest
-            QTest.qWait(200)
+            attendre_que(lambda: bool(vus), 5000)
         assert "Copier" in vus and "Tout sélectionner" in vus, vus
         assert not {"Copy", "Select All", "Step up"} & set(vus)
         widget.close()

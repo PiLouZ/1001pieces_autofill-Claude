@@ -91,3 +91,25 @@ def test_affichage_dans_l_historique():
         retrait="     ").splitlines() if l]
     assert regrouper_import(details) == [
         ('Liaisons', "1 succession · 2 équivalences · 3 pièces marquées obsolètes")]
+
+
+# ── Fin d'import dans la fenêtre : erreurs montrées, tableau relu ────────────────
+# (repris des tests de l'ancien résumé d'ImportExportService, retiré au lot 7)
+
+def test_erreurs_d_import_montrees_liste_bornee(monkeypatch):
+    messages = []
+    monkeypatch.setattr('src.ui.main_refactored.QMessageBox.warning',
+                        lambda *args: messages.append(args[-1]))
+    _resume({'errors': [f'erreur {i}' for i in range(20)]})
+    assert len(messages) == 1
+    assert 'erreur 0\n' in messages[0] and 'erreur 14' in messages[0]
+    assert 'erreur 15' not in messages[0] and '… et 5 autres' in messages[0]
+
+
+@pytest.mark.parametrize('resultats, chargements', [({'new_entries': 1}, 1), (None, 0)])
+def test_tableau_relu_seulement_si_l_import_a_eu_lieu(resultats, chargements):
+    from unittest.mock import Mock
+    fenetre = Mock()
+    MainWindow._on_import_complete(fenetre, resultats)
+    assert fenetre.table_controller.load_data.call_count == chargements
+    assert fenetre._show_import_results_new.call_count == chargements
