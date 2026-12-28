@@ -499,3 +499,49 @@ class TestTraceAutocompletion:
         lignes = [['', '', f'V{i:03d}', 'CR1'] for i in range(60)]
         _, etat = _assert_equivalents([lignes], preexistants=self.SOURCES)
         assert len(etat['autocompletes']) == 120
+
+
+# ─── Casse des références (audit du 2026-12-28) ──────────────────────────────
+#
+# Le batch comparait sans la casse, le standard avec : « ww001 » retrouvait
+# « WW001 » dans un gros fichier et créait un doublon dans un petit.
+
+@pytest.mark.parametrize("ligne", [
+    ['ww001', 'ab1'],            # deux références
+    ['Ww001', 'AB1'],            # une seule des deux diffère
+])
+def test_casse_differente_retrouve_l_appareil_existant(ligne):
+    _, etat = _assert_equivalents([[ligne]], preexistants=[('Four', 'Bosch', 'WW001', 'AB1')])
+    assert etat['appareils'] == [('Four', 'Bosch', 'WW001', 'AB1')]   # écriture de la base gardée
+
+
+@pytest.mark.parametrize("existant, ligne", [
+    (('Four', 'Bosch', 'WW001', ''), ['ww001', '']),
+    (('Four', 'Bosch', '', 'CR9'), ['', 'cr9']),
+])
+def test_casse_differente_une_seule_reference(existant, ligne):
+    _, etat = _assert_equivalents([[ligne]], preexistants=[existant])
+    assert etat['appareils'] == [existant]
+
+
+def test_casse_differente_dans_le_meme_fichier_un_seul_appareil():
+    cumul, etat = _assert_equivalents([[['xx9', 'cc1'], ['XX9', 'CC1']]])
+    assert etat['appareils'] == [('', '', 'xx9', 'cc1')]
+    assert cumul['associations_created'] == 1
+
+
+def test_casse_ignoree_mais_partiel_et_complet_restent_distincts():
+    """La casse ne change rien à la règle v3.66.1 : partiel ≠ complet. Le nouvel
+    appareil reçoit Type/Marque des deux côtés (seule la confiance tracée diffère :
+    le cache du batch ne compte pas les sources)."""
+    pre = [('Four', 'Bosch', 'WW001', 'AB1')]
+    for chemin in ('standard', 'batch'):
+        _, etat, _ = _executer(chemin, [[['ww001', '']]], None, pre)
+        assert etat['appareils'] == [('Four', 'Bosch', 'WW001', 'AB1'), ('Four', 'Bosch', 'ww001', '')], chemin
+
+
+def test_ecriture_exacte_preferee_a_une_autre_casse():
+    """Deux écritures déjà en base : la ligne retrouve la sienne (chemin standard)."""
+    _, etat, _ = _executer('standard', [[['ww001', 'ab1', 'X']]], None,
+                        [('Four', 'Bosch', 'WW001', 'AB1'), ('Four', 'Bosch', 'ww001', 'ab1')])
+    assert len(etat['appareils']) == 2

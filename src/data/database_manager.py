@@ -1394,13 +1394,17 @@ class DatabaseManager(DatabaseFts5Mixin, DatabaseSupersessionMixin, DatabaseSetu
         self.conn.commit()
         return 'promue'
 
-    def delete_piece_catalog(self, ref_piece: str, commit: bool = True) -> None:
-        """Supprimer une pièce du catalogue (toutes ses associations puis la pièce elle-même)."""
+    def delete_piece_catalog(self, ref_piece: str, commit: bool = True) -> bool:
+        """Supprimer une pièce du catalogue (toutes ses associations puis la pièce elle-même).
+
+        Retourne True si la suppression a eu lieu. En échec : False, et rien n'est
+        supprimé pour cette pièce ; les écritures en attente de l'appelant
+        (commit=False) sont conservées."""
         return self._safe_delete_piece_catalog(ref_piece, commit)
 
     @_with_query_lock
-    @handle_database_operation_errors(return_value=None, log_prefix="Erreur suppression pièce catalogue")
-    def _safe_delete_piece_catalog(self, ref_piece: str, commit: bool = True) -> None:
+    @handle_database_operation_errors(return_value=False, log_prefix="Erreur suppression pièce catalogue")
+    def _safe_delete_piece_catalog(self, ref_piece: str, commit: bool = True) -> bool:
         """Helper sécurisé pour supprimer une pièce du catalogue (sans commit si appelée en boucle).
 
         Trou jumeau de celui du renommage : le schéma déclare bien
@@ -1419,27 +1423,44 @@ class DatabaseManager(DatabaseFts5Mixin, DatabaseSupersessionMixin, DatabaseSetu
         base neuve. L'information « cette pièce est obsolète » n'est pas perdue pour
         autant : elle vit dans `pieces.is_obsolete`, indépendamment de cette table.
         """
-        self.cursor.execute(
-            "DELETE FROM piece_associations WHERE piece_id IN (SELECT id FROM pieces WHERE ref_piece = ?)",
-            [ref_piece]
-        )
-        self.cursor.execute(
-            "DELETE FROM piece_supersessions WHERE ref_old = ? OR ref_new = ?",
-            [ref_piece, ref_piece])
-        self.cursor.execute("DELETE FROM piece_equivalence_groups WHERE ref_piece = ?", [ref_piece])
-        self.cursor.execute("DELETE FROM produits_site WHERE ref_piece = ?", [ref_piece])
-        self.cursor.execute("DELETE FROM decisions_references WHERE ref_piece = ?", [ref_piece])
-        self.cursor.execute("DELETE FROM fiches_a_refaire WHERE ref_piece = ?", [ref_piece])
-        self.cursor.execute("DELETE FROM references_associees WHERE ref_piece = ? OR associee = ?",
-                            [ref_piece, ref_piece])
-        self.cursor.execute("DELETE FROM origines_declarees WHERE reference = ?", [ref_piece])
+        # Point de reprise : un échec en cours de route ne laisse pas la pièce à
+        # moitié supprimée, sans défaire les suppressions précédentes de l'appelant.
+        # BEGIN explicite : sans transaction ouverte, RELEASE validerait aussitôt.
+        ouverte_ici = not self.conn.in_transaction
+        if ouverte_ici:
+            self.cursor.execute("BEGIN")
+        self.cursor.execute("SAVEPOINT suppression_piece")
+        try:
+            self.cursor.execute(
+                "DELETE FROM piece_associations WHERE piece_id IN (SELECT id FROM pieces WHERE ref_piece = ?)",
+                [ref_piece]
+            )
+            self.cursor.execute(
+                "DELETE FROM piece_supersessions WHERE ref_old = ? OR ref_new = ?",
+                [ref_piece, ref_piece])
+            self.cursor.execute("DELETE FROM piece_equivalence_groups WHERE ref_piece = ?", [ref_piece])
+            self.cursor.execute("DELETE FROM produits_site WHERE ref_piece = ?", [ref_piece])
+            self.cursor.execute("DELETE FROM decisions_references WHERE ref_piece = ?", [ref_piece])
+            self.cursor.execute("DELETE FROM fiches_a_refaire WHERE ref_piece = ?", [ref_piece])
+            self.cursor.execute("DELETE FROM references_associees WHERE ref_piece = ? OR associee = ?",
+                                [ref_piece, ref_piece])
+            self.cursor.execute("DELETE FROM origines_declarees WHERE reference = ?", [ref_piece])
+            self.cursor.execute("DELETE FROM pieces WHERE ref_piece = ?", [ref_piece])
+            self.cursor.execute("RELEASE suppression_piece")
+            if commit:
+                self.conn.commit()
+        except Exception:
+            if ouverte_ici:
+                self.conn.rollback()
+            elif self.conn.in_transaction:
+                self.cursor.execute("ROLLBACK TO suppression_piece")
+                self.cursor.execute("RELEASE suppression_piece")
+            raise
+        # Registre en mémoire : seulement une fois la suppression faite
         from ..utils.rapprochement_fiche.associee import noter_origine_declaree
         noter_origine_declaree(ref_piece, None)
-        self.cursor.execute("DELETE FROM pieces WHERE ref_piece = ?", [ref_piece])
-        if commit:
-            self.conn.commit()
+        return True
 
-    
     def delete_piece(self, ref_piece: str, appareil_id: int) -> bool:
         """Supprimer une pièce spécifique d'un appareil (nouvelle structure)"""
         return self._safe_delete_piece(ref_piece, appareil_id)

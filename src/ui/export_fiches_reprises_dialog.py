@@ -57,6 +57,25 @@ def _date(texte) -> str:
     return (texte or '').replace('T', ' ')[:16]
 
 
+def _message(res, dossier: str) -> str:
+    """Bilan de l'export : barre d'état et historique."""
+    message = (f"Export EveryParts des fiches reprises{' (interrompu)' if res.annule else ''} : {res.resume()}"
+               + (f" → {dossier}" if res.fichiers else ""))
+    if res.vers_api and res.en_file:
+        message += " · à envoyer depuis Site → Compatibilités EveryParts (API)"
+    return message
+
+
+def _noter_historique(main_window, message: str) -> None:
+    historique = getattr(getattr(main_window, 'user_interaction_service', None), 'add_to_history', None)
+    if callable(historique):
+        historique(message)
+
+
+# Exports dont la fenêtre a été fermée : gardés jusqu'à la fin de leur thread
+_EN_COURS = set()
+
+
 class ExportFichesReprisesDialog(QDialog):
     """Export EveryParts des fiches reprises du site."""
 
@@ -256,19 +275,29 @@ class ExportFichesReprisesDialog(QDialog):
             self.etat.setStyleSheet(StyleManager.TEXTE_ERREUR_SOMBRE)
             self.bouton_exporter.setEnabled(True)
             return
-        message = f"Export EveryParts des fiches reprises : {res.resume()}" + (f" → {self.dossier}" if res.fichiers else "")
+        message = _message(res, self.dossier)
         if res.vers_api and res.en_file:
-            message += " · à envoyer depuis Site → Compatibilités EveryParts (API)"
             self.bouton_file.setVisible(True)
-        historique = getattr(getattr(self.main_window, 'user_interaction_service', None),
-                             'add_to_history', None)
-        if callable(historique):
-            historique(message)
+        _noter_historique(self.main_window, message)
         self.charger()
         self.etat.setText(message)
 
     def closeEvent(self, event):
         if self._export is not None:
-            self._export.arret.set()
-            self._export.wait(5000)
+            # Export en cours : arrêt demandé, le thread survit à la fenêtre jusqu'à la
+            # fin du produit en cours (même schéma que la reprise des fiches). Attendre
+            # ici figeait l'application, puis détruisait un thread encore en marche.
+            tache, self._export = self._export, None
+            tache.arret.set()
+            tache.progression.disconnect()
+            tache.termine.disconnect()
+            tache.setParent(None)
+            _EN_COURS.add(tache)
+            main_window, dossier = self.main_window, self.dossier      # la fenêtre n'existera plus
+
+            def noter_la_fin(res, erreur):
+                _noter_historique(main_window, _message(res, dossier) if res is not None
+                                  else f"Export EveryParts des fiches reprises impossible : {erreur}")
+            tache.termine.connect(noter_la_fin)
+            tache.finished.connect(lambda: _EN_COURS.discard(tache))
         super().closeEvent(event)

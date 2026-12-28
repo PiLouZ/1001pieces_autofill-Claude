@@ -33,13 +33,16 @@ class PropositionChamp:
     total: int      # appareils sources trouvés
 
 
-def proposer_type_fabricant(db_manager, appareil_data: Dict[str, Any]) -> Dict[str, PropositionChamp]:
+def proposer_type_fabricant(db_manager, appareil_data: Dict[str, Any],
+                            ecritures=None) -> Dict[str, PropositionChamp]:
     """Propositions pour les champs Type / Fabricant VIDES de l'appareil.
 
     Args:
         db_manager: expose `combinaisons_type_fabricant(references)`.
         appareil_data: champs de l'appareil (au moins type, manufacturer,
             ref_modele, commercial_ref ; valeurs absentes ou None = vides).
+        ecritures: fonction réf. → écritures acceptées (casses différentes) ;
+            None = l'écriture exacte seulement.
     Returns:
         {champ: PropositionChamp} pour chaque champ vide complétable ; {} si les
         deux champs sont remplis, si aucune référence n'est renseignée ou si
@@ -54,7 +57,7 @@ def proposer_type_fabricant(db_manager, appareil_data: Dict[str, Any]) -> Dict[s
     for colonne in ('ref_modele', 'commercial_ref'):
         valeur = str(appareil_data.get(colonne) or '').strip()
         if valeur:
-            references[colonne] = valeur
+            references[colonne] = sorted(ecritures(valeur)) if ecritures else [valeur]
     if not references:
         return {}
 

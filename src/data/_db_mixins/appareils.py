@@ -72,12 +72,13 @@ class DatabaseAppareilsMixin:
 
     # ── Proposition Type / Fabricant ─────────────────────────────────────────
 
-    def combinaisons_type_fabricant(self, references: Dict[str, str]) -> List[Tuple]:
+    def combinaisons_type_fabricant(self, references: Dict[str, List[str]]) -> List[Tuple]:
         """[(type, manufacturer, fréquence, exemple)] des appareils sources dont
-        une référence vaut l'une des `references` ({colonne: valeur} non vides),
+        une référence vaut l'une des `references` ({colonne: [écritures]} non vides),
         auto-complétés non vérifiés exclus, la plus fréquente en tête."""
-        conditions = [f'{colonne} = ?' for colonne in references]
-        params = list(references.values())
+        conditions = [f"{colonne} IN ({', '.join('?' * len(valeurs))})"
+                      for colonne, valeurs in references.items()]
+        params = [valeur for valeurs in references.values() for valeur in valeurs]
         query = f"""
         SELECT type, manufacturer, COUNT(*) as freq,
                MIN(COALESCE(NULLIF(ref_modele, ''), commercial_ref)) AS exemple

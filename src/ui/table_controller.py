@@ -757,7 +757,6 @@ class TableController:
             lambda current, previous: on_selection_changed_callback()
         )
     
-    @handle_database_operation_errors(return_value=None, log_prefix="Erreur chargement données tableau")
     def build_effective_search_term(self, search_term: str = None):
         """
         Construire le terme de recherche effectif (parsing && / || + injection des
@@ -766,6 +765,9 @@ class TableController:
 
         Centralisé ici pour que d'autres consommateurs (ex: export) reproduisent
         exactement le même périmètre de résultats que celui affiché dans le tableau.
+
+        Une erreur remonte à l'appelant, sans valeur de repli : None voudrait dire
+        « aucune recherche », donc toute la base à l'écran ou dans l'export.
         """
         # SOLUTION FINALE: Parser avec SearchService directement sans condition (UNIVERSALE)
         effective_search_term = search_term
@@ -816,6 +818,7 @@ class TableController:
         from ..services.rafraichissement_tableau_service import compteur_ecritures
         self.ecritures_au_chargement = compteur_ecritures(self.db_manager)
 
+    @handle_database_operation_errors(return_value=None, log_prefix="Erreur chargement données tableau")
     def load_data(self, search_term: str = None, is_search: bool = False):
         """Charger les données dans le tableau avec pagination et filtres"""
         import time
@@ -891,7 +894,16 @@ class TableController:
         # Ajouter le filtre des lignes incomplètes si activé
         incomplete_filter = self._current_incomplete_filter()
 
-        effective_search_term = self.build_effective_search_term(search_term)
+        try:
+            effective_search_term = self.build_effective_search_term(search_term)
+        except Exception:
+            # Tableau laissé tel quel : le dire, sinon l'ancien résultat passerait
+            # pour celui de cette recherche
+            if hasattr(self.parent_window, 'statusbar'):
+                self.parent_window.statusbar.showMessage(
+                    f"Recherche « {search_term} » impossible : le tableau n'a pas été actualisé",
+                    Config.SEARCH_STATUS_MESSAGE_TIMEOUT)
+            raise
         ids_epingles = self._ids_epingles_pour(search_term, column_filters, incomplete_filter)
         self._filtres_dernier_chargement = dict(column_filters)
 
@@ -2110,6 +2122,7 @@ class TableController:
         self._empty_cells_search_exhausted = {'up': False, 'down': False}
         self._update_empty_cell_buttons_state()
 
+    @handle_ui_operation_errors(return_value=None, log_prefix="Erreur état des flèches")
     def _update_empty_cell_buttons_state(self):
         """Grise/dégrise les flèches selon l'existence d'au moins une ligne
         incomplète dans le périmètre courant (recherche/filtres actifs) et

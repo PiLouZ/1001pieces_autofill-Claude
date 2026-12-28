@@ -30,7 +30,7 @@ from src.utils.agora.conversion import code_emg_propose, prix_emg
 from src.utils.agora.fiche import (FABRICANTS_SITE, CategoriesSite, FicheSite,
                                    ajouter_aux_fichiers_du_jour, erreur_ean, fabricant_site)
 from src.utils.agora.stockage import BaseAgora
-from src.utils.calcul import est_un_calcul, evaluer
+from src.utils.calcul import est_un_calcul, evaluer, prix_saisi as _prix
 from src.utils.ouverture_modale import ouvrir_modal
 from src.utils.text_utils import cle_tri_naturel
 from .apercu_modifiable import ApercuModifiable
@@ -44,12 +44,6 @@ from .style_manager import StyleManager
 from src.utils.pluriel import accorder
 from .user_interaction_service import (ETIQUETTE_EVERYPARTS, ETIQUETTE_MIS_A_JOUR,
                                        ligne_etiquetee)
-
-
-def _prix(texte: str) -> Optional[float]:
-    """Prix TTC saisi, nombre ou calcul (« 10*1,2 », « 10/1,2 »), au centime."""
-    valeur = evaluer(texte)
-    return (round(valeur, 2) or None) if valeur is not None and valeur > 0 else None
 
 
 def _poids(texte: str) -> Optional[float]:
