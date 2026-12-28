@@ -16,7 +16,7 @@ Un modèle refusé par EveryParts (« inconnu ») repart, comme à la création 
 dans le CSV EveryParts habituel : sa ligne d'appareil a été gardée à la mise en file.
 
 Non bloquant : show() + callbacks, jamais exec_() ; chargements et envoi dans un thread
-sans parent, gardé par le module : la fenêtre peut se fermer pendant un chargement complet,
+sans parent (tache_fond.lancer) : la fenêtre peut se fermer pendant un chargement complet,
 une fenêtre rouverte le retrouve.
 """
 
@@ -26,7 +26,7 @@ import time
 from datetime import datetime
 from typing import Callable, Dict, List, Optional
 
-from PyQt5.QtCore import (QAbstractTableModel, QItemSelectionModel, QModelIndex, QSortFilterProxyModel, Qt, QThread, QTimer, QUrl,
+from PyQt5.QtCore import (QAbstractTableModel, QItemSelectionModel, QModelIndex, QSortFilterProxyModel, Qt, QTimer, QUrl,
                           pyqtSignal)
 from PyQt5.QtGui import QColor, QDesktopServices, QKeySequence
 from PyQt5.QtWidgets import (
@@ -49,6 +49,7 @@ from src.utils.everyparts.referentiel import (QuotaInsuffisant, appels_chargemen
 from .everyparts_suivi import ENVOI, EXPORT, REFERENTIEL, VERIFICATION, duree as _duree, suivi
 from .menu_contextuel import Entree, ouvrir_menu, position_globale
 from .style_manager import StyleManager
+from .tache_fond import TacheFond, lancer
 from src.utils.pluriel import accorder, forme
 
 PRETS, NUIT, ENVOYEES, REFUS = 'prets', 'nuit', 'envoyees', 'refusees'
@@ -76,30 +77,25 @@ _COLONNES = ("Fiche", "Libellé", "Compatibilités", "Date", "État")
 MARQUES_AFFICHEES = 6
 GROS_ENVOI = 5 * TAILLE_LOT          # au-delà, l'attente est signalée dans le détail
 
-_TACHES = set()
 _CHARGEMENT = {'tache': None, 'dernier': (0, 0, ''), 'arret': None}   # chargement complet en cours
 
 
-class _Tache(QThread):
+class _Tache(TacheFond):
+    """Exécute `fonction(avancer)` ; `avancer.lot(taille)` annonce le départ d'un lot."""
     progression = pyqtSignal(int, int, str)
     lot = pyqtSignal(int)                    # un lot part : son attente s'affiche
-    termine = pyqtSignal(object, str)
 
-    def __init__(self, fonction: Callable):
-        super().__init__()
-        self.fonction = fonction
+    def executer(self):
+        def avancer(i, n, t):
+            self.progression.emit(i, n, t)
+        avancer.lot = self.lot.emit          # appelé juste avant l'envoi d'un lot
+        return self.fonction(avancer)
 
-    def run(self):
-        try:
-            def avancer(i, n, t):
-                self.progression.emit(i, n, t)
-            avancer.lot = self.lot.emit          # appelé juste avant l'envoi d'un lot
-            self.termine.emit(self.fonction(avancer), '')
-        except QuotaInsuffisant as e:
-            self.termine.emit(None, str(e))
-        except Exception as e:
-            app_logger.error(f"[EveryParts] {type(e).__name__} : {e}", exc_info=True)
-            self.termine.emit(None, f"{type(e).__name__} : {e}")
+    def texte_erreur(self, e: Exception) -> str:
+        if isinstance(e, QuotaInsuffisant):  # refus prévu : son message suffit
+            return str(e)
+        app_logger.error(f"[EveryParts] {type(e).__name__} : {e}", exc_info=True)
+        return f"{type(e).__name__} : {e}"
 
 
 def _date(texte: str) -> str:
@@ -1249,7 +1245,7 @@ class EveryPartsDialog(QDialog):
             self.barre.setRange(0, 0)
         self.etat.setText(texte)
 
-    def _suivre(self, tache: QThread, suite: Callable):
+    def _suivre(self, tache: _Tache, suite: Callable):
         """Chargement complet : suivi par `_CHARGEMENT`, la fenêtre reste utilisable."""
         def _fin(resultat, erreur):
             if not _vivant(self):
@@ -1260,7 +1256,7 @@ class EveryPartsDialog(QDialog):
         tache.termine.connect(_fin)
 
     def _lancer(self, fonction: Callable, suite: Optional[Callable], garder: bool = True,
-                nature: str = '') -> QThread:
+                nature: str = '') -> _Tache:
         """`garder` : tâche qui écrit, une seule à la fois, suivie hors de la fenêtre
         (`everyparts_suivi`) ; sinon (chargement complet) suivie par cette fenêtre."""
         tache = _Tache(fonction)
@@ -1270,7 +1266,4 @@ class EveryPartsDialog(QDialog):
             self._progresser(0, 0, self.etat.text())
             self._suivre(tache, suite)
         self._activer()
-        tache.finished.connect(lambda: _TACHES.discard(tache))
-        _TACHES.add(tache)
-        tache.start()
-        return tache
+        return lancer(tache)

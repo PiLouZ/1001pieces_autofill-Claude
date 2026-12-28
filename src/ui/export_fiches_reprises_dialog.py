@@ -14,10 +14,9 @@ Non bloquant : show() + callbacks, jamais exec_() ; l'export tourne dans un thre
 """
 
 import os
-import threading
 from typing import List, Optional
 
-from PyQt5.QtCore import Qt, QThread, QUrl, pyqtSignal
+from PyQt5.QtCore import Qt, QUrl
 from PyQt5.QtGui import QDesktopServices
 from PyQt5.QtWidgets import (
     QAbstractItemView, QCheckBox, QComboBox, QDialog, QHBoxLayout, QHeaderView, QLabel,
@@ -29,28 +28,11 @@ from src.core.logger import app_logger
 from src.services.export_fiches_reprises_service import ExportFichesReprisesService
 from src.utils.boites import choisir_dossier
 from .style_manager import StyleManager
+from .tache_fond import TacheAnnulable, lancer
 from src.utils.pluriel import accorder
 
 _COLONNES = ("Réf. produit (EveryParts)", "N° du produit", "Pièce", "Lu le", "Exporté le")
 _A_EXPORTER, _TOUS = "À exporter (jamais exportés, ou relus depuis)", "Tous les produits repris"
-
-
-class _Export(QThread):
-    progression = pyqtSignal(int, int, str)
-    termine = pyqtSignal(object, str)
-
-    def __init__(self, fonction, parent=None):
-        super().__init__(parent)
-        self.fonction = fonction
-        self.arret = threading.Event()
-
-    def run(self):
-        try:
-            self.termine.emit(self.fonction(lambda i, n, t: self.progression.emit(i, n, t),
-                                            self.arret.is_set), '')
-        except Exception as e:
-            app_logger.error(f"[Export EveryParts fiches reprises] {type(e).__name__} : {e}")
-            self.termine.emit(None, f"{type(e).__name__} : {e}")
 
 
 def _date(texte) -> str:
@@ -72,10 +54,6 @@ def _noter_historique(main_window, message: str) -> None:
         historique(message)
 
 
-# Exports dont la fenêtre a été fermée : gardés jusqu'à la fin de leur thread
-_EN_COURS = set()
-
-
 class ExportFichesReprisesDialog(QDialog):
     """Export EveryParts des fiches reprises du site."""
 
@@ -90,7 +68,7 @@ class ExportFichesReprisesDialog(QDialog):
         self.produits: List[dict] = []
         self.affiches: List[dict] = []
         self.dossier = self.service.dossier()
-        self._export: Optional[_Export] = None
+        self._export: Optional[TacheAnnulable] = None
         self._construire()
         self.charger()
 
@@ -252,15 +230,16 @@ class ExportFichesReprisesDialog(QDialog):
         if not produits or self._export is not None:
             return
         dossier, un_seul = self.dossier, self.un_seul.isChecked()
-        self._export = _Export(lambda prog, annule: self.service.exporter(
-            produits, dossier, un_seul, prog, annule, vers_api=vers_api), self)
+        self._export = TacheAnnulable(lambda prog, annule: self.service.exporter(
+            produits, dossier, un_seul, prog, annule, vers_api=vers_api),
+            journal="[Export EveryParts fiches reprises]")
         self._export.progression.connect(self._progresser)
         self._export.termine.connect(self._termine)
         self.barre.setVisible(True)
         self.barre.setRange(0, len(produits))
         self._activer()
         self.etat.setText("Export en cours…")
-        self._export.start()
+        lancer(self._export)
 
     def _progresser(self, i: int, n: int, texte: str):
         self.barre.setRange(0, max(n, 1))
@@ -291,13 +270,10 @@ class ExportFichesReprisesDialog(QDialog):
             tache.arret.set()
             tache.progression.disconnect()
             tache.termine.disconnect()
-            tache.setParent(None)
-            _EN_COURS.add(tache)
             main_window, dossier = self.main_window, self.dossier      # la fenêtre n'existera plus
 
             def noter_la_fin(res, erreur):
                 _noter_historique(main_window, _message(res, dossier) if res is not None
                                   else f"Export EveryParts des fiches reprises impossible : {erreur}")
             tache.termine.connect(noter_la_fin)
-            tache.finished.connect(lambda: _EN_COURS.discard(tache))
         super().closeEvent(event)
