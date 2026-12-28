@@ -396,33 +396,38 @@ l'application exportée, contient quelques PDF et un CSV d'exemple.</div>
 <h2>Nouveautés depuis la version 3.78</h2>
 <h3>En préparation</h3>
 <ul>
-  <li><b>Filtrer ou chercher depuis une page éloignée</b> : le tableau repart de la première page des résultats, aussi quand un filtre est retiré. F5, un tri ou <b>Compléter</b> gardent la page en cours. Avant, le tableau pouvait annoncer des appareils sans montrer une seule ligne.</li>
-  <li><b>Compléter ou supprimer des appareils pendant une recherche</b> : le tableau reste sur la recherche et à la même page, au lieu de revenir à toute la base.</li>
-  <li><b>Annuler et Rétablir après un tri ou un changement de page</b> : la valeur revient sur le bon appareil. Avant, l'écran la montrait sur un autre jusqu'au prochain rechargement ; la base, elle, était juste.</li>
-  <li><b>Copier des cellules éparses</b> : <b>Cmd+C</b> ne prend que les cellules sélectionnées au Cmd+clic, et non plus toutes celles d'entre deux.</li>
-  <li><b>Largeurs de colonnes gardées</b> : revenir sur la fenêtre principale après une modification faite ailleurs, ou nettoyer les données, ne les change plus.</li>
-  <li><b>Gestionnaire de pièces</b> : <b>Exporter la sélection (N)</b> exporte bien les N pièces, même cachées par la recherche en cours ; <b>Modifier la pièce</b> garde votre saisie si la référence est refusée ; <b>F5</b> actualise la liste.</li>
-  <li><b>Import de plusieurs fichiers</b> : décocher « Toutes obsolètes » ne décoche plus une référence remplacée, obsolète d'office. Dans l'aperçu d'un fichier, les titres <b>Col1</b>, <b>Col2</b>… sont au-dessus de leurs colonnes.</li>
-  <li><b>Tableau : plus rien ne passe sous la colonne « Pièces »</b> : <b>Autre référence</b>, <b>Catégorie</b> et <b>Notes</b> s'arrêtent juste avant elle, au lieu d'être coupées. La bande de la colonne cachée derrière, visible à droite quand toutes les lignes tiennent à l'écran, a disparu. Chaque filtre reste au-dessus de sa colonne, aussi quand <b>Catégorie</b> ou <b>Notes</b> est affichée.</li>
-  <li><b>Affichage → Colonnes : les filtres repliés le restent</b> : <b>Appliquer</b> ne les déplie plus.</li>
-  <li><b>Colonnes affichées : le choix est retenu</b> : <b>Catégorie</b> et <b>Notes</b>, cochées dans <b>Affichage → Colonnes</b>, restent affichées au lancement suivant. Avant, la case restait cochée mais la colonne disparaissait.</li>
-  <li><b>Import : majuscules et minuscules ignorées dans les petits fichiers aussi</b> : « ww001 » retrouve l'appareil « WW001 » quelle que soit la taille du fichier, au lieu de créer un doublon sous 50 lignes. L'écriture déjà en base est gardée.</li>
-  <li><b>Importer depuis Agora : calcul dans le prix</b> : « 10*1,2 » est calculé, comme dans la <b>Fiche 1001pieces</b> ; un prix négatif est ignoré.</li>
-  <li><b>Gestionnaire de pièces : échecs annoncés</b> : si une suppression est refusée, un message cite les pièces concernées, qui restent entières et sélectionnées. L'historique ne cite que ce qui a vraiment été fait, pour les équivalences aussi.</li>
-  <li><b>Recherche ou export en erreur</b> : une recherche qui échoue est signalée en bas de la fenêtre et n'affiche ni n'exporte plus toute la base.</li>
-  <li><b>Compléter le tableau : majuscules et minuscules ignorées</b>, comme à l'import : « ww001 » reprend le Type et la Marque de « WW001 ». L'écriture identique passe d'abord, et une valeur refusée n'est toujours pas reproposée.</li>
-  <li><b>Résumé d'import : les liaisons entre pièces</b> : l'historique indique le nombre de successions, d'équivalences et de pièces marquées obsolètes par l'import. Rien ne s'affiche s'il n'y en a pas.</li>
-  <li><b>Export des fiches reprises</b> : fermer la fenêtre pendant l'export ne fige plus l'application. L'export s'arrête après le produit en cours, et l'historique l'indique, même si l'export se terminait à cet instant.</li>
-  <li><b>Fiche 1001pieces : poids et code EAN repris du site</b> : choisir une fiche déjà en ligne remplit aussi les champs <b>Poids (kg)</b> et <b>Code EAN</b>, comme le prix et le fabricant. Un EAN en ligne invalide est signalé sous le champ, sans être repris.</li>
-  <li><b>Fiche 1001pieces : changer de fiche à mettre à jour</b> : si la nouvelle fiche choisie est à 0 € ou sans fabricant, les champs reprennent les valeurs de l'outil, et non plus celles de la fiche choisie juste avant.</li>
-  <li><b>Menus du clic droit refaits</b> : même ordre et mêmes mots dans toutes les fenêtres, avec la valeur ou le nombre concerné (« Supprimer les 12 appareils… »). Le menu du tableau s'ouvre sous le curseur, celui des <b>pièces</b> aussi avec un seul appareil sélectionné, et le <b>gestionnaire</b> y ajoute l'obsolescence et la suppression. Voir <b>La fenêtre principale → Clic droit</b>.</li>
-  <li><b>Clic droit en français</b> : dans tous les champs de saisie et les zones de texte, le menu propose <b>Annuler</b>, <b>Rétablir</b>, <b>Couper</b>, <b>Copier</b>, <b>Coller</b>, <b>Supprimer</b> et <b>Tout sélectionner</b>, au lieu des mêmes commandes en anglais.</li>
-  <li><b>Import de plusieurs fichiers : bloc commun réorganisé</b> : le <b>Libellé</b> vient en premier, la <b>Réf. commune</b>, optionnelle, en dernier, et les cases ne se chevauchent plus. « Toutes équivalentes » remplit le <b>Groupe 1</b> s'il est vide, au lieu d'ajouter un Groupe 2.</li>
-  <li><b>Références d'appareils complètes retrouvées</b> : environ 2 900 appareils dont la marque avait été retirée de la référence reprennent leur forme d'origine (« FEE10NB » redevient « EDSON FEE10NB »), et 430 doublons ainsi révélés sont fusionnés. L'appareil le plus ancien est gardé, avec le type du plus récent et les pièces des deux.</li>
-  <li><b>2ᵉ libellé automatique : plus d'information venue d'une autre pièce</b> : un 2ᵉ libellé qui contient un chiffre, un code ou un sigle (« Boitier de commande MR359 ») n'est plus proposé aux autres pièces de même libellé. Il reste sur la sienne. « Manchette » pour « Joint de hublot » est toujours repris.</li>
+  <li>Rien pour l'instant.</li>
 </ul>
 <h3>Versions livrées</h3>
 <ul>
+  <li><b>3.121.0</b>
+  <ul>
+    <li><b>Filtrer ou chercher depuis une page éloignée</b> : le tableau repart de la première page des résultats, aussi quand un filtre est retiré. F5, un tri ou <b>Compléter</b> gardent la page en cours. Avant, le tableau pouvait annoncer des appareils sans montrer une seule ligne.</li>
+    <li><b>Compléter ou supprimer des appareils pendant une recherche</b> : le tableau reste sur la recherche et à la même page, au lieu de revenir à toute la base.</li>
+    <li><b>Annuler et Rétablir après un tri ou un changement de page</b> : la valeur revient sur le bon appareil. Avant, l'écran la montrait sur un autre jusqu'au prochain rechargement ; la base, elle, était juste.</li>
+    <li><b>Copier des cellules éparses</b> : <b>Cmd+C</b> ne prend que les cellules sélectionnées au Cmd+clic, et non plus toutes celles d'entre deux.</li>
+    <li><b>Largeurs de colonnes gardées</b> : revenir sur la fenêtre principale après une modification faite ailleurs, ou nettoyer les données, ne les change plus.</li>
+    <li><b>Gestionnaire de pièces</b> : <b>Exporter la sélection (N)</b> exporte bien les N pièces, même cachées par la recherche en cours ; <b>Modifier la pièce</b> garde votre saisie si la référence est refusée ; <b>F5</b> actualise la liste.</li>
+    <li><b>Import de plusieurs fichiers</b> : décocher « Toutes obsolètes » ne décoche plus une référence remplacée, obsolète d'office. Dans l'aperçu d'un fichier, les titres <b>Col1</b>, <b>Col2</b>… sont au-dessus de leurs colonnes.</li>
+    <li><b>Tableau : plus rien ne passe sous la colonne « Pièces »</b> : <b>Autre référence</b>, <b>Catégorie</b> et <b>Notes</b> s'arrêtent juste avant elle, au lieu d'être coupées. La bande de la colonne cachée derrière, visible à droite quand toutes les lignes tiennent à l'écran, a disparu. Chaque filtre reste au-dessus de sa colonne, aussi quand <b>Catégorie</b> ou <b>Notes</b> est affichée.</li>
+    <li><b>Affichage → Colonnes : les filtres repliés le restent</b> : <b>Appliquer</b> ne les déplie plus.</li>
+    <li><b>Colonnes affichées : le choix est retenu</b> : <b>Catégorie</b> et <b>Notes</b>, cochées dans <b>Affichage → Colonnes</b>, restent affichées au lancement suivant. Avant, la case restait cochée mais la colonne disparaissait.</li>
+    <li><b>Import : majuscules et minuscules ignorées dans les petits fichiers aussi</b> : « ww001 » retrouve l'appareil « WW001 » quelle que soit la taille du fichier, au lieu de créer un doublon sous 50 lignes. L'écriture déjà en base est gardée.</li>
+    <li><b>Importer depuis Agora : calcul dans le prix</b> : « 10*1,2 » est calculé, comme dans la <b>Fiche 1001pieces</b> ; un prix négatif est ignoré.</li>
+    <li><b>Gestionnaire de pièces : échecs annoncés</b> : si une suppression est refusée, un message cite les pièces concernées, qui restent entières et sélectionnées. L'historique ne cite que ce qui a vraiment été fait, pour les équivalences aussi.</li>
+    <li><b>Recherche ou export en erreur</b> : une recherche qui échoue est signalée en bas de la fenêtre et n'affiche ni n'exporte plus toute la base.</li>
+    <li><b>Compléter le tableau : majuscules et minuscules ignorées</b>, comme à l'import : « ww001 » reprend le Type et la Marque de « WW001 ». L'écriture identique passe d'abord, et une valeur refusée n'est toujours pas reproposée.</li>
+    <li><b>Résumé d'import : les liaisons entre pièces</b> : l'historique indique le nombre de successions, d'équivalences et de pièces marquées obsolètes par l'import. Rien ne s'affiche s'il n'y en a pas.</li>
+    <li><b>Export des fiches reprises</b> : fermer la fenêtre pendant l'export ne fige plus l'application. L'export s'arrête après le produit en cours, et l'historique l'indique, même si l'export se terminait à cet instant.</li>
+    <li><b>Fiche 1001pieces : poids et code EAN repris du site</b> : choisir une fiche déjà en ligne remplit aussi les champs <b>Poids (kg)</b> et <b>Code EAN</b>, comme le prix et le fabricant. Un EAN en ligne invalide est signalé sous le champ, sans être repris.</li>
+    <li><b>Fiche 1001pieces : changer de fiche à mettre à jour</b> : si la nouvelle fiche choisie est à 0 € ou sans fabricant, les champs reprennent les valeurs de l'outil, et non plus celles de la fiche choisie juste avant.</li>
+    <li><b>Menus du clic droit refaits</b> : même ordre et mêmes mots dans toutes les fenêtres, avec la valeur ou le nombre concerné (« Supprimer les 12 appareils… »). Le menu du tableau s'ouvre sous le curseur, celui des <b>pièces</b> aussi avec un seul appareil sélectionné, et le <b>gestionnaire</b> y ajoute l'obsolescence et la suppression. Voir <b>La fenêtre principale → Clic droit</b>.</li>
+    <li><b>Clic droit en français</b> : dans tous les champs de saisie et les zones de texte, le menu propose <b>Annuler</b>, <b>Rétablir</b>, <b>Couper</b>, <b>Copier</b>, <b>Coller</b>, <b>Supprimer</b> et <b>Tout sélectionner</b>, au lieu des mêmes commandes en anglais.</li>
+    <li><b>Import de plusieurs fichiers : bloc commun réorganisé</b> : le <b>Libellé</b> vient en premier, la <b>Réf. commune</b>, optionnelle, en dernier, et les cases ne se chevauchent plus. « Toutes équivalentes » remplit le <b>Groupe 1</b> s'il est vide, au lieu d'ajouter un Groupe 2.</li>
+    <li><b>Références d'appareils complètes retrouvées</b> : environ 2 900 appareils dont la marque avait été retirée de la référence reprennent leur forme d'origine (« FEE10NB » redevient « EDSON FEE10NB »), et 430 doublons ainsi révélés sont fusionnés. L'appareil le plus ancien est gardé, avec le type du plus récent et les pièces des deux.</li>
+    <li><b>2ᵉ libellé automatique : plus d'information venue d'une autre pièce</b> : un 2ᵉ libellé qui contient un chiffre, un code ou un sigle (« Boitier de commande MR359 ») n'est plus proposé aux autres pièces de même libellé. Il reste sur la sienne. « Manchette » pour « Joint de hublot » est toujours repris.</li>
+  </ul>
+  </li>
   <li><b>3.120.0</b>
   <ul>
     <li><b>Fiche 1001pieces : puissance, tension et dimensions reprises du libellé</b> : « Résistance 2000W L25cm » remplit <b>Puissance</b> (2000 W) et <b>Longueur</b> (25 cm) ; de même pour <b>Tension</b>, <b>Capacité</b> et <b>Diamètre</b>. Seuls les champs vides sont remplis, avec les valeurs que le site connaît ; les autres sont signalées sous le champ.</li>
