@@ -4,6 +4,29 @@ Toutes les modifications notables de ce projet seront documentées dans ce fichi
 
 ---
 
+## [3.121.1] - 2026-12-29 (PR #286, #287)
+
+Annuler et Rétablir annoncés quand l'appareil n'est pas affiché, import PDF environ deux
+fois plus rapide, derniers restes de l'audit des duplications.
+
+### Annuler / Rétablir : dire ce qui est fait hors de l'écran (PR #286)
+- Appareil sur une autre page ou caché par un filtre ou une recherche : un seul message par
+  action, en bas de la fenêtre, sans toucher au tableau. Appareil supprimé entre-temps ou
+  écriture refusée : signalé, et le tableau garde la valeur restée en base.
+
+### Ménage et tests (PR #286)
+- Code sans appelant retiré, dont `previous_values`, recopié à chaque chargement et jamais
+  relu.
+- `pdfminer.six` et `chardet` déclarés dans `requirements.txt`.
+- Tests fragiles : attendre un état et non une durée.
+
+### Import PDF : Camelot 2.3.0 (PR #287)
+- De 1.0.0 à 2.3.0 : lignes extraites identiques sur les 9 PDF d'exemple, en deux fois moins
+  de temps environ.
+- `requirements.txt` : `camelot-py>=2.3.0`, sans l'extra `[cv]`, qui n'existe plus.
+- Versions de référence de l'export régénérées : Pillow, nécessaire au mode de secours
+  `lattice`, y entre.
+
 ## [3.121.0] - 2026-12-28 (PR #271 à #284)
 
 Tableau, import et gestionnaire de pièces fiabilisés après un audit du code, menus du clic
