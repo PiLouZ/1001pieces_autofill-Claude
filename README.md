@@ -19,7 +19,7 @@ python3 run.py
 
 ```bash
 pip3 install -r requirements.txt
-# PyQt5 >= 5.15, camelot-py[cv] (PDF), qtawesome >= 1.3 (icônes)
+# PyQt5 >= 5.15, camelot-py >= 2.3 (PDF), qtawesome >= 1.3 (icônes)
 ```
 
 ### Installer sur un autre poste (Windows ou macOS)

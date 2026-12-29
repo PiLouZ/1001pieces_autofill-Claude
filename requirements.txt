@@ -1,6 +1,6 @@
 # Requirements for 1001pieces_autofill
 PyQt5>=5.15.0
-camelot-py[cv]
+camelot-py>=2.3.0
 qtawesome>=1.3.0
 chardet
 pdfminer.six
